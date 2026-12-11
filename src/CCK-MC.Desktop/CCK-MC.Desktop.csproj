@@ -12,6 +12,7 @@
     <ApplicationDefaultFont>Segoe UI, 10.5pt</ApplicationDefaultFont>
   </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.3537.50" />
     <ProjectReference Include="../CCK-MC.Import/CCK-MC.Import.csproj" />
     <None Include="../CCK-MC.Import/schema.sql" Link="schema.sql" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
