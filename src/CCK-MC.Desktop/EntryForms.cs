@@ -30,23 +30,123 @@ internal sealed partial class MainWindow
             catch{return "Záznam uložený. Excel čaká na automatické obnovenie.";}
         });
     }
-    sealed class EntryDialog:Form
+    sealed class EntryDialog : Form
     {
-        readonly TableLayoutPanel fields=new(){Dock=DockStyle.Top,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,ColumnCount=1,Padding=new Padding(20)};
+        static readonly Color DialogInk=Color.FromArgb(25,42,55);
+        readonly TableLayoutPanel frame=new(){Dock=DockStyle.Fill,ColumnCount=1,RowCount=3,Margin=Padding.Empty};
+        readonly TabControl sections=new(){Dock=DockStyle.Fill,Margin=Padding.Empty};
+        readonly Label heading=new(){AutoSize=true,Dock=DockStyle.Top,ForeColor=Color.White};
+        readonly Label hint=new(){AutoSize=true,Dock=DockStyle.Top,ForeColor=Color.FromArgb(220,232,241),Text="Vyplňte údaje. Polia označené * sú povinné."};
+        readonly TableLayoutPanel banner=new(){Dock=DockStyle.Fill,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,ColumnCount=1,RowCount=2,BackColor=Navy,Margin=Padding.Empty};
+        readonly FlowLayoutPanel buttons=new(){Dock=DockStyle.Fill,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,WrapContents=true,FlowDirection=FlowDirection.RightToLeft,BackColor=Color.FromArgb(239,244,248),Margin=Padding.Empty};
+        readonly Button save=new(){Text="Uložiť",AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,DialogResult=DialogResult.OK,FlatStyle=FlatStyle.Flat,BackColor=Navy,ForeColor=Color.White};
+        readonly Button cancel=new(){Text="Zrušiť",AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,DialogResult=DialogResult.Cancel};
         readonly Dictionary<string,Control> values=new();
-        public EntryDialog(string caption,Font font)
+        readonly List<TableLayoutPanel> groups=new();
+        readonly List<Label> labels=new();
+        readonly List<Button> actionButtons=new();
+        readonly float logicalPoints;
+        TableLayoutPanel fields=null!;
+        Font? bodyFont,labelFont,headingFont;
+        int currentDpi;
+        public EntryDialog(string caption,Font ownerFont)
         {
-            Text=caption;Font=font;AutoScaleMode=AutoScaleMode.Dpi;StartPosition=FormStartPosition.CenterParent;Size=new Size(650,730);MinimumSize=new Size(390,350);BackColor=Color.White;
-            var scroll=new Panel{Dock=DockStyle.Fill,AutoScroll=true};scroll.Controls.Add(fields);Controls.Add(scroll);
-            var buttons=new FlowLayoutPanel{Dock=DockStyle.Bottom,AutoSize=true,WrapContents=true,Padding=new Padding(12),FlowDirection=FlowDirection.RightToLeft};
-            var save=new Button{Text="Uložiť",AutoSize=true,Padding=new Padding(10,6,10,6),DialogResult=DialogResult.OK};
-            var cancel=new Button{Text="Zrušiť",AutoSize=true,Padding=new Padding(10,6,10,6),DialogResult=DialogResult.Cancel};
-            buttons.Controls.Add(save);buttons.Controls.Add(cancel);Controls.Add(buttons);buttons.BringToFront();AcceptButton=save;CancelButton=cancel;
+            // Own DPI/font policy: do not inherit an already auto-scaled font
+            // and then allow a second WinForms autoscaling pass.
+            logicalPoints=Math.Clamp(ownerFont.SizeInPoints,12f,22f);
+            SuspendLayout();
+            AutoScaleMode=AutoScaleMode.None;
+            Text=caption;heading.Text=caption;
+            StartPosition=FormStartPosition.CenterParent;
+            BackColor=Color.White;ForeColor=DialogInk;
+            ClientSize=new Size(740,650);
+            frame.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+            frame.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            frame.RowStyles.Add(new RowStyle(SizeType.Percent,100));
+            frame.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            banner.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+            banner.RowStyles.Add(new RowStyle(SizeType.AutoSize));banner.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            banner.Controls.Add(heading,0,0);banner.Controls.Add(hint,0,1);
+            buttons.Controls.Add(save);buttons.Controls.Add(cancel);
+            actionButtons.Add(save);actionButtons.Add(cancel);
+            frame.Controls.Add(banner,0,0);frame.Controls.Add(sections,0,1);frame.Controls.Add(buttons,0,2);
+            Controls.Add(frame);
+            AcceptButton=save;CancelButton=cancel;
+            Section("Základné údaje");
+            ApplyMetrics(96);
+            ResumeLayout(true);
+            Shown+=(s,e)=>{ApplyMetrics(DeviceDpi);FitToScreen(true);};
+            DpiChanged+=(s,e)=>BeginInvoke(new Action(()=>{if(!IsDisposed){ApplyMetrics(DeviceDpi);FitToScreen(false);}}));
+            FormClosing+=(s,e)=>{
+                if(DialogResult!=DialogResult.OK)return;
+                foreach(var (key,control) in values)
+                {
+                    if(control.Tag is not string caption||!caption.Contains('*')||!string.IsNullOrWhiteSpace(control.Text))continue;
+                    e.Cancel=true;DialogResult=DialogResult.None;
+                    for(Control? parent=control;parent!=null;parent=parent.Parent)
+                        if(parent is TabPage tab){sections.SelectedTab=tab;break;}
+                    control.Focus();
+                    MessageBox.Show(this,"Vyplňte povinné pole: "+caption.Replace("*","").Trim(),"CCK-MC",MessageBoxButtons.OK,MessageBoxIcon.Warning);
+                    return;
+                }
+            };
+        }
+        int Px(int logical)=>Math.Max(1,(int)Math.Round(logical*currentDpi/96.0));
+        void FitToScreen(bool initial)
+        {
+            var area=Screen.FromControl(this).WorkingArea;
+            int width=Math.Min(area.Width-16,Px(760)),height=Math.Min(area.Height-16,Px(720));
+            MinimumSize=new Size(Math.Min(width,Px(390)),Math.Min(height,Px(340)));
+            if(initial)Size=new Size(width,height);
+            else Size=new Size(Math.Min(Width,area.Width),Math.Min(Height,area.Height));
+        }
+        void ApplyMetrics(int dpi)
+        {
+            currentDpi=Math.Max(96,dpi);
+            var oldBody=bodyFont;var oldLabel=labelFont;var oldHeading=headingFont;
+            // Pixel font sizes make the relationship to monitor DPI explicit.
+            // Every dialog uses at least a 12-point equivalent, also at 80% app zoom.
+            bodyFont=new Font("Segoe UI",logicalPoints*currentDpi/72f,FontStyle.Regular,GraphicsUnit.Pixel);
+            labelFont=new Font("Segoe UI",logicalPoints*currentDpi/72f,FontStyle.Bold,GraphicsUnit.Pixel);
+            headingFont=new Font("Segoe UI",Math.Max(19f,logicalPoints*1.35f)*currentDpi/72f,FontStyle.Bold,GraphicsUnit.Pixel);
+            frame.SuspendLayout();
+            Font=bodyFont;frame.Font=bodyFont;sections.Font=bodyFont;buttons.Font=bodyFont;
+            heading.Font=headingFont;hint.Font=bodyFont;
+            heading.Margin=new Padding(0,0,0,Px(4));hint.Margin=Padding.Empty;
+            banner.Padding=new Padding(Px(20),Px(13),Px(20),Px(13));
+            buttons.Padding=new Padding(Px(12));
+            foreach(var group in groups){group.Font=bodyFont;group.Padding=new Padding(Px(20),Px(14),Px(20),Px(18));}
+            foreach(var label in labels){label.Font=labelFont;label.Margin=new Padding(0,Px(11),0,Px(5));}
+            foreach(var input in values.Values)
+            {
+                input.Font=bodyFont;input.Margin=new Padding(0,0,0,Px(9));
+                int minHeight=Math.Max(Px(33),bodyFont.Height+Px(12));
+                if(input is TextBox box){box.AutoSize=false;box.MinimumSize=new Size(0,minHeight);box.Height=minHeight;}
+                else if(input is ComboBox combo)
+                {
+                    combo.MinimumSize=new Size(0,Math.Max(minHeight,combo.PreferredHeight));
+                    combo.DropDownHeight=Px(230);
+                }
+                else input.MinimumSize=new Size(0,minHeight);
+            }
+            foreach(var button in actionButtons)
+            {button.Font=labelFont;button.Padding=new Padding(Px(15),Px(8),Px(15),Px(8));button.MinimumSize=new Size(Px(108),Px(40));button.Margin=new Padding(Px(4));}
+            frame.ResumeLayout(true);PerformLayout();frame.PerformLayout();
+            oldBody?.Dispose();oldLabel?.Dispose();oldHeading?.Dispose();
+        }
+        public void Section(string caption)
+        {
+            var tab=new TabPage(caption){BackColor=Color.White,Padding=Padding.Empty};
+            var scroll=new Panel{Dock=DockStyle.Fill,AutoScroll=true,BackColor=Color.White,Margin=Padding.Empty};
+            fields=new TableLayoutPanel{Dock=DockStyle.Top,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,ColumnCount=1,Margin=Padding.Empty};
+            fields.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+            groups.Add(fields);scroll.Controls.Add(fields);tab.Controls.Add(scroll);sections.TabPages.Add(tab);
         }
         void AddField(string key,string label,Control input)
         {
-            Put(fields,new Label{Text=label,AutoSize=true,ForeColor=Muted,Margin=new Padding(0,8,0,4)});
-            input.Margin=new Padding(0,0,0,6);Put(fields,input);values.Add(key,input);
+            var caption=new Label{Text=label,AutoSize=true,ForeColor=DialogInk};
+            labels.Add(caption);Put(fields,caption);
+            input.Tag=label;input.AccessibleName=label;Put(fields,input);values.Add(key,input);
         }
         public void TextField(string key,string label,string initial="")=>AddField(key,label,new TextBox{Text=initial,MaxLength=500});
         public ComboBox Choice(string key,string label,IEnumerable<string> options,string? initial=null,bool editable=false)
@@ -56,13 +156,13 @@ internal sealed partial class MainWindow
             if(initial!=null)c.Text=initial;else if(c.Items.Count>0)c.SelectedIndex=0;
             AddField(key,label,c);return c;
         }
-        public void DateField(string key,string label)=>AddField(key,label,new DateTimePicker{Format=DateTimePickerFormat.Short,MaxDate=DateTime.Today,Value=DateTime.Today});
+        public void DateField(string key,string label)=>AddField(key,label,new DateTimePicker{Format=DateTimePickerFormat.Custom,CustomFormat="dd.MM.yyyy",MaxDate=DateTime.Today,Value=DateTime.Today});
         public void FileField(string key,string label)
         {
             var t=new TextBox{ReadOnly=true};AddField(key,label,t);
-            var b=new Button{Text="Vybrať súbor...",AutoSize=true,Padding=new Padding(7)};
+            var b=new Button{Text="Vybrať súbor...",AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink};
             b.Click+=(s,e)=>{using var f=new OpenFileDialog{CheckFileExists=true,Filter="Podporované súbory|*.pdf;*.png;*.jpg;*.jpeg;*.txt;*.xlsx;*.docx"};if(f.ShowDialog(this)==DialogResult.OK)t.Text=f.FileName;};
-            Put(fields,b);
+            actionButtons.Add(b);Put(fields,b);
         }
         public string Value(string key)=>values[key].Text.Trim();
         public DateOnly Date(string key)=>DateOnly.FromDateTime(((DateTimePicker)values[key]).Value);
@@ -72,6 +172,50 @@ internal sealed partial class MainWindow
             if(!int.TryParse(s,out var n)||n<1||n>1200)throw new InvalidDataException("Interval musí byť 1 až 1200 mesiacov.");
             return n;
         }
+        internal void VerifyMetrics()
+        {
+            foreach(var dpi in new[]{96,120,144,192})
+            {
+                ApplyMetrics(dpi);
+                ClientSize=new Size(Px(740),Px(720));
+                foreach(TabPage tab in sections.TabPages)
+                {
+                    sections.SelectedTab=tab;
+                    PerformLayout();frame.PerformLayout();Application.DoEvents();
+                    if(bodyFont!.Height<Px(15))throw new InvalidOperationException("Entry form font too small.");
+                    if(buttons.Height<buttons.GetPreferredSize(new Size(buttons.Width,0)).Height)
+                        throw new InvalidOperationException("Entry form footer clipped.");
+                    foreach(var control in values.Values)
+                    {
+                        if(!control.Visible)continue;
+                        if(control.Font.Height<Px(15)||control.Height<control.Font.Height)
+                            throw new InvalidOperationException("Entry form input clipped: "+control.AccessibleName);
+                    }
+                    foreach(var label in labels)
+                        if(label.Visible&&label.Height<label.GetPreferredSize(new Size(label.Width,0)).Height)
+                            throw new InvalidOperationException("Entry form label clipped: "+label.Text);
+                }
+                if(sections.Height<Px(90))throw new InvalidOperationException("No usable entry form area.");
+            }
+        }
+        protected override void Dispose(bool disposing)
+        {
+            base.Dispose(disposing);
+            if(disposing){bodyFont?.Dispose();labelFont?.Dispose();headingFont?.Dispose();}
+        }
+    }
+
+    void VerifyEntryForms()
+    {
+        using var font=new Font("Segoe UI",8f);
+        using var dialog=new EntryDialog("Test čitateľnosti",font);
+        dialog.TextField("asset","ID meradla / Maximo Asset Number *");
+        dialog.TextField("name","Názov meradla *");
+        dialog.Choice("department","Oddelenie *",["Demo"]);
+        dialog.Section("Kalibrácia");
+        dialog.DateField("date","Dátum kalibrácie");
+        dialog.FileField("file","Súbor * (max. 20 MB)");
+        dialog.Show(this);Application.DoEvents();dialog.VerifyMetrics();dialog.Close();
     }
     string[] Assets()
     {
@@ -86,10 +230,13 @@ internal sealed partial class MainWindow
         if(File.Exists(Database)){using var data=Query("SELECT name FROM department ORDER BY name");departments=data.AsEnumerable().Select(r=>r.Field<string>(0)!).ToArray();}
         f.TextField("asset","ID meradla / Maximo Asset Number *");
         f.TextField("name","Názov *");f.TextField("maker","Výrobca *");f.TextField("serial","Sériové číslo (ak existuje)");f.TextField("model","Model");
+        f.Section("Priradenie a použitie");
         f.Choice("department","Oddelenie * (možno zadať nové)",departments,editable:true);
         f.TextField("range","Merací rozsah *");f.TextField("purpose","Účel použitia *");f.TextField("owner","Zodpovedná osoba *");f.TextField("category","Kategória *");
-        f.Choice("usage","Používanie",["Aktívne","Skladované"]);f.Choice("mode","Typ kalibrácie",["Interná","Externá","Bez kalibrácie"]);
-        f.TextField("line","Linka / KC");f.TextField("station","Stanica");f.TextField("interval","Kalibračný interval (mesiace)");f.TextField("operational","Prevádzková kontrola (mesiace)");f.TextField("intermediate","Medzikalibračná kontrola (mesiace)");
+        f.Choice("usage","Používanie",["Aktívne","Skladované"]);
+        f.TextField("line","Linka / KC");f.TextField("station","Stanica");
+        f.Section("Kalibračné intervaly");
+        f.Choice("mode","Typ kalibrácie",["Interná","Externá","Bez kalibrácie"]);f.TextField("interval","Kalibračný interval (mesiace)");f.TextField("operational","Prevádzková kontrola (mesiace)");f.TextField("intermediate","Medzikalibračná kontrola (mesiace)");
         if(f.ShowDialog(this)!=DialogResult.OK)return;
         var x=new InstrumentInput(f.Value("asset"),f.Value("name"),f.Value("maker"),f.Value("serial"),f.Value("model"),f.Value("department"),f.Value("range"),f.Value("purpose"),f.Value("owner"),f.Value("category"),f.Value("usage")=="Aktívne"?"active":"stored",f.Value("mode") switch{"Interná"=>"internal","Externá"=>"external",_=>"none"},f.Value("line"),f.Value("station"),f.Interval("interval"),f.Interval("operational"),f.Interval("intermediate"));
         await AfterWrite(()=>LocalRecords.AddInstrument(Database,x));
