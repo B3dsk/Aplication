@@ -1,0 +1,160 @@
+using System.Data;
+using System.Globalization;
+namespace CckMc.Desktop;
+
+internal sealed partial class MainWindow
+{
+    static readonly Color AlertRed=Color.FromArgb(166,33,40);
+    static readonly Color AlertPale=Color.FromArgb(253,238,238);
+    int alertWeeks=3;
+    string alertFilter="Všetky upozornenia";
+    string alertDepartment="";
+    string AlertSettingsFile=>Path.Combine(root,"alert-weeks.txt");
+    void LoadAlertSettings()
+    {
+        try{
+            if(File.Exists(AlertSettingsFile)&&int.TryParse(File.ReadAllText(AlertSettingsFile),out int saved)&&saved is >=1 and <=52)alertWeeks=saved;
+        }catch(IOException){/* Default remains usable. */}
+        catch(UnauthorizedAccessException){/* Default remains usable. */}
+    }
+    void SaveAlertSettings(int weeks)
+    {
+        if(weeks is <1 or >52)throw new ArgumentOutOfRangeException(nameof(weeks));
+        if(!testMode){
+            Directory.CreateDirectory(root);
+            var temp=AlertSettingsFile+"."+Guid.NewGuid().ToString("N")+".tmp";
+            try{File.WriteAllText(temp,weeks.ToString(CultureInfo.InvariantCulture));File.Move(temp,AlertSettingsFile,true);}
+            finally{if(File.Exists(temp))File.Delete(temp);}
+        }
+        alertWeeks=weeks;
+    }
+    void AddAlertSettings(TableLayoutPanel stack)
+    {
+        Put(stack,Heading("Upozornenia na kalibrácie"));
+        Put(stack,Note("Nastavte, koľko týždňov pred termínom sa má meradlo zobrazovať červenou farbou. Meradlá po termíne sa zobrazujú vždy."));
+        var choose=new NumericUpDown{Minimum=1,Maximum=52,Value=alertWeeks,Width=100,ThousandsSeparator=false};
+        var row=new FlowLayoutPanel{AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,WrapContents=true};
+        row.Controls.Add(new Label{Text="Upozorniť vopred (týždne):",AutoSize=true,Margin=new Padding(0,8,8,0)});
+        row.Controls.Add(choose);
+        foreach(var preset in new[]{2,3,6})
+        {
+            var weeks=preset;
+            row.Controls.Add(ActionButton(weeks+" týž.",()=>{choose.Value=weeks;return Task.CompletedTask;}));
+        }
+        Put(stack,row);
+        Put(stack,ActionButton("Uložiť nastavenie upozornení",()=>{
+            SaveAlertSettings((int)choose.Value);
+            state.Text="Upozornenia uložené: "+alertWeeks+" týž. ("+(alertWeeks*7)+" dní).";
+            return Task.CompletedTask;
+        }));
+        Put(stack,Note("Nastavenie je lokálne, uchováva sa aj po reštarte. E-mailové upozornenia zatiaľ nie sú aktívne."));
+    }
+    internal static string AlertStatus(DateOnly? due,string? metrologicalState,DateOnly today,int weeks)
+    {
+        if(metrologicalState=="retired")return "Vyradené";
+        if(due==null)return "Neurčený termín";
+        int days=due.Value.DayNumber-today.DayNumber;
+        return days<0?"Po termíne":days<=weeks*7?"Končí kalibrácia":"Mimo prahu";
+    }
+    static string AlertRemaining(int days)=>days switch
+    {
+        <0=>"Po termíne "+(-days)+" dní",
+        0=>"Končí dnes",
+        _=>"Zostáva "+days+" dní"
+    };
+    DataTable AlertData(DataTable terms,DateOnly today,int weeks)
+    {
+        var result=new DataTable();
+        result.Columns.Add("ID",typeof(string));result.Columns.Add("Meradlo",typeof(string));
+        result.Columns.Add("Oddelenie",typeof(string));result.Columns.Add("Nasledujúca kalibrácia",typeof(DateTime));
+        result.Columns.Add("Zostáva dní",typeof(int));result.Columns.Add("Upozornenie",typeof(string));
+        result.Columns.Add("Detail termínu",typeof(string));
+        foreach(DataRow r in terms.Rows)
+        {
+            var date=r["Nasledujúca kalibrácia"] is DateTime d?DateOnly.FromDateTime(d):(DateOnly?)null;
+            var status=AlertStatus(date,Convert.ToString(r["Metrologický stav"]),today,weeks);
+            if(status is "Vyradené" or "Mimo prahu")continue;
+            int? days=date.HasValue?date.Value.DayNumber-today.DayNumber:null;
+            result.Rows.Add(r["ID"],r["Meradlo"],r["Oddelenie"],date.HasValue?(object)date.Value.ToDateTime(TimeOnly.MinValue):DBNull.Value,
+                days.HasValue?(object)days.Value:DBNull.Value,status,days.HasValue?AlertRemaining(days.Value):"Chýba dátum alebo interval");
+        }
+        return result;
+    }
+    static IEnumerable<DataRow> OrderedAlerts(DataTable data)=>data.AsEnumerable().OrderBy(r=>r.IsNull("Zostáva dní")?int.MaxValue:r.Field<int>("Zostáva dní")).ThenBy(r=>r.Field<string>("ID"));
+    void OpenAlerts(string filter)
+    {
+        alertFilter=filter;alertDepartment="";Navigate("Upozornenia");
+    }
+    void DashboardAlerts(TableLayoutPanel stack,DataTable terms)
+    {
+        using var alerts=AlertData(terms,DateOnly.FromDateTime(DateTime.Today),alertWeeks);
+        var overdue=alerts.AsEnumerable().Count(r=>r.Field<string>("Upozornenie")=="Po termíne");
+        var soon=alerts.AsEnumerable().Count(r=>r.Field<string>("Upozornenie")=="Končí kalibrácia");
+        Put(stack,Heading("Dôležité upozornenia"));
+        var cards=new FlowLayoutPanel{AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,WrapContents=true};
+        foreach(var (label,count,filter) in new[]{("Po termíne",overdue,"Po termíne"),("Končí do "+alertWeeks+" týž.",soon,"Končí kalibrácia")})
+        {
+            var b=ActionButton(label+"  •  "+count,()=>{OpenAlerts(filter);return Task.CompletedTask;});
+            b.FlatStyle=FlatStyle.Flat;b.ForeColor=AlertRed;b.BackColor=AlertPale;b.UseVisualStyleBackColor=false;
+            cards.Controls.Add(b);
+        }
+        Put(stack,cards);
+        foreach(var r in OrderedAlerts(alerts).Where(r=>!r.IsNull("Zostáva dní")).Take(5))
+        {
+            var id=r.Field<string>("ID")!;
+            var b=ActionButton(id+"  |  "+r.Field<string>("Detail termínu"),()=>{ShowInstrument(id);return Task.CompletedTask;});
+            b.ForeColor=AlertRed;b.TextAlign=ContentAlignment.MiddleLeft;Put(stack,b);
+        }
+        if(overdue+soon==0)Put(stack,Note("Žiadne meradlá po termíne ani s končiacim termínom v nastavenom horizonte."));
+        Put(stack,ActionButton("Všetky upozornenia",()=>{OpenAlerts("Všetky upozornenia");return Task.CompletedTask;}));
+    }
+    void AlertsPage(TableLayoutPanel stack)
+    {
+        Put(stack,Note("Sledované obdobie: "+alertWeeks+" týž. ("+alertWeeks*7+" dní). Zmena v Nastavenia → Upozornenia na kalibrácie."));
+        if(testMode||!File.Exists(Database)){Put(stack,Note("Nie sú dostupné údaje meradiel."));return;}
+        using var terms=Terms();
+        using var alerts=AlertData(terms,DateOnly.FromDateTime(DateTime.Today),alertWeeks);
+        var choices=new[]{"Všetky upozornenia","Po termíne","Končí kalibrácia","Neurčený termín"};
+        var status=new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList,Width=245};
+        status.Items.AddRange(choices.Cast<object>().ToArray());
+        status.SelectedIndex=Math.Max(0,Array.IndexOf(choices,alertFilter));
+        var departments=new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList,Width=245};
+        departments.Items.Add("Všetky oddelenia");
+        var names=terms.AsEnumerable().Select(r=>r.Field<string>("Oddelenie")??"").Where(s=>s.Length>0).Distinct().OrderBy(s=>s).ToArray();
+        departments.Items.AddRange(names.Cast<object>().ToArray());departments.SelectedIndex=Array.IndexOf(names,alertDepartment)+1;
+        var filterRow=new FlowLayoutPanel{AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,WrapContents=true};
+        filterRow.Controls.Add(status);filterRow.Controls.Add(departments);
+        filterRow.Controls.Add(ActionButton("Použiť filtre / obnoviť",()=>{
+            alertFilter=status.Text;alertDepartment=departments.SelectedIndex==0?"":departments.Text;Navigate("Upozornenia");return Task.CompletedTask;
+        }));Put(stack,filterRow);
+        var selected=alerts.Clone();
+        foreach(var r in OrderedAlerts(alerts))
+            if((alertFilter=="Všetky upozornenia"||r.Field<string>("Upozornenie")==alertFilter)&&(alertDepartment==""||r.Field<string>("Oddelenie")==alertDepartment))selected.ImportRow(r);
+        Put(stack,Note("Počet upozornení: "+selected.Rows.Count+". Dvojklik otvorí kartu meradla."));
+        var view=new DataGridView{ReadOnly=true,AllowUserToAddRows=false,AllowUserToDeleteRows=false,RowHeadersVisible=false,AutoSizeColumnsMode=DataGridViewAutoSizeColumnsMode.DisplayedCells,AutoSizeRowsMode=DataGridViewAutoSizeRowsMode.AllCells,ColumnHeadersHeightSizeMode=DataGridViewColumnHeadersHeightSizeMode.AutoSize,BackgroundColor=Color.White,BorderStyle=BorderStyle.None,Height=Math.Max(240,content.ClientSize.Height-180),SelectionMode=DataGridViewSelectionMode.FullRowSelect,DataSource=selected,EnableHeadersVisualStyles=false};
+        view.ColumnHeadersDefaultCellStyle.BackColor=Navy;view.ColumnHeadersDefaultCellStyle.ForeColor=Color.White;
+        view.DefaultCellStyle.Padding=new Padding(6,5,6,5);
+        view.Columns["Nasledujúca kalibrácia"]!.DefaultCellStyle.Format="dd.MM.yyyy";
+        view.Columns["Nasledujúca kalibrácia"]!.DefaultCellStyle.NullValue="Neurčená";
+        view.CellFormatting+=(s,e)=>{
+            if(e.RowIndex<0||view.Rows[e.RowIndex].Cells["Upozornenie"].Value is not string value)return;
+            if(value is "Po termíne" or "Končí kalibrácia"){e.CellStyle!.ForeColor=AlertRed;e.CellStyle.BackColor=AlertPale;e.CellStyle.SelectionForeColor=AlertRed;e.CellStyle.SelectionBackColor=Color.FromArgb(248,216,216);}
+        };
+        view.CellDoubleClick+=(s,e)=>{if(e.RowIndex>=0&&view.Rows[e.RowIndex].Cells["ID"].Value is string id)ShowInstrument(id);};
+        view.Disposed+=(s,e)=>selected.Dispose();Put(stack,view);
+    }
+    static void VerifyAlerts()
+    {
+        var today=new DateOnly(2026,1,1);
+        foreach(int weeks in new[]{2,3,6})
+        {
+            if(AlertStatus(today.AddDays(-1),"valid",today,weeks)!="Po termíne"||
+               AlertStatus(today,"valid",today,weeks)!="Končí kalibrácia"||
+               AlertStatus(today.AddDays(weeks*7),"valid",today,weeks)!="Končí kalibrácia"||
+               AlertStatus(today.AddDays(weeks*7+1),"valid",today,weeks)!="Mimo prahu"||
+               AlertStatus(null,"valid",today,weeks)!="Neurčený termín"||
+               AlertStatus(today.AddDays(-10),"retired",today,weeks)!="Vyradené")
+                throw new InvalidOperationException("Alert date threshold regression.");
+        }
+    }
+}

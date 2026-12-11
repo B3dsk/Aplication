@@ -11,7 +11,7 @@ internal sealed partial class MainWindow
     readonly Panel surface=new(){Dock=DockStyle.Fill,AutoScroll=true,BackColor=Color.White};
     readonly Dictionary<string,Button> navButtons=new();
     string page="Dashboard";
-    readonly string[] pages=["Dashboard","Meradlá","Kalibrácie","Príjem / výdaj","Certifikáty","Oddelenia","Excel Sync","Audit trail","Nastavenia"];
+    readonly string[] pages=["Dashboard","Upozornenia","Meradlá","Kalibrácie","Certifikáty","Príjem / výdaj","Oddelenia","Nastavenia"];
     void BuildShell()
     {
         shell.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,190));
@@ -32,8 +32,8 @@ internal sealed partial class MainWindow
     void ApplyShellZoom(Font font,float factor)
     {
         var width=navButtons.Values.Select(b=>TextRenderer.MeasureText(b.Text,font).Width+44).DefaultIfEmpty(150).Max();
-        var navWidth=Math.Max((int)(158*factor*DeviceDpi/96f),width+30);
-        navWidth=Math.Min(navWidth,Math.Max(135,ClientSize.Width/3));
+        var navWidth=Math.Max(155,width+22);
+        navWidth=Math.Min(navWidth,Math.Max(135,ClientSize.Width/4));
         shell.ColumnStyles[0].Width=navWidth;
         foreach(var b in navButtons.Values){b.Font=font;b.MinimumSize=new Size(Math.Max(90,navWidth-30),0);}
     }
@@ -41,7 +41,7 @@ internal sealed partial class MainWindow
     {
         if(busy&&target!=page)return;
         page=target;
-        foreach(var (key,b) in navButtons){b.BackColor=key==page?Navy:Color.FromArgb(230,237,243);b.ForeColor=key==page?Color.White:Ink;}
+        foreach(var (key,b) in navButtons){bool selected=key==page||(key=="Nastavenia"&&page is "Import / Export" or "Audit trail");b.BackColor=selected?Navy:Color.FromArgb(230,237,243);b.ForeColor=selected?Color.White:Ink;}
         tools.Visible=page=="Meradlá";
         // Settings controls are reparented, not destroyed on navigation.
         zoomLabel.Parent?.Controls.Remove(zoomLabel);zoom.Parent?.Controls.Remove(zoom);
@@ -59,8 +59,9 @@ internal sealed partial class MainWindow
                 case "Príjem / výdaj": ReadPage(stack,"SELECT receipt_number AS 'Číslo príjmu', received_on AS 'Prijaté',instrument_name AS 'Meradlo',quantity AS 'Počet',workflow_state AS 'Stav',released_on AS 'Vydané' FROM receipt ORDER BY received_on DESC","Zobrazenie existujúcich príjmov a výdajov; zadávanie ešte nie je dostupné.");break;
                 case "Certifikáty": CertificatePage(stack);break;
                 case "Oddelenia": ReadPage(stack,"SELECT d.name AS 'Oddelenie',COUNT(i.id) AS 'Počet meradiel' FROM department d LEFT JOIN instrument i ON i.department_id=d.id GROUP BY d.id ORDER BY d.name","Prehľad priradenia meradiel.");break;
-                case "Audit trail": ReadPage(stack,"SELECT occurred_at AS 'Čas UTC',actor AS 'Používateľ',entity_type AS 'Typ',entity_key AS 'ID',action AS 'Operácia' FROM audit_log ORDER BY id DESC","Záznamy importu a zmien. Úplný audit bude rozšírený.");break;
-                case "Excel Sync": ExcelPage(stack);break;
+                case "Audit trail": Put(stack,ActionButton("Späť do nastavení",()=>{Navigate("Nastavenia");return Task.CompletedTask;}));ReadPage(stack,"SELECT occurred_at AS 'Čas UTC',actor AS 'Používateľ',entity_type AS 'Typ',entity_key AS 'ID',action AS 'Operácia' FROM audit_log ORDER BY id DESC","Záznamy importu a zmien. Úplný audit bude rozšírený.");break;
+                case "Import / Export": Put(stack,ActionButton("Späť do nastavení",()=>{Navigate("Nastavenia");return Task.CompletedTask;}));ExcelPage(stack);break;
+                case "Upozornenia": AlertsPage(stack);break;
                 case "Nastavenia": SettingsPage(stack);break;
             }
         }catch(Exception ex){Put(stack,Note("Chyba pri načítaní: "+ex.Message));}
@@ -111,17 +112,16 @@ internal sealed partial class MainWindow
     {
         if(testMode||!File.Exists(Database))
         {
-            Put(stack,Note("Zatiaľ bez databázy. Pridajte meradlo alebo importujte testovací Excel."));
+            Put(stack,Note("Zatiaľ bez databázy. Pridajte prvé meradlo. Import existujúcej evidencie je v Nastaveniach."));
             Put(stack,ActionButton("+ Nové meradlo",NewInstrument));
-            Put(stack,ActionButton("Importovať testovací Excel",Import));return;
+            return;
         }
         using var data=Terms();
+        DashboardAlerts(stack,data);
         var cards=new FlowLayoutPanel{AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,WrapContents=true,Margin=new Padding(0,0,0,12)};
         var summary=new(string Label,int Count,Color Color)[]{
             ("Celkom meradiel",data.Rows.Count,Navy),
             ("V termíne",data.AsEnumerable().Count(r=>r.Field<string>("Stav termínu") is "Nad 60 dní" or "31–60 dní" or "Do 30 dní"),Color.FromArgb(28,110,66)),
-            ("Do 30 dní",data.AsEnumerable().Count(r=>r.Field<string>("Stav termínu")=="Do 30 dní"),Color.FromArgb(155,84,12)),
-            ("Po termíne",data.AsEnumerable().Count(r=>r.Field<string>("Stav termínu")=="Po termíne"),Color.FromArgb(169,42,38)),
             ("Neurčený termín",data.AsEnumerable().Count(r=>r.Field<string>("Stav termínu")=="Neurčený"),Muted),
             ("Vyradené",data.AsEnumerable().Count(r=>r.Field<string>("Stav termínu")=="Vyradené"),Muted)};
         foreach(var item in summary)
@@ -144,7 +144,6 @@ internal sealed partial class MainWindow
             Put(stack,new Label{Text=g.Key+"   •   "+g.Count(),AutoSize=true,ForeColor=Ink});
             Put(stack,new ProgressBar{Minimum=0,Maximum=max,Value=g.Count(),Height=16,Margin=new Padding(0,2,0,10)});
         }
-        Put(stack,Note(File.Exists(Path.Combine(Mirror,"CCK-MC_Evidencia.xlsx"))?"Excelová evidencia existuje. Aktuálnosť overte v Excel Sync.":"Excelová evidencia zatiaľ neexistuje."));
         Put(stack,ActionButton("Prejsť na evidenciu meradiel",()=>{Navigate("Meradlá");return Task.CompletedTask;}));
     }
     void ReadPage(TableLayoutPanel stack,string sql,string note)
@@ -179,8 +178,13 @@ internal sealed partial class MainWindow
     }
     void SettingsPage(TableLayoutPanel stack)
     {
+        AddAlertSettings(stack);
+        Put(stack,Heading("Vzhľad aplikácie"));
         Put(stack,Note("Škálovanie rozhrania nezávislé od Windows DPI."));
         var f=new FlowLayoutPanel{AutoSize=true,WrapContents=true};f.Controls.Add(zoomLabel);f.Controls.Add(zoom);Put(stack,f);
+        Put(stack,Heading("Správa systému"));
+        Put(stack,ActionButton("Import / Export (Excel)",()=>{Navigate("Import / Export");return Task.CompletedTask;}));
+        Put(stack,ActionButton("Audit trail – história zmien",()=>{Navigate("Audit trail");return Task.CompletedTask;}));
         Put(stack,Note("Databáza: "+Database));
         Put(stack,Note("Webový modul pozastavený. Lokálny testovací režim bez produkčných oprávnení."));
     }
