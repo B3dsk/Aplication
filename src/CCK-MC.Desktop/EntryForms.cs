@@ -46,6 +46,7 @@ internal sealed partial class MainWindow
         readonly List<Label> labels=new();
         readonly List<Button> actionButtons=new();
         readonly float logicalPoints;
+        readonly float zoomFactor;
         readonly bool readOnly;
         bool applyingMetrics;
         TableLayoutPanel fields=null!;
@@ -58,6 +59,7 @@ internal sealed partial class MainWindow
             // and then allow a second WinForms autoscaling pass.
             this.readOnly=readOnly;
             logicalPoints=BodyPoints(zoomPercent);
+            zoomFactor=NormalizeZoom(zoomPercent)/100f;
             SuspendLayout();
             AutoScaleMode=AutoScaleMode.None;
             Text=caption;heading.Text=caption;
@@ -97,7 +99,7 @@ internal sealed partial class MainWindow
                 }
             };
         }
-        int Px(int logical)=>Math.Max(1,(int)Math.Round(logical*currentDpi/96.0));
+        int Px(int logical)=>Math.Max(1,(int)Math.Round(logical*currentDpi/96.0*Math.Clamp(zoomFactor,0.65f,1.3f)));
         void FitToScreen(bool initial)
         {
             var area=Screen.FromControl(this).WorkingArea;
@@ -119,7 +121,7 @@ internal sealed partial class MainWindow
             {
                 bodyFont=new Font("Segoe UI",logicalPoints,FontStyle.Regular,GraphicsUnit.Point);
                 labelFont=new Font("Segoe UI",logicalPoints,FontStyle.Bold,GraphicsUnit.Point);
-                headingFont=new Font("Segoe UI",Math.Clamp(logicalPoints*1.35f,14f,26f),FontStyle.Bold,GraphicsUnit.Point);
+                headingFont=new Font("Segoe UI",logicalPoints*1.35f,FontStyle.Bold,GraphicsUnit.Point);
                 ownedFonts.AddRange([bodyFont,labelFont,headingFont]);
             }
             frame.SuspendLayout();
@@ -247,7 +249,7 @@ internal sealed partial class MainWindow
 
     void VerifyEntryForms()
     {
-        foreach(var scale in new[]{80,100,150,200})
+        foreach(var scale in new[]{50,100,150,180})
         {
         using var dialog=new EntryDialog("Karta meradla",scale);
         dialog.TextField("asset","ID meradla / Maximo Asset Number *");

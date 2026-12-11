@@ -32,10 +32,10 @@ internal sealed partial class MainWindow
     void ApplyShellZoom(Font font,float factor)
     {
         var width=navButtons.Values.Select(b=>TextRenderer.MeasureText(b.Text,font).Width+44).DefaultIfEmpty(150).Max();
-        var navWidth=Math.Max(155,width+22);
-        navWidth=Math.Min(navWidth,Math.Max(135,ClientSize.Width/4));
+        var navWidth=Math.Max((int)(135*factor),width+22);
+        navWidth=Math.Min(navWidth,Math.Max(100,ClientSize.Width/3));
         shell.ColumnStyles[0].Width=navWidth;
-        foreach(var b in navButtons.Values){b.Font=font;b.MinimumSize=new Size(Math.Max(90,navWidth-30),0);}
+        foreach(var b in navButtons.Values){b.Font=font;b.MinimumSize=new Size(Math.Max(65,navWidth-30),0);b.Padding=new Padding(Math.Max(4,(int)(10*factor)),Math.Max(3,(int)(8*factor)),Math.Max(4,(int)(10*factor)),Math.Max(3,(int)(8*factor)));}
     }
     void Navigate(string target)
     {
@@ -43,8 +43,8 @@ internal sealed partial class MainWindow
         page=target;
         foreach(var (key,b) in navButtons){bool selected=key==page||(key=="Nastavenia"&&page is "Import / Export" or "Audit trail" or "Editor dashboardu" or "Databáza");b.BackColor=selected?Navy:Color.FromArgb(230,237,243);b.ForeColor=selected?Color.White:Ink;}
         tools.Visible=page=="Meradlá";
-        // Settings controls are reparented, not destroyed on navigation.
-        zoomLabel.Parent?.Controls.Remove(zoomLabel);zoom.Parent?.Controls.Remove(zoom);
+        // Zoom controls belong to the settings page and are disposed with it.
+        zoomSlider=null;zoomValue=null;
         foreach(Control child in surface.Controls.Cast<Control>().ToArray()){surface.Controls.Remove(child);child.Dispose();}
         if(page=="Meradlá"){surface.Visible=false;LoadRows();return;}
         grid.Visible=false;empty.Visible=false;surface.Visible=true;surface.BringToFront();
@@ -73,10 +73,10 @@ internal sealed partial class MainWindow
     }
     void ApplyPageTypography(Control control,Font body)
     {
-        if(control is Label label&&label.Tag is string tag&&tag=="heading")control.Font=MakeFont(Math.Clamp(body.SizeInPoints*1.35f,14f,28f),FontStyle.Bold);
-        else if(control is Label metric&&metric.Tag is string metricTag&&metricTag=="metric")control.Font=MakeFont(Math.Clamp(body.SizeInPoints*1.55f,15f,32f),FontStyle.Bold);
+        if(control is Label label&&label.Tag is string tag&&tag=="heading")control.Font=MakeFont(BodyPoints(uiZoom)*1.35f,FontStyle.Bold);
+        else if(control is Label metric&&metric.Tag is string metricTag&&metricTag=="metric")control.Font=MakeFont(BodyPoints(uiZoom)*1.55f,FontStyle.Bold);
         else control.Font=body;
-        if(control is DataGridView view){view.DefaultCellStyle.Font=body;view.ColumnHeadersDefaultCellStyle.Font=MakeFont(body.SizeInPoints,FontStyle.Bold);view.RowHeadersDefaultCellStyle.Font=body;}
+        if(control is DataGridView view){view.DefaultCellStyle.Font=body;view.ColumnHeadersDefaultCellStyle.Font=MakeFont(BodyPoints(uiZoom),FontStyle.Bold);view.RowHeadersDefaultCellStyle.Font=body;}
         foreach(Control child in control.Controls)ApplyPageTypography(child,body);
     }
     static void Put(TableLayoutPanel stack,Control control)
@@ -196,10 +196,8 @@ internal sealed partial class MainWindow
     }
     void SettingsPage(TableLayoutPanel stack)
     {
+        AddZoomSettings(stack);
         AddAlertSettings(stack);
-        Put(stack,Heading("Vzhľad aplikácie"));
-        Put(stack,Note("Škálovanie rozhrania nezávislé od Windows DPI."));
-        var f=new FlowLayoutPanel{AutoSize=true,WrapContents=true};f.Controls.Add(zoomLabel);f.Controls.Add(zoom);Put(stack,f);
         Put(stack,Heading("Správa systému"));
         Put(stack,ActionButton("Databáza, zdroj údajov a reset",()=>{Navigate("Databáza");return Task.CompletedTask;}));
         Put(stack,ActionButton("Editor dashboardu – viditeľnosť podľa rolí",()=>{Navigate("Editor dashboardu");return Task.CompletedTask;}));
