@@ -1,16 +1,26 @@
-name: Build and synthetic self-test
+name: Desktop build and synthetic tests
 on:
   push:
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
-  build:
-    runs-on: ubuntu-latest
+  desktop:
+    runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
-      - run: dotnet build src/CCK-MC.Web/CCK-MC.Web.csproj --configuration Release
       - run: dotnet run --project src/CCK-MC.Import --configuration Release -- self-test
+      - run: dotnet publish src/CCK-MC.Desktop/CCK-MC.Desktop.csproj -c Release -r win-x64 --self-contained true -o publish
+      - shell: pwsh
+        run: |
+          if (!(Test-Path publish/CCK-MC.exe)) { throw 'Missing desktop application' }
+          Compress-Archive -Path publish/* -DestinationPath CCK-MC-win-x64.zip
+          Get-FileHash CCK-MC-win-x64.zip -Algorithm SHA256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CCK-MC-win-x64
+          path: CCK-MC-win-x64.zip
+          if-no-files-found: error
