@@ -1,9 +1,13 @@
-name: Desktop build and synthetic tests
+name: Desktop build, test and DEV update
 on:
   push:
+    branches: [main]
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: desktop-dev-channel
+  cancel-in-progress: false
 jobs:
   desktop:
     runs-on: windows-latest
@@ -24,3 +28,36 @@ jobs:
           name: CCK-MC-win-x64
           path: CCK-MC-win-x64.zip
           if-no-files-found: error
+  publish-dev:
+    needs: desktop
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      BUILD_SHA: ${{ github.sha }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: CCK-MC-win-x64
+          path: dist
+      - name: Publish latest successful main build
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "$(gh api "repos/$GH_REPO/git/ref/heads/main" --jq .object.sha)" != "$BUILD_SHA" ]; then
+            echo "Newer main commit exists; skipping stale build."
+            exit 0
+          fi
+          unzip -tq dist/CCK-MC-win-x64.zip
+          sha256sum dist/CCK-MC-win-x64.zip
+          notes="Development build from commit $BUILD_SHA. Build and synthetic self-test passed. Not validated for production; anonymized test data only. Web module paused."
+          if gh release view desktop-dev >/dev/null 2>&1; then
+            test "$(gh release view desktop-dev --json isDraft,isPrerelease --jq '.isDraft == false and .isPrerelease == true')" = true
+            gh release upload desktop-dev dist/CCK-MC-win-x64.zip --clobber
+            gh release edit desktop-dev --title "VCK Metrology Center – Desktop DEV" --notes "$notes" --prerelease
+          else
+            gh release create desktop-dev dist/CCK-MC-win-x64.zip --target "$BUILD_SHA" --title "VCK Metrology Center – Desktop DEV" --notes "$notes" --prerelease
+          fi

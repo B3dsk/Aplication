@@ -1,6 +1,10 @@
-# Desktop pilot – CCK-MC
-Webový modul je pozastavený a nie je súčasťou aktívneho zostavovania. Zachovaný pre neskoršie posúdenie. Aktívna verzia je natívna Windows Forms aplikácia (0.3.0 DEV), nie web ani prehliadač.
+# Desktop DEV – VCK Metrology Center (CCK-MC)
+Webový modul je pozastavený. Aktívna verzia je natívna Windows Forms aplikácia.
 
-Spúšťač Spustit_CCK-MC.cmd: jeden súbor, bez administrátorských práv, bez kompilácie a bez inštalácie .NET na klientovi. Z GitHub Releases sťahuje posledný publikovaný (nie draft/prerelease) balík CCK-MC-win-x64.zip, vyžaduje SHA-256 digest od GitHubu, pri výpadku používa posledný lokálne overený archív. GitHub digest nie je podpis nezávislého vydavateľa; pri produkcii vyžadovať schválené podpísané vydania. Prvý štart vyžaduje zverejnený balík. GitHub Actions pripravuje testovací artefakt, nevydáva ho automaticky. Vlastník po schválení testov vytvorí Release a priloží ZIP s presným názvom. Nespúšťať neschválený release.
+## Spúšťač
+Spustit_CCK-MC.cmd je jediný štartovací súbor. Nevyžaduje kompiláciu, Visual Studio, .NET SDK ani administrátorské práva. Pri každom spustení skontroluje verejný vývojový prerelease desktop-dev, stiahne hotový Windows x64 ZIP len pri zmene SHA-256, overí digest a spustí EXE. Pri nedostupnom GitHube použije posledný overený lokálny archív. Prvý štart vyžaduje internet. Zdrojový kód sa na klientovi nezostavuje.
 
-Pilot umožňuje import do novej lokálnej databázy, prezeranie, hľadanie a ručné vytvorenie/otvorenie Excelu. Lokálne údaje sú oddelené od inštalácie v %LOCALAPPDATA%\CCK-MC\data. Toto je jednoužívateľský vývojový režim bez autentifikácie; nesmie používať reálne firemné údaje. Úpravy, automatická synchronizácia po úprave, účty, oprávnenia, ostatné R-01 až R-29 a validácia sa doplnia v desktopovej vetve vývoja. Lokálnu DB nepoužívať na sieťovom zdieľaní. Spúšťač zatiaľ CMD, nie skompilovaný EXE. Kompilácia a Windows testovanie nie sú potvrdené.
+GitHub Actions pri úspešnej kompilácii a syntetickom self-teste najnovšieho main aktualizuje rovnaký vývojový kanál. Neúspešná kompilácia alebo testy nepublikujú nový balík. Release poznámky obsahujú skutočný commit zostavenia; desktop-dev je pevný názov distribučného kanála, nie nemenné vydanie. Pri výmene assetu môže byť krátko nedostupný; launcher použije cache. SHA-256 z GitHubu overuje integritu, nie nezávislý podpis vydavateľa.
+
+## Testovanie
+Pilot umožňuje import do novej lokálnej databázy, prezeranie, hľadanie a ručné vytvorenie/otvorenie Excelu. Údaje sú oddelené od aplikácie v %LOCALAPPDATA%/CCK-MC/data. Ide o jednoužívateľský vývojový režim bez autentifikácie; iba anonymizované testovacie dáta. Nepoužívať na produkciu ani na sieťovom zdieľaní. Úpravy, automatická synchronizácia po úprave, účty, oprávnenia a zvyšné R-01 až R-29 sú predmetom ďalšieho vývoja. Pred produkčným použitím validácia a bezpečnostné posúdenie.
