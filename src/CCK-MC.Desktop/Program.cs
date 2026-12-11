@@ -42,7 +42,7 @@ internal sealed partial class MainWindow : Form
     readonly TableLayoutPanel layout = new() { Dock=DockStyle.Fill, ColumnCount=1, RowCount=4, Margin=Padding.Empty, Padding=Padding.Empty };
     readonly TableLayoutPanel header = new() { Dock=DockStyle.Fill, AutoSize=true, AutoSizeMode=AutoSizeMode.GrowAndShrink, ColumnCount=1, RowCount=2, BackColor=Navy, Padding=new Padding(16,12,16,12), Margin=Padding.Empty };
     readonly Label title = new() { Text="VCK Metrology Center", AutoSize=true, ForeColor=Color.White, Margin=new Padding(0,0,0,3) };
-    readonly Label subtitle = new() { Text="CCK-MC  •  v0.4.0 DEV  •  Lokálny testovací režim", AutoSize=true, ForeColor=Color.FromArgb(220,232,241), Margin=Padding.Empty };
+    readonly Label subtitle = new() { Text="CCK-MC  •  v0.5.0 DEV  •  Lokálny testovací režim", AutoSize=true, ForeColor=Color.FromArgb(220,232,241), Margin=Padding.Empty };
     readonly TableLayoutPanel tools = new() { Dock=DockStyle.Fill, AutoSize=true, AutoSizeMode=AutoSizeMode.GrowAndShrink, ColumnCount=1, RowCount=2, Padding=new Padding(12,6,12,6), Margin=Padding.Empty, BackColor=Color.FromArgb(239,244,248) };
     readonly FlowLayoutPanel bar = new() { Dock=DockStyle.Fill, AutoSize=true, AutoSizeMode=AutoSizeMode.GrowAndShrink, WrapContents=true, Margin=Padding.Empty, Padding=Padding.Empty };
     readonly FlowLayoutPanel filters = new() { Dock=DockStyle.Fill, AutoSize=true, AutoSizeMode=AutoSizeMode.GrowAndShrink, WrapContents=true, Margin=Padding.Empty, Padding=Padding.Empty };
@@ -67,7 +67,7 @@ internal sealed partial class MainWindow : Form
         SuspendLayout();
         AutoScaleDimensions=new SizeF(96,96);
         AutoScaleMode=AutoScaleMode.Dpi;
-        Text="VCK Metrology Center | CCK-MC 0.4.0 DEV";
+        Text="VCK Metrology Center | CCK-MC 0.5.0 DEV";
         ClientSize=new Size(1160,700);
         MinimumSize=new Size(640,450);
         StartPosition=FormStartPosition.CenterScreen;
@@ -89,6 +89,7 @@ internal sealed partial class MainWindow : Form
         footer.Controls.Add(state);
         layout.Controls.Add(header,0,0);layout.Controls.Add(tools,0,1);layout.Controls.Add(content,0,2);layout.Controls.Add(footer,0,3);
         BuildShell();
+        Add("+ Nové meradlo",NewInstrument);
         Add("Import XLSX",Import);
         Add("Obnoviť",()=>{Navigate(page);return Task.CompletedTask;});
         Add("Vytvoriť Excel",async()=>await Run(()=>ExcelMirror.Publish(Database,Mirror)));
@@ -124,7 +125,7 @@ internal sealed partial class MainWindow : Form
         empty.Visible=true;
         ApplyZoom(100);
         ResumeLayout(true);
-        if(!testMode)Directory.CreateDirectory(root);
+        if(!testMode){Directory.CreateDirectory(root);StartMirrorTimer();}
         Navigate("Dashboard");
     }
 
@@ -270,6 +271,7 @@ internal sealed partial class MainWindow : Form
     internal void VerifyLayout()
     {
         VerifyCalibrationColumn();
+        LocalRecords.SelfTest();
         Navigate("Meradlá");
         foreach(var width in new[]{900,1160})
         foreach(var percent in new[]{80,100,125,150,200})
@@ -297,6 +299,6 @@ internal sealed partial class MainWindow : Form
     protected override void Dispose(bool disposing)
     {
         base.Dispose(disposing);
-        if(disposing){foreach(var f in fonts)f.Dispose();fonts.Clear();}
+        if(disposing){mirrorTimer.Dispose();foreach(var f in fonts)f.Dispose();fonts.Clear();}
     }
 }

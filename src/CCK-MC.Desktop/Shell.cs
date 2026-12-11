@@ -57,7 +57,7 @@ internal sealed partial class MainWindow
                 case "Dashboard": Dashboard(stack);break;
                 case "Kalibrácie": CalibrationPage(stack);break;
                 case "Príjem / výdaj": ReadPage(stack,"SELECT receipt_number AS 'Číslo príjmu', received_on AS 'Prijaté',instrument_name AS 'Meradlo',quantity AS 'Počet',workflow_state AS 'Stav',released_on AS 'Vydané' FROM receipt ORDER BY received_on DESC","Zobrazenie existujúcich príjmov a výdajov; zadávanie ešte nie je dostupné.");break;
-                case "Certifikáty": ReadPage(stack,"SELECT i.asset_id AS 'ID',i.name AS 'Meradlo',c.calibration_date AS 'Dátum',c.certificate_number AS 'Číslo certifikátu' FROM calibration c JOIN instrument i ON i.id=c.instrument_id WHERE c.certificate_number IS NOT NULL AND c.certificate_number<>'' ORDER BY c.calibration_date DESC","Evidované čísla certifikátov. Pripájanie PDF sa doplní.");break;
+                case "Certifikáty": CertificatePage(stack);break;
                 case "Oddelenia": ReadPage(stack,"SELECT d.name AS 'Oddelenie',COUNT(i.id) AS 'Počet meradiel' FROM department d LEFT JOIN instrument i ON i.department_id=d.id GROUP BY d.id ORDER BY d.name","Prehľad priradenia meradiel.");break;
                 case "Audit trail": ReadPage(stack,"SELECT occurred_at AS 'Čas UTC',actor AS 'Používateľ',entity_type AS 'Typ',entity_key AS 'ID',action AS 'Operácia' FROM audit_log ORDER BY id DESC","Záznamy importu a zmien. Úplný audit bude rozšírený.");break;
                 case "Excel Sync": ExcelPage(stack);break;
@@ -103,7 +103,8 @@ internal sealed partial class MainWindow
     {
         if(testMode||!File.Exists(Database))
         {
-            Put(stack,Note("Zatiaľ bez databázy. Importujte testovací Excel a dashboard zobrazí skutočné údaje."));
+            Put(stack,Note("Zatiaľ bez databázy. Pridajte meradlo alebo importujte testovací Excel."));
+            Put(stack,ActionButton("+ Nové meradlo",NewInstrument));
             Put(stack,ActionButton("Importovať testovací Excel",Import));return;
         }
         using var data=Terms();
@@ -123,6 +124,9 @@ internal sealed partial class MainWindow
             cards.Controls.Add(card);
         }
         Put(stack,cards);
+        Put(stack,ActionButton("+ Nové meradlo",NewInstrument));
+        Put(stack,ActionButton("+ Nová kalibrácia",()=>NewCalibration()));
+        Put(stack,ActionButton("+ Priložiť certifikát",()=>UploadAttachment()));
         Put(stack,Note("Termíny kalibrácie sú nezávislé od metrologického stavu. Blízke termíny sú podmnožinou meradiel v termíne."));
         Put(stack,Heading("Meradlá podľa oddelenia"));
         var groups=data.AsEnumerable().GroupBy(r=>r.Field<string>("Oddelenie")??"Neurčené").OrderBy(g=>g.Key).ToArray();
@@ -150,13 +154,15 @@ internal sealed partial class MainWindow
     }
     void CalibrationPage(TableLayoutPanel stack)
     {
-        Put(stack,Note("Plán kalibrácií vypočítaný z posledného dátumu a intervalu. Zápis novej kalibrácie sa doplní."));
+        Put(stack,ActionButton("+ Nová kalibrácia",()=>NewCalibration()));
+        Put(stack,Note("Plán kalibrácií vypočítaný z posledného dátumu a intervalu."));
         if(testMode||!File.Exists(Database)){Put(stack,Note("Najprv importujte testovaciu databázu."));return;}
         var data=Terms();data.DefaultView.Sort="[Nasledujúca kalibrácia] ASC";AddReadGrid(stack,data);
     }
     void ExcelPage(TableLayoutPanel stack)
     {
         Put(stack,Note("Excel je odvodený výstup. Evidencia sa načítava z databázy, nie z Excelu."));
+        if(File.Exists(Database))Put(stack,Note(LocalRecords.Pending(Database)?"Zmeny čakajú na synchronizáciu.":"Žiadne čakajúce zmeny evidencie."));
         var path=Path.Combine(Mirror,"CCK-MC_Evidencia.xlsx");
         Put(stack,Note(File.Exists(path)?"Posledný súbor: "+File.GetLastWriteTime(path).ToString("dd.MM.yyyy HH:mm"):"Výstup zatiaľ neexistuje."));
         Put(stack,ActionButton("Import XLSX",Import));
@@ -186,6 +192,11 @@ internal sealed partial class MainWindow
             form.Controls.Add(new Label{Text=col.ColumnName,AutoSize=true,ForeColor=Muted,Margin=new Padding(3,8,3,8)},0,row);
             form.Controls.Add(new TextBox{Text=string.IsNullOrWhiteSpace(value)?"Neurčené":value,ReadOnly=true,Dock=DockStyle.Top,Margin=new Padding(3,5,3,5)},1,row);
         }
+        var actions=new FlowLayoutPanel{AutoSize=true,WrapContents=true,Dock=DockStyle.Top};
+        actions.Controls.Add(ActionButton("Nová kalibrácia",async()=>{dialog.Close();await NewCalibration(asset);}));
+        actions.Controls.Add(ActionButton("Priložiť súbor",async()=>{dialog.Close();await UploadAttachment(asset);}));
+        actions.Controls.Add(ActionButton("Certifikáty a prílohy",()=>{dialog.Close();Navigate("Certifikáty");return Task.CompletedTask;}));
+        int actionRow=form.RowCount++;form.RowStyles.Add(new RowStyle(SizeType.AutoSize));form.Controls.Add(actions,0,actionRow);form.SetColumnSpan(actions,2);
         int end=form.RowCount++;var close=new Button{Text="Zavrieť",AutoSize=true,DialogResult=DialogResult.OK,Margin=new Padding(3,12,3,3)};form.Controls.Add(close,1,end);dialog.AcceptButton=close;dialog.ShowDialog(this);
     }
 }
