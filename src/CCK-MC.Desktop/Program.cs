@@ -3,44 +3,179 @@ using System.Diagnostics;
 using CckMc;
 using Microsoft.Data.Sqlite;
 namespace CckMc.Desktop;
+
 internal static class DesktopProgram
 {
     [STAThread]
-    static void Main()
+    static int Main(string[] args)
     {
         ApplicationConfiguration.Initialize();
+        if (args is ["--layout-self-test"])
+        {
+            try
+            {
+                using var window = new MainWindow(testMode: true);
+                window.Show();
+                Application.DoEvents();
+                window.VerifyLayout();
+                window.Close();
+                return 0;
+            }
+            catch (Exception ex)
+            {
+                File.WriteAllText(Path.Combine(AppContext.BaseDirectory, "layout-test-error.txt"), ex.ToString());
+                return 1;
+            }
+        }
         Application.Run(new MainWindow());
+        return 0;
     }
 }
-internal sealed class MainWindow:Form
+
+internal sealed class MainWindow : Form
 {
-    readonly string root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"CCK-MC","data");
-    readonly DataGridView grid=new(){Dock=DockStyle.Fill,ReadOnly=true,AllowUserToAddRows=false,AllowUserToDeleteRows=false,AutoSizeColumnsMode=DataGridViewAutoSizeColumnsMode.DisplayedCells,SelectionMode=DataGridViewSelectionMode.FullRowSelect};
-    readonly Label state=new(){Dock=DockStyle.Bottom,Height=35,Padding=new Padding(8)};
-    readonly FlowLayoutPanel bar=new(){Dock=DockStyle.Top,Height=55,Padding=new Padding(8)};
-    readonly TextBox search=new(){Width=220,PlaceholderText="ID alebo názov"};
-    string Database=>Path.Combine(root,"CCK-MC.db");
-    string Mirror=>Path.Combine(root,"Excel");
+    static readonly Color Navy = Color.FromArgb(24,59,86);
+    static readonly Color Ink = Color.FromArgb(25,42,55);
+    static readonly Color Muted = Color.FromArgb(83,101,117);
+    readonly string root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"CCK-MC","data");
+    readonly TableLayoutPanel layout = new() { Dock=DockStyle.Fill, ColumnCount=1, RowCount=4, Margin=Padding.Empty, Padding=Padding.Empty };
+    readonly TableLayoutPanel header = new() { Dock=DockStyle.Fill, AutoSize=true, AutoSizeMode=AutoSizeMode.GrowAndShrink, ColumnCount=1, RowCount=2, BackColor=Navy, Padding=new Padding(16,12,16,12), Margin=Padding.Empty };
+    readonly Label title = new() { Text="VCK Metrology Center", AutoSize=true, ForeColor=Color.White, Margin=new Padding(0,0,0,3) };
+    readonly Label subtitle = new() { Text="CCK-MC  •  v0.3.1 DEV  •  Lokálny testovací režim", AutoSize=true, ForeColor=Color.FromArgb(220,232,241), Margin=Padding.Empty };
+    readonly TableLayoutPanel tools = new() { Dock=DockStyle.Fill, AutoSize=true, AutoSizeMode=AutoSizeMode.GrowAndShrink, ColumnCount=1, RowCount=2, Padding=new Padding(12,6,12,6), Margin=Padding.Empty, BackColor=Color.FromArgb(239,244,248) };
+    readonly FlowLayoutPanel bar = new() { Dock=DockStyle.Fill, AutoSize=true, AutoSizeMode=AutoSizeMode.GrowAndShrink, WrapContents=true, Margin=Padding.Empty, Padding=Padding.Empty };
+    readonly FlowLayoutPanel filters = new() { Dock=DockStyle.Fill, AutoSize=true, AutoSizeMode=AutoSizeMode.GrowAndShrink, WrapContents=true, Margin=Padding.Empty, Padding=Padding.Empty };
+    readonly TextBox search = new() { PlaceholderText="ID, názov alebo sériové číslo", Margin=new Padding(0,4,12,4), Anchor=AnchorStyles.Left };
+    readonly Label zoomLabel = new() { Text="Veľkosť rozhrania:", AutoSize=true, Anchor=AnchorStyles.Left, Margin=new Padding(0,4,6,4) };
+    readonly ComboBox zoom = new() { DropDownStyle=ComboBoxStyle.DropDownList, Anchor=AnchorStyles.Left, Margin=new Padding(0,4,6,4) };
+    readonly Panel content = new() { Dock=DockStyle.Fill, BackColor=Color.White, Margin=new Padding(12,8,12,8) };
+    readonly DataGridView grid = new() { Dock=DockStyle.Fill, ReadOnly=true, AllowUserToAddRows=false, AllowUserToDeleteRows=false, AllowUserToResizeRows=false, AutoSizeColumnsMode=DataGridViewAutoSizeColumnsMode.DisplayedCells, AutoSizeRowsMode=DataGridViewAutoSizeRowsMode.AllCells, ColumnHeadersHeightSizeMode=DataGridViewColumnHeadersHeightSizeMode.AutoSize, SelectionMode=DataGridViewSelectionMode.FullRowSelect, MultiSelect=false, RowHeadersVisible=false, BackgroundColor=Color.White, BorderStyle=BorderStyle.None, EnableHeadersVisualStyles=false };
+    readonly Label empty = new() { Dock=DockStyle.Fill, TextAlign=ContentAlignment.MiddleCenter, ForeColor=Muted, Padding=new Padding(16), Text="Zatiaľ nemáte načítané meradlá.\r\nVyberte Import XLSX a načítajte testovací Excel." };
+    readonly Panel footer = new() { Dock=DockStyle.Fill, AutoSize=true, AutoSizeMode=AutoSizeMode.GrowAndShrink, BackColor=Color.FromArgb(239,244,248), Padding=new Padding(12,8,12,8), Margin=Padding.Empty };
+    readonly Label state = new() { AutoSize=true, Dock=DockStyle.Top, ForeColor=Ink, Text="Pripravené", Margin=Padding.Empty };
+    readonly List<Font> fonts = [];
+    readonly int[] scales = [80,90,100,110,125,150,175,200];
+    string Database => Path.Combine(root,"CCK-MC.db");
+    string Mirror => Path.Combine(root,"Excel");
     bool busy;
-    public MainWindow()
+    bool testMode;
+
+    public MainWindow(bool testMode=false)
     {
-        Text="VCK Metrology Center | CCK-MC 0.3.0 DEV";Width=1200;Height=740;MinimumSize=new Size(850,500);
+        this.testMode=testMode;
+        SuspendLayout();
+        AutoScaleDimensions=new SizeF(96,96);
+        AutoScaleMode=AutoScaleMode.Dpi;
+        Text="VCK Metrology Center | CCK-MC 0.3.1 DEV";
+        ClientSize=new Size(1160,700);
+        MinimumSize=new Size(640,450);
         StartPosition=FormStartPosition.CenterScreen;
-        Directory.CreateDirectory(root);
-        var header=new Label{Dock=DockStyle.Top,Height=64,Text="VCK Metrology Center   |   Lokálny testovací režim",Font=new Font("Segoe UI",18,FontStyle.Bold),ForeColor=Color.White,BackColor=Color.FromArgb(24,59,86),Padding=new Padding(14)};
-        Controls.Add(grid);Controls.Add(state);Controls.Add(bar);Controls.Add(header);
-        Add("Import XLSX",async()=>await Import());
+        BackColor=Color.FromArgb(244,247,249);
+        ForeColor=Ink;
+        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        layout.RowStyles.Add(new RowStyle(SizeType.Percent,100));
+        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+        header.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        header.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        header.Controls.Add(title,0,0);header.Controls.Add(subtitle,0,1);
+        tools.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+        tools.RowStyles.Add(new RowStyle(SizeType.AutoSize));tools.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        tools.Controls.Add(bar,0,0);tools.Controls.Add(filters,0,1);
+        content.Controls.Add(grid);content.Controls.Add(empty);
+        footer.Controls.Add(state);
+        layout.Controls.Add(header,0,0);layout.Controls.Add(tools,0,1);layout.Controls.Add(content,0,2);layout.Controls.Add(footer,0,3);
+        Controls.Add(layout);
+        Add("Import XLSX",Import);
         Add("Obnoviť",()=>{LoadRows();return Task.CompletedTask;});
         Add("Vytvoriť Excel",async()=>await Run(()=>ExcelMirror.Publish(Database,Mirror)));
-        Add("Otvoriť Excel",()=>{var path=Path.Combine(Mirror,"CCK-MC_Evidencia.xlsx");if(!File.Exists(path))throw new IOException("Najprv vytvorte Excel.");Process.Start(new ProcessStartInfo(path){UseShellExecute=true});return Task.CompletedTask;});
-        bar.Controls.Add(search);search.TextChanged+=(s,e)=>{if(!busy)LoadRows();};
-        Shown+=(s,e)=>LoadRows();
+        Add("Otvoriť Excel",()=>{
+            var path=Path.Combine(Mirror,"CCK-MC_Evidencia.xlsx");
+            if(!File.Exists(path))throw new IOException("Najprv vytvorte Excel.");
+            Process.Start(new ProcessStartInfo(path){UseShellExecute=true});return Task.CompletedTask;
+        });
+        filters.Controls.Add(search);filters.Controls.Add(zoomLabel);filters.Controls.Add(zoom);
+        foreach(var value in scales)zoom.Items.Add(value+" %");
+        zoom.SelectedIndex=Array.IndexOf(scales,100);
+        zoom.SelectedIndexChanged+=(s,e)=>{if(zoom.SelectedIndex>=0)ApplyZoom(scales[zoom.SelectedIndex]);};
+        search.TextChanged+=(s,e)=>{if(!busy&&!testMode)LoadRows();};
+        layout.SizeChanged+=(s,e)=>UpdateTextWidths();
+        DpiChanged+=(s,e)=>BeginInvoke(new Action(()=>{UpdateTextWidths();layout.PerformLayout();}));
+        Shown+=(s,e)=>{
+            UpdateTextWidths();
+            if(!testMode)LoadRows();
+        };
+        grid.ColumnHeadersDefaultCellStyle.BackColor=Navy;
+        grid.ColumnHeadersDefaultCellStyle.ForeColor=Color.White;
+        grid.ColumnHeadersDefaultCellStyle.WrapMode=DataGridViewTriState.True;
+        grid.ColumnHeadersDefaultCellStyle.Padding=new Padding(8,6,8,6);
+        grid.DefaultCellStyle.ForeColor=Ink;
+        grid.DefaultCellStyle.BackColor=Color.White;
+        grid.DefaultCellStyle.SelectionBackColor=Color.FromArgb(215,232,244);
+        grid.DefaultCellStyle.SelectionForeColor=Ink;
+        grid.DefaultCellStyle.Padding=new Padding(8,5,8,5);
+        grid.AlternatingRowsDefaultCellStyle.BackColor=Color.FromArgb(246,249,251);
+        grid.GridColor=Color.FromArgb(225,232,237);
+        grid.CellBorderStyle=DataGridViewCellBorderStyle.SingleHorizontal;
+        grid.Visible=false;
+        empty.Visible=true;
+        ApplyZoom(100);
+        ResumeLayout(true);
+        if(!testMode)Directory.CreateDirectory(root);
     }
+
+    Font MakeFont(float points,FontStyle style=FontStyle.Regular)
+    {
+        var font=new Font("Segoe UI",points,style,GraphicsUnit.Point);
+        fonts.Add(font);return font;
+    }
+
+    void ApplyZoom(int percent)
+    {
+        var old=fonts.ToArray();fonts.Clear();
+        layout.SuspendLayout();
+        // Font zoom is independent of the OS DPI; auto-sized rows follow measured text.
+        float factor=percent/100f;
+        var body=MakeFont(10.5f*factor);
+        layout.Font=body;
+        title.Font=MakeFont(19f*factor,FontStyle.Bold);
+        subtitle.Font=MakeFont(10f*factor);
+        state.Font=body;
+        empty.Font=MakeFont(12f*factor);
+        grid.Font=body;
+        grid.DefaultCellStyle.Font=body;
+        grid.ColumnHeadersDefaultCellStyle.Font=MakeFont(10.5f*factor,FontStyle.Bold);
+        search.Width=Math.Min(Math.Max(180,TextRenderer.MeasureText("ID, názov alebo sériové číslo",body).Width+36),Math.Max(180,layout.ClientSize.Width-60));
+        zoom.Width=Math.Max(88,TextRenderer.MeasureText("200 %",body).Width+36);
+        UpdateTextWidths();
+        layout.ResumeLayout(true);
+        PerformLayout();
+        foreach(var f in old)f.Dispose();
+    }
+
+    void UpdateTextWidths()
+    {
+        int width=Math.Max(100,layout.ClientSize.Width);
+        var h=new Size(Math.Max(100,width-header.Padding.Horizontal-8),0);
+        if(title.MaximumSize!=h)title.MaximumSize=h;
+        if(subtitle.MaximumSize!=h)subtitle.MaximumSize=h;
+        var f=new Size(Math.Max(100,width-footer.Padding.Horizontal-8),0);
+        if(state.MaximumSize!=f)state.MaximumSize=f;
+    }
+
     void Add(string text,Func<Task> action)
     {
-        var b=new Button{Text=text,AutoSize=true,Height=32};bar.Controls.Add(b);
-        b.Click+=async(s,e)=>{if(busy)return;try{await action();}catch(Exception ex){MessageBox.Show(this,ex.Message,"CCK-MC",MessageBoxButtons.OK,MessageBoxIcon.Error);}};
+        var b=new Button{Text=text,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,Padding=new Padding(12,7,12,7),Margin=new Padding(0,4,8,4),UseVisualStyleBackColor=true};
+        bar.Controls.Add(b);
+        b.Click+=async(s,e)=>{
+            if(busy)return;
+            try{await action();}
+            catch(Exception ex){MessageBox.Show(this,ex.Message,"CCK-MC",MessageBoxButtons.OK,MessageBoxIcon.Error);}
+        };
     }
+
     async Task Import()
     {
         if(File.Exists(Database))throw new InvalidOperationException("Databáza už existuje. Opakovaný import zatiaľ nie je povolený.");
@@ -53,20 +188,65 @@ internal sealed class MainWindow:Form
             return "Import a Excel pripravené.";
         });
     }
+
     async Task Run(Func<string> job)
     {
-        busy=true;bar.Enabled=false;state.Text="Spracúvam...";
+        busy=true;tools.Enabled=false;state.Text="Spracúvam...";
         try{var message=await Task.Run(job);LoadRows();state.Text=message;}
-        finally{busy=false;bar.Enabled=true;}
+        finally{busy=false;tools.Enabled=true;}
     }
+
+    void ShowEmpty(string message)
+    {
+        grid.Visible=false;empty.Text=message;empty.Visible=true;empty.BringToFront();
+    }
+
     void LoadRows()
     {
-        if(!File.Exists(Database)){state.Text="Testovací režim – importujte anonymizovaný Excel.";return;}
+        if(!File.Exists(Database)){
+            ShowEmpty("Zatiaľ nemáte načítané meradlá.\r\nVyberte Import XLSX a načítajte testovací Excel.");
+            state.Text="Testovací režim – importujte anonymizovaný Excel.";return;
+        }
         try{
             using var db=new SqliteConnection(new SqliteConnectionStringBuilder{DataSource=Database,Mode=SqliteOpenMode.ReadOnly}.ToString());
             db.Open();using var cmd=db.CreateCommand();
             cmd.CommandText="SELECT i.asset_id AS 'ID',i.name AS 'Meradlo',i.manufacturer AS 'Výrobca',i.serial AS 'Sériové číslo',d.name AS 'Oddelenie',i.last_calibration AS 'Posledná kalibrácia',i.interval_months AS 'Interval (mesiace)',i.metrological_state AS 'Stav',i.needs_review AS 'Kontrola' FROM instrument i JOIN department d ON d.id=i.department_id WHERE instr(lower(i.asset_id||' '||i.name||' '||coalesce(i.serial,'')),lower($q))>0 OR $q='' ORDER BY i.asset_id";
-            cmd.Parameters.AddWithValue("$q",search.Text.Trim());using var reader=cmd.ExecuteReader();var table=new DataTable();table.Load(reader);grid.DataSource=table;state.Text=$"Zobrazených meradiel: {table.Rows.Count} | iba testovacie údaje";
-        }catch(Exception ex){state.Text="Chyba databázy: "+ex.Message;}
+            cmd.Parameters.AddWithValue("$q",search.Text.Trim());
+            using var reader=cmd.ExecuteReader();var table=new DataTable();table.Load(reader);grid.DataSource=table;
+            if(table.Rows.Count==0)ShowEmpty("Žiadne meradlá nezodpovedajú aktuálnemu vyhľadávaniu.");
+            else{empty.Visible=false;grid.Visible=true;grid.BringToFront();}
+            state.Text=$"Zobrazených meradiel: {table.Rows.Count} | iba testovacie údaje";
+        }catch(Exception ex){ShowEmpty("Chyba pri načítaní databázy.");state.Text="Chyba databázy: "+ex.Message;}
+    }
+
+    internal void VerifyLayout()
+    {
+        foreach(var width in new[]{900,1160})
+        foreach(var percent in new[]{80,100,125,150,200})
+        {
+            ClientSize=new Size(width,760);
+            zoom.SelectedIndex=Array.IndexOf(scales,percent);
+            state.Text="Testovací režim – importujte anonymizovaný Excel.";
+            UpdateTextWidths();PerformLayout();layout.PerformLayout();Application.DoEvents();
+            foreach(var label in new[]{title,subtitle,state,zoomLabel})
+            {
+                if(label.Height<label.GetPreferredSize(new Size(label.Width,0)).Height)
+                    throw new InvalidOperationException($"Clipped text: {label.Text} at {percent}% / {width}");
+                if(label.Bottom>label.Parent!.ClientSize.Height)
+                    throw new InvalidOperationException($"Clipped label container: {label.Text} at {percent}% / {width}");
+            }
+            foreach(Button button in bar.Controls)
+            {
+                if(button.Height<button.GetPreferredSize(Size.Empty).Height || button.Bottom>bar.ClientSize.Height)
+                    throw new InvalidOperationException($"Clipped button: {button.Text} at {percent}% / {width}");
+            }
+            if(content.Height<30)throw new InvalidOperationException($"No content space at {percent}% / {width}");
+        }
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        base.Dispose(disposing);
+        if(disposing){foreach(var f in fonts)f.Dispose();fonts.Clear();}
     }
 }

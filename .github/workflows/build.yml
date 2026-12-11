@@ -18,6 +18,12 @@ jobs:
           dotnet-version: '10.0.x'
       - run: dotnet run --project src/CCK-MC.Import --configuration Release -- self-test
       - run: dotnet publish src/CCK-MC.Desktop/CCK-MC.Desktop.csproj -c Release -r win-x64 --self-contained true -o publish
+      - name: Desktop layout smoke test
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath (Join-Path $PWD 'publish/CCK-MC.exe') -ArgumentList '--layout-self-test' -PassThru
+          if (!$p.WaitForExit(60000)) { $p.Kill(); throw 'Desktop layout test timed out' }
+          if ($p.ExitCode -ne 0) { if (Test-Path publish/layout-test-error.txt) { Get-Content publish/layout-test-error.txt }; throw 'Desktop layout test failed' }
       - shell: pwsh
         run: |
           if (!(Test-Path publish/CCK-MC.exe)) { throw 'Missing desktop application' }
