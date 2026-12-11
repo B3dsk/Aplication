@@ -48,6 +48,7 @@ internal sealed partial class MainWindow
         readonly float logicalPoints;
         TableLayoutPanel fields=null!;
         Font? bodyFont,labelFont,headingFont;
+        readonly List<Font> ownedFonts=new();
         int currentDpi;
         public EntryDialog(string caption,Font ownerFont)
         {
@@ -103,12 +104,13 @@ internal sealed partial class MainWindow
         void ApplyMetrics(int dpi)
         {
             currentDpi=Math.Max(96,dpi);
-            var oldBody=bodyFont;var oldLabel=labelFont;var oldHeading=headingFont;
+            // Controls and native handles may retain previous fonts during DPI changes. Keep them alive until the dialog is disposed.
             // Pixel font sizes make the relationship to monitor DPI explicit.
             // Every dialog uses at least a 12-point equivalent, also at 80% app zoom.
             bodyFont=new Font("Segoe UI",logicalPoints*currentDpi/72f,FontStyle.Regular,GraphicsUnit.Pixel);
             labelFont=new Font("Segoe UI",logicalPoints*currentDpi/72f,FontStyle.Bold,GraphicsUnit.Pixel);
             headingFont=new Font("Segoe UI",Math.Max(19f,logicalPoints*1.35f)*currentDpi/72f,FontStyle.Bold,GraphicsUnit.Pixel);
+            ownedFonts.AddRange([bodyFont,labelFont,headingFont]);
             frame.SuspendLayout();
             Font=bodyFont;frame.Font=bodyFont;sections.Font=bodyFont;buttons.Font=bodyFont;
             heading.Font=headingFont;hint.Font=bodyFont;
@@ -132,7 +134,7 @@ internal sealed partial class MainWindow
             foreach(var button in actionButtons)
             {button.Font=labelFont;button.Padding=new Padding(Px(15),Px(8),Px(15),Px(8));button.MinimumSize=new Size(Px(108),Px(40));button.Margin=new Padding(Px(4));}
             frame.ResumeLayout(true);PerformLayout();frame.PerformLayout();
-            oldBody?.Dispose();oldLabel?.Dispose();oldHeading?.Dispose();
+            // Retired fonts are released only after all child controls are disposed.
         }
         public void Section(string caption)
         {
@@ -201,7 +203,7 @@ internal sealed partial class MainWindow
         protected override void Dispose(bool disposing)
         {
             base.Dispose(disposing);
-            if(disposing){bodyFont?.Dispose();labelFont?.Dispose();headingFont?.Dispose();}
+            if(disposing){foreach(var font in ownedFonts)font.Dispose();ownedFonts.Clear();}
         }
     }
 
