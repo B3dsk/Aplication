@@ -40,10 +40,17 @@ internal static class CertificatePreview
             };
             using var viewer = new WebView2 { Dock = DockStyle.Fill };
             dialog.Controls.Add(viewer);
-            await viewer.EnsureCoreWebView2Async();
-            viewer.CoreWebView2.Settings.AreDevToolsEnabled = false;
-            viewer.CoreWebView2.Settings.AreDefaultContextMenusEnabled = false;
-            viewer.Source = new Uri(path);
+            dialog.Shown += async (_, _) => {
+                try {
+                    await viewer.EnsureCoreWebView2Async();
+                    viewer.CoreWebView2.Settings.AreDevToolsEnabled = false;
+                    viewer.CoreWebView2.Settings.AreDefaultContextMenusEnabled = false;
+                    viewer.Source = new Uri(path);
+                } catch (Exception ex) {
+                    MessageBox.Show(dialog, "PDF náhľad nie je dostupný: " + ex.Message, "CCK-MC", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    dialog.Close();
+                }
+            };
             dialog.ShowDialog(owner);
         }
         finally
