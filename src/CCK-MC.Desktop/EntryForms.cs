@@ -24,6 +24,7 @@ internal sealed partial class MainWindow
     }
     async Task AfterWrite(Action write)
     {
+        RequireWrite();
         await Run(()=>{
             write();
             try{LocalRecords.Sync(Database,Mirror);return "Záznam uložený a Excel aktualizovaný.";}
@@ -211,6 +212,10 @@ internal sealed partial class MainWindow
             b.Click+=(s,e)=>{using var f=new OpenFileDialog{CheckFileExists=true,Filter="Podporované súbory|*.pdf;*.png;*.jpg;*.jpeg;*.txt;*.xlsx;*.docx"};if(f.ShowDialog(this)==DialogResult.OK)t.Text=f.FileName;};
             actionButtons.Add(b);Put(fields,b);
         }
+        public void SubmitText(string caption)=>save.Text=caption;
+        public void PasswordField(string key,string label)=>AddField(key,label,new TextBox{UseSystemPasswordChar=true,MaxLength=256});
+        public string Secret(string key)=>values[key].Text;
+        public void ClearSecret(string key)=>values[key].Text="";
         public string Value(string key)=>values[key].Text.Trim();
         public DateOnly Date(string key)=>DateOnly.FromDateTime(((DateTimePicker)values[key]).Value);
         public int? Interval(string key)
@@ -285,6 +290,7 @@ internal sealed partial class MainWindow
     async Task NewInstrument()=>await CreateInstrumentFromForm();
     async Task<string?> CreateInstrumentFromForm()
     {
+        RequireWrite();
         using var f=new EntryDialog("Nové meradlo",uiZoom);
         string[] departments=[];
         if(File.Exists(Database)){using var data=Query("SELECT name FROM department ORDER BY name");departments=data.AsEnumerable().Select(r=>r.Field<string>(0)!).ToArray();}
@@ -310,6 +316,7 @@ internal sealed partial class MainWindow
     }
     async Task NewCalibration(string? asset=null)
     {
+        RequireWrite();
         var assets=Assets();if(assets.Length==0)throw new InvalidOperationException("Najprv pridajte meradlo.");
         using var f=new EntryDialog("Nová kalibrácia",uiZoom);
         f.Choice("asset","Meradlo / ID *",assets,asset);f.DateField("date","Dátum kalibrácie *");f.TextField("performer","Vykonal – technik / dodávateľ *");
@@ -321,6 +328,7 @@ internal sealed partial class MainWindow
     }
     async Task UploadAttachment(string? asset=null)
     {
+        RequireWrite();
         var assets=Assets();if(assets.Length==0)throw new InvalidOperationException("Najprv pridajte meradlo.");
         using var f=new EntryDialog("Nahrať certifikát alebo prílohu",uiZoom);
         var selected=f.Choice("asset","Meradlo / ID *",assets,asset);
@@ -345,24 +353,25 @@ internal sealed partial class MainWindow
     }
     void CertificatePage(TableLayoutPanel stack)
     {
-        Put(stack,ActionButton("+ Nahrať certifikát / prílohu",()=>UploadAttachment()));
+        if(CanWrite)Put(stack,ActionButton("+ Nahrať certifikát / prílohu",()=>UploadAttachment()));
         Put(stack,Note("TEST: dokumenty sú v lokálnej databáze aj v priečinku Dokumenty/Meradla podľa ID meradla. SharePoint nie je pripojený."));
         if(testMode||!File.Exists(Database))return;
-        LocalRecords.Ensure(Database);
-        var data=Query("SELECT a.id AS 'Interné ID',i.asset_id AS 'ID meradla',i.name AS 'Meradlo',a.filename AS 'Súbor',a.kind AS 'Typ',c.certificate_number AS 'Číslo certifikátu',a.description AS 'Popis',a.uploaded_at AS 'Nahrané UTC',a.actor AS 'Používateľ' FROM local_attachment a JOIN instrument i ON i.id=a.instrument_id LEFT JOIN calibration c ON c.id=a.calibration_id ORDER BY a.id DESC");
+        if(CanWrite)LocalRecords.Ensure(Database);
+        if(!AttachmentTableExists()){Put(stack,Note("Zatiaľ nie sú nahraté prílohy."));return;}
+        var data=Query("SELECT a.id AS 'Interné ID',i.asset_id AS 'ID meradla',i.name AS 'Meradlo',a.filename AS 'Súbor',a.kind AS 'Typ',c.certificate_number AS 'Číslo certifikátu',a.description AS 'Popis',a.uploaded_at AS 'Nahrané UTC',a.actor AS 'Používateľ' FROM local_attachment a JOIN instrument i ON i.id=a.instrument_id LEFT JOIN calibration c ON c.id=a.calibration_id WHERE "+Scope+" ORDER BY a.id DESC");
         var list=new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList};var choices=new Dictionary<string,long>();
         foreach(DataRow r in data.Rows){var k=$"{r["ID meradla"]} | {r["Súbor"]} | #{r[0]}";choices[k]=Convert.ToInt64(r[0]);list.Items.Add(k);}
         if(list.Items.Count>0)list.SelectedIndex=0;
         Put(stack,list);
         Put(stack,ActionButton("Náhľad PDF v aplikácii",async()=>{
             if(!choices.TryGetValue(list.Text,out var id))throw new InvalidOperationException("Vyberte certifikát.");
-            var file=LocalRecords.ReadAttachment(Database,id);
+            var file=ReadScopedAttachment(id);
             if(!Path.GetExtension(file.Name).Equals(".pdf",StringComparison.OrdinalIgnoreCase))throw new InvalidDataException("Náhľad podporuje PDF.");
             await CertificatePreview.ShowAsync(this,file.Name,file.Bytes);
         }));
         Put(stack,ActionButton("Uložiť kópiu vybraného súboru",()=>{
             if(!choices.TryGetValue(list.Text,out var id))throw new InvalidOperationException("Vyberte prílohu.");
-            var file=LocalRecords.ReadAttachment(Database,id);
+            var file=ReadScopedAttachment(id);
             using var picker=new SaveFileDialog{FileName=file.Name,Filter="Pôvodný typ súboru|*"+Path.GetExtension(file.Name),OverwritePrompt=true,AddExtension=true};
             if(picker.ShowDialog(this)==DialogResult.OK){
                 if(!Path.GetExtension(picker.FileName).Equals(Path.GetExtension(file.Name),StringComparison.OrdinalIgnoreCase))throw new InvalidDataException("Prípona musí zostať zachovaná.");
@@ -372,6 +381,6 @@ internal sealed partial class MainWindow
         }));
         AddReadGrid(stack,data);
         Put(stack,Note("Kalibračné záznamy s evidovaným číslom certifikátu (aj bez nahratého súboru):"));
-        AddReadGrid(stack,Query("SELECT i.asset_id AS 'ID',c.calibration_date AS 'Dátum',c.certificate_number AS 'Číslo certifikátu' FROM calibration c JOIN instrument i ON i.id=c.instrument_id WHERE coalesce(c.certificate_number,'')<>'' ORDER BY c.calibration_date DESC"));
+        AddReadGrid(stack,Query("SELECT i.asset_id AS 'ID',c.calibration_date AS 'Dátum',c.certificate_number AS 'Číslo certifikátu' FROM calibration c JOIN instrument i ON i.id=c.instrument_id WHERE coalesce(c.certificate_number,'')<>'' AND "+Scope+" ORDER BY c.calibration_date DESC"));
     }
 }

@@ -126,7 +126,7 @@ internal sealed partial class MainWindow
     }
     async Task CheckMail()
     {
-        if(testMode||busy||mailWorking||!mailOptions.Enabled||!File.Exists(Database)||DateTimeOffset.Now<nextMailAttempt)return;
+        if(!IsAdmin||testMode||busy||mailWorking||!mailOptions.Enabled||!File.Exists(Database)||DateTimeOffset.Now<nextMailAttempt)return;
         var options=mailOptions;
         var now=DateTime.Now;
         if(!TimeOnly.TryParseExact(options.Time,"HH:mm",CultureInfo.InvariantCulture,DateTimeStyles.None,out var time)||TimeOnly.FromDateTime(now)<time)return;

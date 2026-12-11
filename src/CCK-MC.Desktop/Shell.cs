@@ -29,6 +29,7 @@ internal sealed partial class MainWindow
     void Navigate(string target)
     {
         if(busy&&target!=page)return;
+        if(!CanOpen(target)){MessageBox.Show(this,"Na tento modul nemáte oprávnenie.","CCK-MC",MessageBoxButtons.OK,MessageBoxIcon.Warning);return;}
         page=target;
         RefreshSidebar();
         tools.Visible=page=="Meradlá";
@@ -57,6 +58,8 @@ internal sealed partial class MainWindow
                 case "Editor menu": MenuEditor(stack);break;
                 case "Admin zóna": AdminPage(stack);break;
                 case "Databáza": DataSettingsPage(stack);break;
+                case "Používatelia": UsersPage(stack);break;
+                case "Môj účet": MyAccountPage(stack);break;
             }
         }catch(Exception ex){Put(stack,Note("Chyba pri načítaní: "+ex.Message));}
         ApplyPageTypography(surface,BodyFont);
@@ -91,13 +94,15 @@ internal sealed partial class MainWindow
     DataTable Query(string sql,string? asset=null)
     {
         using var db=new SqliteConnection(new SqliteConnectionStringBuilder{DataSource=Database,Mode=SqliteOpenMode.ReadOnly}.ToString());
+        if(CurrentRole=="quality"||(CurrentRole=="department"&&!sql.Contains(Scope,StringComparison.Ordinal)))throw new UnauthorizedAccessException("Dotaz nie je povolený.");
         db.Open();using var cmd=db.CreateCommand();cmd.CommandText=sql;
+        if(sql.Contains(Scope,StringComparison.Ordinal))BindScope(cmd);
         if(asset!=null)cmd.Parameters.AddWithValue("$asset",asset);
         using var r=cmd.ExecuteReader();var table=new DataTable();table.Load(r);return table;
     }
     DataTable Terms()
     {
-        var table=Query("SELECT i.asset_id AS 'ID',i.name AS 'Meradlo',d.name AS 'Oddelenie',i.last_calibration AS 'Posledná kalibrácia',i.interval_months AS 'Interval (mesiace)',i.metrological_state AS 'Metrologický stav' FROM instrument i JOIN department d ON d.id=i.department_id ORDER BY i.asset_id");
+        var table=Query("SELECT i.asset_id AS 'ID',i.name AS 'Meradlo',d.name AS 'Oddelenie',i.last_calibration AS 'Posledná kalibrácia',i.interval_months AS 'Interval (mesiace)',i.metrological_state AS 'Metrologický stav' FROM instrument i JOIN department d ON d.id=i.department_id WHERE "+Scope+" ORDER BY i.asset_id");
         AddNextCalibration(table);
         table.Columns.Add("Stav termínu",typeof(string));
         foreach(DataRow row in table.Rows)
@@ -110,12 +115,12 @@ internal sealed partial class MainWindow
     void Dashboard(TableLayoutPanel stack)
     {
         // Until account authentication is implemented this is the local administrator DEV profile only.
-        var profile=DashboardProfileFor("admin");
+        if(CurrentRole=="quality"){Put(stack,Note("Správa používateľských účtov."));Put(stack,ActionButton("Používatelia",()=>{Navigate("Používatelia");return Task.CompletedTask;}));return;}
+        var profile=DashboardProfileFor(CurrentRole);
         if(testMode||!File.Exists(Database))
         {
             Put(stack,Note("Prvé spustenie – zatiaľ bez databázy. Načítajte existujúcu evidenciu."));
-            Put(stack,ActionButton("Načítať testovací Excel",Import));
-            Put(stack,ActionButton("Nastaviť zdroj údajov",()=>{Navigate("Databáza");return Task.CompletedTask;}));
+            if(IsAdmin){Put(stack,ActionButton("Načítať testovací Excel",Import));Put(stack,ActionButton("Nastaviť zdroj údajov",()=>{Navigate("Databáza");return Task.CompletedTask;}));}
             if(profile.Actions)Put(stack,ActionButton("+ Nové meradlo",NewInstrument));
             return;
         }
@@ -172,7 +177,7 @@ internal sealed partial class MainWindow
     }
     void CalibrationPage(TableLayoutPanel stack)
     {
-        Put(stack,ActionButton("+ Nová kalibrácia",()=>NewCalibration()));
+        if(CanWrite)Put(stack,ActionButton("+ Nová kalibrácia",()=>NewCalibration()));
         Put(stack,Note("Plán kalibrácií vypočítaný z posledného dátumu a intervalu."));
         if(testMode||!File.Exists(Database)){Put(stack,Note("Najprv importujte testovaciu databázu."));return;}
         var data=Terms();data.DefaultView.Sort="[Nasledujúca kalibrácia] ASC";AddReadGrid(stack,data);
@@ -200,7 +205,7 @@ internal sealed partial class MainWindow
     }
     void ShowInstrument(string asset)
     {
-        using var data=Query("SELECT i.asset_id AS 'ID',i.name AS 'Názov',i.manufacturer AS 'Výrobca',i.serial AS 'Sériové číslo',d.name AS 'Oddelenie',i.measurement_range AS 'Merací rozsah',i.purpose AS 'Účel použitia',i.responsible_person AS 'Zodpovedná osoba',i.last_calibration AS 'Posledná kalibrácia',i.interval_months AS 'Interval (mesiace)',i.metrological_state AS 'Metrologický stav' FROM instrument i JOIN department d ON d.id=i.department_id WHERE i.asset_id=$asset",asset);
+        using var data=Query("SELECT i.asset_id AS 'ID',i.name AS 'Názov',i.manufacturer AS 'Výrobca',i.serial AS 'Sériové číslo',d.name AS 'Oddelenie',i.measurement_range AS 'Merací rozsah',i.purpose AS 'Účel použitia',i.responsible_person AS 'Zodpovedná osoba',i.last_calibration AS 'Posledná kalibrácia',i.interval_months AS 'Interval (mesiace)',i.metrological_state AS 'Metrologický stav' FROM instrument i JOIN department d ON d.id=i.department_id WHERE i.asset_id=$asset AND "+Scope,asset);
         if(data.Rows.Count==0)return;
         AddNextCalibration(data);
         using var dialog=new EntryDialog("Karta meradla",uiZoom,readOnly:true);
@@ -211,10 +216,14 @@ internal sealed partial class MainWindow
             var raw=data.Rows[0][col];var value=raw is DateTime date?date.ToString("dd.MM.yyyy"):Convert.ToString(raw);
             dialog.TextField("detail"+index++,col.ColumnName,string.IsNullOrWhiteSpace(value)?"Neurčené":value);
         }
+        dialog.Section("História kalibrácií");
+        using(var history=Query("SELECT c.calibration_date,c.result,coalesce(c.certificate_number,'') FROM calibration c JOIN instrument i ON i.id=c.instrument_id WHERE i.asset_id=$asset AND "+Scope+" ORDER BY c.calibration_date DESC,c.id DESC",asset)){
+            int n=0;foreach(DataRow r in history.Rows)dialog.ReadField("calhistory"+n++,Convert.ToString(r[0])??"",Convert.ToString(r[1])+" | "+Convert.ToString(r[2]));
+        }
         dialog.Section("Akcie");
         string? action=null;
-        dialog.AddAction("Nová kalibrácia",()=>{action="cal";dialog.Close();});
-        dialog.AddAction("Priložiť súbor",()=>{action="upload";dialog.Close();});
+        if(CanWrite){dialog.AddAction("Nová kalibrácia",()=>{action="cal";dialog.Close();});
+        dialog.AddAction("Priložiť súbor",()=>{action="upload";dialog.Close();});}
         dialog.AddAction("Certifikáty a prílohy",()=>{action="cert";dialog.Close();});
         dialog.ShowDialog(this);
         if(action=="cert")Navigate("Certifikáty");

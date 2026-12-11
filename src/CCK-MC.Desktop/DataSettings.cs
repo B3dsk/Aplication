@@ -46,6 +46,7 @@ internal sealed partial class MainWindow
     }
     void CheckDataIdle()
     {
+        RequireAdmin();
         if(busy||mirrorWorking||mailWorking)throw new InvalidOperationException("Prebieha zápis alebo synchronizácia. Skúste po dokončení.");
     }
     long InstrumentCount()
@@ -94,6 +95,7 @@ internal sealed partial class MainWindow
     }
     void DataSettingsPage(TableLayoutPanel stack)
     {
+        RequireAdmin();
         Put(stack,ActionButton("Späť do nastavení",()=>{Navigate("Nastavenia");return Task.CompletedTask;}));
         Put(stack,Note("Lokálny DEV režim – každý počítač má vlastnú evidenciu. Centrálne viacužívateľské pripojenie zatiaľ nie je aktívne."));
         Put(stack,Note("Aktívna DB: "+Database));

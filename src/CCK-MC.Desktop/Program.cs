@@ -28,7 +28,10 @@ internal static class DesktopProgram
                 return 1;
             }
         }
-        Application.Run(new MainWindow());
+        var user=MainWindow.SignIn();
+        if(user==null)return 0;
+        LocalRecords.SessionActor=user.Name;
+        Application.Run(new MainWindow(user:user));
         return 0;
     }
 }
@@ -42,7 +45,7 @@ internal sealed partial class MainWindow : Form
     readonly TableLayoutPanel layout = new() { Dock=DockStyle.Fill, ColumnCount=1, RowCount=4, Margin=Padding.Empty, Padding=Padding.Empty };
     readonly TableLayoutPanel header = new() { Dock=DockStyle.Fill, AutoSize=true, AutoSizeMode=AutoSizeMode.GrowAndShrink, ColumnCount=1, RowCount=2, BackColor=Navy, Padding=new Padding(16,12,16,12), Margin=Padding.Empty };
     readonly Label title = new() { Text="VCK Metrology Center", AutoSize=true, ForeColor=Color.White, Margin=new Padding(0,0,0,3) };
-    readonly Label subtitle = new() { Text="CCK-MC  •  v0.6.1 DEV  •  Lokálny testovací režim", AutoSize=true, ForeColor=Color.FromArgb(220,232,241), Margin=Padding.Empty };
+    readonly Label subtitle = new() { Text="CCK-MC  •  v0.6.2 DEV  •  Lokálny testovací režim", AutoSize=true, ForeColor=Color.FromArgb(220,232,241), Margin=Padding.Empty };
     readonly TableLayoutPanel tools = new() { Dock=DockStyle.Fill, AutoSize=true, AutoSizeMode=AutoSizeMode.GrowAndShrink, ColumnCount=1, RowCount=2, Padding=new Padding(12,6,12,6), Margin=Padding.Empty, BackColor=Color.FromArgb(239,244,248) };
     readonly FlowLayoutPanel bar = new() { Dock=DockStyle.Fill, AutoSize=true, AutoSizeMode=AutoSizeMode.GrowAndShrink, WrapContents=true, Margin=Padding.Empty, Padding=Padding.Empty };
     readonly FlowLayoutPanel filters = new() { Dock=DockStyle.Fill, AutoSize=true, AutoSizeMode=AutoSizeMode.GrowAndShrink, WrapContents=true, Margin=Padding.Empty, Padding=Padding.Empty };
@@ -62,12 +65,14 @@ internal sealed partial class MainWindow : Form
     bool busy;
     bool testMode;
 
-    public MainWindow(bool testMode=false)
+    public MainWindow(bool testMode=false,AppUser? user=null)
     {
         this.testMode=testMode;
+        currentUser=testMode?new AppUser("DemoAdmin","admin","",true):user??throw new UnauthorizedAccessException("Prihlásenie je povinné.");
+        subtitle.Text="CCK-MC • 0.6.2 DEV • "+currentUser.Name+" • "+RoleName(CurrentRole);
         SuspendLayout();
         AutoScaleMode=AutoScaleMode.None;
-        Text="VCK Metrology Center | CCK-MC 0.6.1 DEV";
+        Text="VCK Metrology Center | CCK-MC 0.6.2 DEV";
         ClientSize=new Size(1160,700);
         MinimumSize=new Size(640,450);
         StartPosition=FormStartPosition.CenterScreen;
@@ -89,7 +94,7 @@ internal sealed partial class MainWindow : Form
         footer.Controls.Add(state);
         layout.Controls.Add(header,0,0);layout.Controls.Add(tools,0,1);layout.Controls.Add(content,0,2);layout.Controls.Add(footer,0,3);
         BuildShell();
-        Add("+ Nové meradlo",NewInstrument);
+        if(CanWrite)Add("+ Nové meradlo",NewInstrument);
         Add("Obnoviť",()=>{Navigate(page);return Task.CompletedTask;});
         filters.Controls.Add(search);
         search.TextChanged+=(s,e)=>{if(!busy&&!testMode&&page=="Meradlá")LoadRows();};
@@ -115,7 +120,7 @@ internal sealed partial class MainWindow : Form
         empty.Visible=true;
         ApplyZoom(100);
         ResumeLayout(true);
-        if(!testMode){Directory.CreateDirectory(root);LoadDataSettings();LoadAlertSettings();LoadMailSettings();LoadDashboardProfiles();LoadMenuProfiles();LoadSidebarWidth();LoadZoom();StartMirrorTimer();StartMailTimer();StartSidebarTimer();}
+        if(!testMode){Directory.CreateDirectory(root);LoadDataSettings();LoadAlertSettings();LoadMailSettings();LoadDashboardProfiles();LoadMenuProfiles();LoadSidebarWidth();LoadZoom();if(CanWrite)StartMirrorTimer();if(IsAdmin)StartMailTimer();StartSidebarTimer();}
         Navigate("Dashboard");
     }
 
@@ -202,8 +207,8 @@ internal sealed partial class MainWindow : Form
         try{
             using var db=new SqliteConnection(new SqliteConnectionStringBuilder{DataSource=Database,Mode=SqliteOpenMode.ReadOnly}.ToString());
             db.Open();using var cmd=db.CreateCommand();
-            cmd.CommandText="SELECT i.asset_id AS 'ID',i.name AS 'Meradlo',i.manufacturer AS 'Výrobca',i.serial AS 'Sériové číslo',d.name AS 'Oddelenie',i.last_calibration AS 'Posledná kalibrácia',i.interval_months AS 'Interval (mesiace)',i.metrological_state AS 'Stav',i.needs_review AS 'Kontrola' FROM instrument i JOIN department d ON d.id=i.department_id WHERE instr(lower(i.asset_id||' '||i.name||' '||coalesce(i.serial,'')),lower($q))>0 OR $q='' ORDER BY i.asset_id";
-            cmd.Parameters.AddWithValue("$q",search.Text.Trim());
+            cmd.CommandText="SELECT i.asset_id AS 'ID',i.name AS 'Meradlo',i.manufacturer AS 'Výrobca',i.serial AS 'Sériové číslo',d.name AS 'Oddelenie',i.last_calibration AS 'Posledná kalibrácia',i.interval_months AS 'Interval (mesiace)',i.metrological_state AS 'Stav',i.needs_review AS 'Kontrola' FROM instrument i JOIN department d ON d.id=i.department_id WHERE (instr(lower(i.asset_id||' '||i.name||' '||coalesce(i.serial,'')),lower($q))>0 OR $q='') AND "+Scope+" ORDER BY i.asset_id";
+            cmd.Parameters.AddWithValue("$q",search.Text.Trim());BindScope(cmd);
             using var reader=cmd.ExecuteReader();var table=new DataTable();table.Load(reader);
             AddNextCalibration(table);
             grid.DataSource=table;
@@ -269,6 +274,8 @@ internal sealed partial class MainWindow : Form
         VerifySidebar();
         VerifySidebarSizing();
         VerifyWorkspaceDesign();
+        AccountStore.Verify();
+        VerifyRolePolicy();
         Navigate("Meradlá");
         foreach(var width in new[]{900,1160})
         foreach(var percent in new[]{50,75,100,125,150,180})

@@ -27,6 +27,7 @@ internal sealed partial class MainWindow
     }
     void SaveDashboardProfile(string role,DashboardProfile profile)
     {
+        RequireAdmin();
         if(!DashboardRoles.Contains(role))throw new InvalidDataException("Neznáma rola.");
         var copy=DashboardRoles.ToDictionary(r=>r,r=>DashboardProfileFor(r));
         copy[role]=RestrictDashboard(role,profile);
@@ -37,7 +38,7 @@ internal sealed partial class MainWindow
     {
         Put(stack,ActionButton("Späť do nastavení",()=>{Navigate("Nastavenia");return Task.CompletedTask;}));
         Put(stack,Note("Vyberte rolu a bloky, ktoré sa majú zobrazovať na jej úvodnej obrazovke. Nastavenie viditeľnosti nemení prístupové práva."));
-        Put(stack,Note("DEV: aktuálne je používaný lokálny profil Administrátor bez prihlásenia. Ostatné profily sú pripravené pre budúce autentifikované účty. Oddelenie smie vidieť iba vlastné údaje; manažér kvality má správu účtov, nie automatický prístup k evidencii."));
+        Put(stack,Note("DEV: profily sa používajú po lokálnom prihlásení. Oddelenie smie vidieť iba vlastné údaje; manažér kvality má správu účtov, nie automatický prístup k evidencii."));
         var role=new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList};
         role.Items.AddRange(DashboardRoleNames.Cast<object>().ToArray());role.SelectedIndex=0;
         Put(stack,new Label{Text="Používateľská rola",AutoSize=true});Put(stack,role);

@@ -8,6 +8,7 @@ internal sealed record InstrumentInput(string Asset,string Name,string Maker,str
 internal sealed record CalibrationInput(string Asset,DateOnly Date,string Performer,string Mode,string Result,string Certificate);
 internal static partial class LocalRecords
 {
+    internal static string SessionActor=Environment.UserName;
     internal const int MaxAttachment=20*1024*1024;
     static readonly HashSet<string> Allowed=new(StringComparer.OrdinalIgnoreCase){".pdf",".png",".jpg",".jpeg",".txt",".xlsx",".docx"};
     static string Key(string value)=>value.Trim().Normalize().ToUpperInvariant();
@@ -60,7 +61,7 @@ internal static partial class LocalRecords
     }
     static void Audit(SqliteConnection db,SqliteTransaction tx,string type,string key,string action,object? oldValue,object newValue)
     =>Exec(db,tx,"INSERT INTO audit_log(occurred_at,actor,entity_type,entity_key,action,old_value,new_value) VALUES($time,$actor,$type,$key,$action,$old,$new)",
-        ("$time",DateTimeOffset.UtcNow.ToString("O")),("$actor",Environment.UserName),("$type",type),("$key",key),("$action",action),("$old",oldValue==null?null:JsonSerializer.Serialize(oldValue)),("$new",JsonSerializer.Serialize(newValue)));
+        ("$time",DateTimeOffset.UtcNow.ToString("O")),("$actor",SessionActor),("$type",type),("$key",key),("$action",action),("$old",oldValue==null?null:JsonSerializer.Serialize(oldValue)),("$new",JsonSerializer.Serialize(newValue)));
     internal static void AddInstrument(string path,InstrumentInput x)
     {
         var asset=Key(Required(x.Asset,"ID"));var name=Required(x.Name,"Názov");var maker=Required(x.Maker,"Výrobca");
@@ -122,7 +123,7 @@ internal static partial class LocalRecords
             using var check=Cmd(db,tx,"SELECT COUNT(*) FROM calibration WHERE id=$cal AND instrument_id=$id",("$cal",calibration),("$id",id));
             if((long)check.ExecuteScalar()!!=1)throw new InvalidDataException("Kalibrácia nepatrí k meradlu.");
         }
-        Exec(db,tx,"INSERT INTO local_attachment(instrument_id,calibration_id,kind,filename,description,uploaded_at,actor,sha256,content) VALUES($id,$cal,$kind,$name,$desc,$time,$actor,$hash,$data)",("$id",id),("$cal",calibration),("$kind",kind),("$name",name),("$desc",description.Trim()),("$time",DateTimeOffset.UtcNow.ToString("O")),("$actor",Environment.UserName),("$hash",hash),("$data",bytes));
+        Exec(db,tx,"INSERT INTO local_attachment(instrument_id,calibration_id,kind,filename,description,uploaded_at,actor,sha256,content) VALUES($id,$cal,$kind,$name,$desc,$time,$actor,$hash,$data)",("$id",id),("$cal",calibration),("$kind",kind),("$name",name),("$desc",description.Trim()),("$time",DateTimeOffset.UtcNow.ToString("O")),("$actor",SessionActor),("$hash",hash),("$data",bytes));
         Audit(db,tx,"attachment",asset,"upload",null,new{calibration,kind,name,description,hash,size=bytes.Length});tx.Commit();
     }
     internal static (string Name,byte[] Bytes) ReadAttachment(string path,long id)

@@ -46,7 +46,7 @@ internal sealed partial class MainWindow
     }
     void SaveMenuProfile(string role,MenuProfile profile)
     {
-        if(!DashboardRoles.Contains(role))throw new InvalidDataException("Neznáma rola.");
+        RequireAdmin();if(!DashboardRoles.Contains(role))throw new InvalidDataException("Neznáma rola.");
         var copy=DashboardRoles.ToDictionary(r=>r,r=>MenuFor(r));
         copy[role]=RestrictMenu(role,profile);
         if(!testMode)AtomicText(MenuPath,JsonSerializer.Serialize(copy));
@@ -65,7 +65,7 @@ internal sealed partial class MainWindow
         Nav("Dashboard");Nav("Upozornenia");
         navigation.Controls.Add(workGroup);
         foreach(var name in pages.Where(x=>x is not ("Dashboard" or "Upozornenia" or "Nastavenia")))Nav(name);
-        navigation.Controls.Add(adminGroup);Nav("Nastavenia");Nav("Admin zóna");
+        navigation.Controls.Add(adminGroup);Nav("Nastavenia");Nav("Admin zóna");Nav("Používatelia");Nav("Môj účet");
         navigation.Controls.Add(quickTitle);
         quickPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
         quickPanel.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
@@ -84,8 +84,8 @@ internal sealed partial class MainWindow
         if(resizingSidebar||shell.ColumnStyles.Count<3)return;
         resizingSidebar=true;
         try{
-            var profile=MenuFor("admin");
-            var shown=profile.Modules.Append("Dashboard").Append("Admin zóna");
+            var profile=MenuFor(CurrentRole);
+            var shown=profile.Modules.Append("Dashboard").Append("Admin zóna").Append("Používatelia").Append("Môj účet");
             int measured=shown.Select(x=>TextRenderer.MeasureText(x,font).Width+38).DefaultIfEmpty(130).Max();
             int dpi=Math.Max(96,DeviceDpi);
             int autoWidth=Math.Max((int)(220*factor*dpi/96f),measured+22);
@@ -132,10 +132,10 @@ internal sealed partial class MainWindow
     }
     void RefreshSidebar()
     {
-        var profile=MenuFor("admin");
+        var profile=MenuFor(CurrentRole);
         foreach(var (key,b) in navButtons)
         {
-            b.Visible=key is "Dashboard" or "Admin zóna"||profile.Modules.Contains(key);
+            b.Visible=CanOpen(key)&&(key is "Dashboard" or "Admin zóna" or "Používatelia" or "Môj účet"||profile.Modules.Contains(key));
             bool selected=key==page||(key=="Admin zóna"&&page is "Editor menu" or "Editor dashboardu" or "Databáza" or "Audit trail" or "Import / Export");
             selected=selected||(key=="Nastavenia"&&page=="Nastavenia upozornení");
             b.BackColor=selected?Navy:SideBackground;b.ForeColor=selected?Color.White:Ink;
@@ -153,7 +153,7 @@ internal sealed partial class MainWindow
     }
     void RefreshSidebarCounts()
     {
-        if(!MenuFor("admin").QuickSummary)return;
+        if(!MenuFor(CurrentRole).QuickSummary)return;
         if(testMode||!File.Exists(Database)){SetSidebarCounts(null,null,null,null);return;}
         try{
             using var terms=Terms();
@@ -176,7 +176,8 @@ internal sealed partial class MainWindow
     }
     void AdminPage(TableLayoutPanel stack)
     {
-        Put(stack,Note("Správa aplikácie • Lokálny vývojový režim. Prihlasovanie a serverové oprávnenia zatiaľ nie sú zavedené."));
+        RequireAdmin();Put(stack,Note("Správa aplikácie • Lokálne účty DEV. Centrálne serverové oprávnenia zatiaľ nie sú zavedené."));
+        Put(stack,SettingsTile("Používatelia","Účty, roly, oddelenia a heslá.",("Správa používateľov","Používatelia")));
         Put(stack,SettingsTile("Používateľské rozhranie","Nastavenie navigácie a úvodnej obrazovky.",("Viditeľnosť bočného menu","Editor menu"),("Editor dashboardu","Editor dashboardu")));
         Put(stack,SettingsTile("Údaje a údržba","Databáza, import, export a záznamy zmien.",("Databáza a reset","Databáza"),("Import / Export","Import / Export"),("Audit trail","Audit trail")));
         Put(stack,SettingsTile("Konfigurácia","Vzhľad, termíny a e-mailové upozornenia.",("Všetky nastavenia","Nastavenia"),("Upozornenia a e-mail","Nastavenia upozornení")));
@@ -184,7 +185,7 @@ internal sealed partial class MainWindow
     void MenuEditor(TableLayoutPanel stack)
     {
         Put(stack,ActionButton("Späť do Admin zóny",()=>{Navigate("Admin zóna");return Task.CompletedTask;}));
-        Put(stack,Note("Vyberte položky bočného menu pre konkrétnu rolu. Admin profil sa prejaví hneď po uložení. Ostatné profily sú uložené pre budúce účty; nejde o aktívne obmedzenie prístupu k dátam."));
+        Put(stack,Note("Vyberte položky bočného menu pre konkrétnu rolu. Admin profil sa prejaví hneď po uložení. Profily sa použijú po prihlásení. Viditeľnosť menu nie je samotné oprávnenie."));
         var role=new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList};
         role.Items.AddRange(DashboardRoleNames.Cast<object>().ToArray());role.SelectedIndex=0;
         Put(stack,new Label{Text="Používateľská rola",AutoSize=true});Put(stack,role);

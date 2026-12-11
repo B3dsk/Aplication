@@ -69,7 +69,7 @@ internal static partial class LocalRecords
         "review"=>["received","internal","waiting","ready"],
         _=>[]};
     static void Event(SqliteConnection db,SqliteTransaction tx,long r,long i,string? old,string next,string reason)
-        =>Exec(db,tx,"INSERT INTO receipt_work_event(receipt_id,instrument_id,occurred_at,actor,old_state,new_state,reason) VALUES($r,$i,$t,$a,$o,$n,$why)",("$r",r),("$i",i),("$t",DateTimeOffset.UtcNow.ToString("O")),("$a",Environment.UserName),("$o",old),("$n",next),("$why",reason));
+        =>Exec(db,tx,"INSERT INTO receipt_work_event(receipt_id,instrument_id,occurred_at,actor,old_state,new_state,reason) VALUES($r,$i,$t,$a,$o,$n,$why)",("$r",r),("$i",i),("$t",DateTimeOffset.UtcNow.ToString("O")),("$a",SessionActor),("$o",old),("$n",next),("$why",reason));
     internal static string AddReceipt(string path,ReceiptInput x)
     {
         Required(x.Handed,"Odovzdal");Required(x.Received,"Prevzal");Required(x.Action,"Požadovaný úkon");Required(x.Condition,"Stav pri príjme");
