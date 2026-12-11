@@ -47,7 +47,8 @@ internal sealed partial class MainWindow
             state.Text="Upozornenia uložené: "+alertWeeks+" týž. ("+(alertWeeks*7)+" dní).";
             return Task.CompletedTask;
         }));
-        Put(stack,Note("Nastavenie je lokálne, uchováva sa aj po reštarte. E-mailové upozornenia zatiaľ nie sú aktívne."));
+        Put(stack,Note("Nastavenie je lokálne, uchováva sa aj po reštarte."));
+        AddMailSettings(stack);
     }
     internal static string AlertStatus(DateOnly? due,string? metrologicalState,DateOnly today,int weeks)
     {
