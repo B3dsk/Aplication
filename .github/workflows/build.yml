@@ -1,0 +1,16 @@
+name: Build and synthetic self-test
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - run: dotnet build src/CCK-MC.Web/CCK-MC.Web.csproj --configuration Release
+      - run: dotnet run --project src/CCK-MC.Import --configuration Release -- self-test
