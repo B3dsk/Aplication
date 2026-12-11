@@ -1,0 +1,32 @@
+name: iOS demo build and model tests
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'src/CCK-MC.iOS/**'
+      - '.github/workflows/ios-demo.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  ios:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: xcodebuild -version
+      - name: Model tests
+        working-directory: src/CCK-MC.iOS
+        run: |
+          swiftc Sources/DemoModel.swift Tests/main.swift -o "$RUNNER_TEMP/cckmc-model-tests"
+          "$RUNNER_TEMP/cckmc-model-tests"
+      - name: Build unsigned iPhone simulator app
+        working-directory: src/CCK-MC.iOS
+        run: |
+          xcodebuild -project CCKMobile.xcodeproj -scheme CCKMobile -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/cckmc-ios" CODE_SIGNING_ALLOWED=NO build
+          ditto -c -k --keepParent "$RUNNER_TEMP/cckmc-ios/Build/Products/Debug-iphonesimulator/CCKMobile.app" "$RUNNER_TEMP/CCKMobile-simulator.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CCKMobile-unsigned-simulator
+          path: ${{ runner.temp }}/CCKMobile-simulator.zip
+          if-no-files-found: error

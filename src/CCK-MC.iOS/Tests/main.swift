@@ -1,0 +1,17 @@
+import Foundation
+
+let calendar = Calendar(identifier: .gregorian)
+let today = Date(timeIntervalSince1970: 1_800_000_000)
+let items = DemoCatalog.sample(today: today, calendar: calendar)
+precondition(items.count == 6)
+precondition(Set(items.map(\.id)).count == 6)
+precondition(items[0].status(on: today, calendar: calendar) == .overdue)
+precondition(items[1].status(on: today, calendar: calendar) == .soon)
+precondition(items[1].status(on: today, warningDays: 7, calendar: calendar) == .valid)
+precondition(items[2].status(on: today, calendar: calendar) == .valid)
+precondition(items[3].status(on: today, calendar: calendar) == .unknown)
+precondition(items[4].status(on: today, calendar: calendar) == .failed)
+precondition(DemoCatalog.filtered(items, query: "demo-002", status: nil, today: today, warningDays: 21).count == 1)
+precondition(DemoCatalog.filtered(items, query: "DEMO A", status: .failed, today: today, warningDays: 21).count == 1)
+precondition(DemoCatalog.filtered(items, query: "absent", status: nil, today: today, warningDays: 21).isEmpty)
+print("CCK-MC iOS demo model tests passed.")
