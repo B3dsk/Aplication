@@ -179,6 +179,13 @@ internal sealed partial class MainWindow
             input.Tag=label;input.AccessibleName=label;Put(fields,input);values.Add(key,input);
         }
         public void TextField(string key,string label,string initial="")=>AddField(key,label,new TextBox{Text=initial,MaxLength=500,ReadOnly=readOnly});
+        public void ReadField(string key,string label,string value)=>AddField(key,label,new TextBox{Text=value,ReadOnly=true});
+        public void CheckedChoices(string key,string label,IEnumerable<string> options)
+        {
+            var list=new CheckedListBox{CheckOnClick=true,IntegralHeight=false,Height=240,HorizontalScrollbar=true};
+            list.Items.AddRange(options.Cast<object>().ToArray());AddField(key,label,list);
+        }
+        public string[] CheckedValues(string key)=>((CheckedListBox)values[key]).CheckedItems.Cast<string>().ToArray();
         public void AddAction(string text,Action action)
         {
             var button=new Button{Text=text,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink};

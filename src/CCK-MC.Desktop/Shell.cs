@@ -45,7 +45,7 @@ internal sealed partial class MainWindow
             {
                 case "Dashboard": Dashboard(stack);break;
                 case "Kalibrácie": CalibrationPage(stack);break;
-                case "Príjem / výdaj": ReadPage(stack,"SELECT receipt_number AS 'Číslo príjmu', received_on AS 'Prijaté',instrument_name AS 'Meradlo',quantity AS 'Počet',workflow_state AS 'Stav',released_on AS 'Vydané' FROM receipt ORDER BY received_on DESC","Zobrazenie existujúcich príjmov a výdajov; zadávanie ešte nie je dostupné.");break;
+                case "Príjem / výdaj": ReceiptPage(stack);break;
                 case "Certifikáty": CertificatePage(stack);break;
                 case "Oddelenia": ReadPage(stack,"SELECT d.name AS 'Oddelenie',COUNT(i.id) AS 'Počet meradiel' FROM department d LEFT JOIN instrument i ON i.department_id=d.id GROUP BY d.id ORDER BY d.name","Prehľad priradenia meradiel.");break;
                 case "Audit trail": Put(stack,ActionButton("Späť do nastavení",()=>{Navigate("Nastavenia");return Task.CompletedTask;}));ReadPage(stack,"SELECT occurred_at AS 'Čas UTC',actor AS 'Používateľ',entity_type AS 'Typ',entity_key AS 'ID',action AS 'Operácia' FROM audit_log ORDER BY id DESC","Záznamy importu a zmien. Úplný audit bude rozšírený.");break;

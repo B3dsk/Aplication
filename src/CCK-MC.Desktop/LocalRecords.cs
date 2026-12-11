@@ -6,7 +6,7 @@ namespace CckMc.Desktop;
 
 internal sealed record InstrumentInput(string Asset,string Name,string Maker,string Serial,string Model,string Department,string Range,string Purpose,string Owner,string Category,string Usage,string Mode,string Line,string Station,int? Interval,int? Operational,int? Intermediate);
 internal sealed record CalibrationInput(string Asset,DateOnly Date,string Performer,string Mode,string Result,string Certificate);
-internal static class LocalRecords
+internal static partial class LocalRecords
 {
     internal const int MaxAttachment=20*1024*1024;
     static readonly HashSet<string> Allowed=new(StringComparer.OrdinalIgnoreCase){".pdf",".png",".jpg",".jpeg",".txt",".xlsx",".docx"};
