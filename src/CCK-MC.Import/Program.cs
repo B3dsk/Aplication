@@ -24,44 +24,61 @@ public static class Program
                 Console.WriteLine("CCK-MC DEV | preview <workbook.xlsx> | import <workbook.xlsx> <new.db> | excel-mirror <database.db> <dedicated-directory> | self-test");
                 return 2;
             }
-            var input=new FileInfo(args[1]);
-            if(!input.Exists || !input.Extension.Equals(".xlsx",StringComparison.OrdinalIgnoreCase) || input.Length>20_000_000)
-                throw new InvalidDataException("Vyžaduje sa XLSX do 20 MB.");
-            using(var zip=System.IO.Compression.ZipFile.OpenRead(input.FullName))
-                if(zip.Entries.Count>2000 || zip.Entries.Sum(e=>e.Length)>100_000_000)
-                    throw new InvalidDataException("XLSX prekračuje limit rozbalených dát.");
-            using var book=new XLWorkbook(input.FullName);
-            string? target=args[0]=="import"?Path.GetFullPath(args[2]):null;
-            if(target!=null && (!target.EndsWith(".db",StringComparison.OrdinalIgnoreCase)||File.Exists(target)))
-                throw new InvalidOperationException("Import vyžaduje nový súbor .db; existujúcu databázu neprepíše.");
-            using var db=new SqliteConnection("Data Source=:memory:;Foreign Keys=True");
-            db.Open();
-            var counts=Stage(book,db);
-            if(target!=null)
-            {
-                using(File.Open(target,FileMode.CreateNew,FileAccess.Write,FileShare.None)) {}
-                try
-                {
-                    using var output=new SqliteConnection(new SqliteConnectionStringBuilder{DataSource=target,ForeignKeys=true,Mode=SqliteOpenMode.ReadWrite,Pooling=false}.ToString());
-                    output.Open(); db.BackupDatabase(output);
-                }
-                catch { File.Delete(target); throw; }
-            }
-            Console.WriteLine(JsonSerializer.Serialize(new{mode=args[0],counts,warning="Vývojové dáta. Všetky meradlá vyžadujú kontrolu povinných údajov."}));
+            var counts=ImportWorkbook(args[1],args[0]=="import"?args[2]:null);
+            Console.WriteLine(JsonSerializer.Serialize(counts));
             return 0;
         }
         catch(Exception ex) { Console.Error.WriteLine(ex.Message); return 1; }
     }
-    static object Stage(XLWorkbook book,SqliteConnection db)
+    public sealed record ImportCounts(int Instruments,int Receipts,int ReceiptLinks,int CalibrationHistory);
+    public static ImportCounts ImportWorkbook(string source,string? destination)
+    {
+        var input=new FileInfo(source);
+        if(!input.Exists||!input.Extension.Equals(".xlsx",StringComparison.OrdinalIgnoreCase)||input.Length>20_000_000)
+            throw new InvalidDataException("Vyberte existujúci súbor XLSX do 20 MB.");
+        using var stream=new MemoryStream();
+        using(var file=new FileStream(input.FullName,FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete))
+        {
+            if(file.Length>20_000_000)throw new InvalidDataException("Súbor je príliš veľký.");
+            file.CopyTo(stream);
+        }
+        if(stream.Length>20_000_000)throw new InvalidDataException("Súbor je príliš veľký.");
+        stream.Position=0;
+        using(var zip=new System.IO.Compression.ZipArchive(stream,System.IO.Compression.ZipArchiveMode.Read,true))
+            if(zip.Entries.Count>2000||zip.Entries.Sum(e=>e.Length)>100_000_000)
+                throw new InvalidDataException("XLSX prekračuje limit rozbalených dát.");
+        stream.Position=0;
+        using var book=new XLWorkbook(stream);
+        if(destination==null)
+        {
+            using var preview=new SqliteConnection("Data Source=:memory:;Foreign Keys=True;Pooling=False");
+            preview.Open();return Stage(book,preview);
+        }
+        var target=Path.GetFullPath(destination);
+        if(!target.EndsWith(".db",StringComparison.OrdinalIgnoreCase)||File.Exists(target))
+            throw new InvalidOperationException("Import vyžaduje nový súbor DB.");
+        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+        var temp=target+"."+Guid.NewGuid().ToString("N")+".tmp";
+        try
+        {
+            ImportCounts result;
+            using(var output=new SqliteConnection(new SqliteConnectionStringBuilder{DataSource=temp,ForeignKeys=true,Pooling=false}.ToString()))
+            {output.Open();result=Stage(book,output);}
+            File.Move(temp,target);
+            return result;
+        }
+        finally{if(File.Exists(temp))File.Delete(temp);}
+    }
+    static ImportCounts Stage(XLWorkbook book,SqliteConnection db)
     {
         Run(db,null,File.ReadAllText(Path.Combine(AppContext.BaseDirectory,"schema.sql")));
         using var tx=db.BeginTransaction();
         int count=0,receipts=0,links=0,history=0;
         var ids=new Dictionary<string,long>(StringComparer.OrdinalIgnoreCase);
         var serials=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var sheet=book.Worksheet("Evidencia meradiel");
-        CheckHeaders(sheet,Instruments);
-        foreach(var r in DataRows(sheet))
+        var sheet=FindSheet(book,"Evidencia meradiel");
+        int header=CheckHeaders(sheet,Instruments);
+        foreach(var r in DataRows(sheet,header,new[]{2,3,4,5,6,7,8,9,12,13,14,15,16,17,18,19}))
         {
             var asset=Required(r,2).Normalize().ToUpperInvariant();
             if(ids.ContainsKey(asset)) throw Bad(r,"Duplicitné ID meradla.");
@@ -84,10 +101,11 @@ public static class Program
             }
             Audit(db,tx,"instrument",asset,new{asset,serial,last,interval,state,sourceRow=r.RowNumber()});
         }
-        sheet=book.Worksheet("Príjem meradiel");
-        CheckHeaders(sheet,Receipts);
+        if(count==0)throw new InvalidDataException("Hárok evidencie neobsahuje žiadne meradlá.");
+        sheet=FindSheet(book,"Príjem meradiel");
+        header=CheckHeaders(sheet,Receipts);
         var receiptIds=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach(var r in DataRows(sheet))
+        foreach(var r in DataRows(sheet,header,new[]{1,2,3,4,5,6,7,8,9,10,11,12,14,15,16,17,19}))
         {
             var number=Required(r,1);
             if(!receiptIds.Add(number)) throw Bad(r,"Duplicitné číslo príjmu.");
@@ -108,23 +126,26 @@ public static class Program
             receipts++;
         }
         tx.Commit();
-        return new{instruments=count,receipts,receiptLinks=links,calibrationHistory=history};
+        return new(count,receipts,links,history);
     }
-    static IEnumerable<IXLRow> DataRows(IXLWorksheet sheet)
+    static string HeaderKey(string text)=>string.Join(" ",text.Replace('\u00a0',' ').Split((char[]?)null,StringSplitOptions.RemoveEmptyEntries)).Normalize().ToUpperInvariant();
+    static IXLWorksheet FindSheet(XLWorkbook book,string name)
+        =>book.Worksheets.FirstOrDefault(s=>HeaderKey(s.Name)==HeaderKey(name))??throw new InvalidDataException("Chýba hárok: "+name);
+    static IEnumerable<IXLRow> DataRows(IXLWorksheet sheet,int header,int[] sourceColumns)
     {
-        int last=sheet.LastRowUsed()?.RowNumber()??4;
-        if(last>100004) throw new InvalidDataException("Príliš veľa riadkov.");
-        for(int i=5;i<=last;i++)
+        int last=sheet.LastRowUsed()?.RowNumber()??header;
+        if(last>100000+header)throw new InvalidDataException("Príliš veľa riadkov v hárku "+sheet.Name);
+        for(int i=header+1;i<=last;i++)
         {
             var row=sheet.Row(i);
-            if(Enumerable.Range(1,19).Any(c=>!row.Cell(c).IsEmpty())) yield return row;
+            if(sourceColumns.Any(c=>!row.Cell(c).IsEmpty()))yield return row;
         }
     }
-    static void CheckHeaders(IXLWorksheet s,string[] expected)
+    static int CheckHeaders(IXLWorksheet sheet,string[] expected)
     {
-        for(int i=0;i<expected.Length;i++)
-            if(s.Cell(4,i+1).GetString().Trim()!=expected[i])
-                throw new InvalidDataException($"Hárok {s.Name}, stĺpec {i+1}: neočakávaná hlavička.");
+        for(int row=1;row<=20;row++)
+            if(expected.Select((name,i)=>!sheet.Cell(row,i+1).HasFormula&&HeaderKey(sheet.Cell(row,i+1).GetString())==HeaderKey(name)).All(v=>v))return row;
+        throw new InvalidDataException("Hárok "+sheet.Name+": v prvých 20 riadkoch sa nenašla očakávaná hlavička. Skontrolujte názvy a poradie stĺpcov.");
     }
     static string? Optional(IXLRow r,int c)
     {
@@ -160,7 +181,7 @@ public static class Program
         last.HasValue&&months is >0?last.Value.AddMonths(months.Value):null;
     public static string DueState(DateOnly? due,DateOnly today)=>
         due==null?"unknown":due<today?"overdue":due.Value.DayNumber-today.DayNumber<=30?"due30":due.Value.DayNumber-today.DayNumber<=60?"due60":"in_date";
-    static InvalidDataException Bad(IXLRow r,string msg)=>new($"Riadok {r.RowNumber()}: {msg}");
+    static InvalidDataException Bad(IXLRow r,string msg)=>new($"Hárok {r.Worksheet.Name}, riadok {r.RowNumber()}: {msg}");
     static long Department(SqliteConnection db,SqliteTransaction tx,string name)
     {
         var key=name.Normalize().ToUpperInvariant();
@@ -223,6 +244,21 @@ public static class Program
             try { Stage(wb,db); } catch(InvalidDataException) { blocked=true; }
             if(!blocked) throw new Exception("Duplicate test failed");
         }
+        s.Cell(6,2).Value="DEMO-6";
+        s.Cell(7,10).FormulaA1="1+1";
+        var dir=Path.Combine(Path.GetTempPath(),"cckmc-import-"+Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try{
+            var input=Path.Combine(dir,"sample.xlsx");wb.SaveAs(input);
+            var dest=Path.Combine(dir,"new.db");
+            var preview=ImportWorkbook(input,null);
+            var imported=ImportWorkbook(input,dest);
+            if(imported!=preview||imported.Instruments!=2||imported.Receipts!=1||imported.ReceiptLinks!=2||!File.Exists(dest))
+                throw new InvalidOperationException("File import regression.");
+            bool blocked=false;
+            try{ImportWorkbook(input,dest);}catch(InvalidOperationException){blocked=true;}
+            if(!blocked)throw new InvalidOperationException("Existing DB overwritten.");
+        }finally{Directory.Delete(dir,true);}
         Console.WriteLine("Self-test OK");
     }
 }

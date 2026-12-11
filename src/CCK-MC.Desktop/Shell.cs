@@ -41,7 +41,7 @@ internal sealed partial class MainWindow
     {
         if(busy&&target!=page)return;
         page=target;
-        foreach(var (key,b) in navButtons){bool selected=key==page||(key=="Nastavenia"&&page is "Import / Export" or "Audit trail" or "Editor dashboardu");b.BackColor=selected?Navy:Color.FromArgb(230,237,243);b.ForeColor=selected?Color.White:Ink;}
+        foreach(var (key,b) in navButtons){bool selected=key==page||(key=="Nastavenia"&&page is "Import / Export" or "Audit trail" or "Editor dashboardu" or "Databáza");b.BackColor=selected?Navy:Color.FromArgb(230,237,243);b.ForeColor=selected?Color.White:Ink;}
         tools.Visible=page=="Meradlá";
         // Settings controls are reparented, not destroyed on navigation.
         zoomLabel.Parent?.Controls.Remove(zoomLabel);zoom.Parent?.Controls.Remove(zoom);
@@ -64,6 +64,7 @@ internal sealed partial class MainWindow
                 case "Upozornenia": AlertsPage(stack);break;
                 case "Nastavenia": SettingsPage(stack);break;
                 case "Editor dashboardu": DashboardEditor(stack);break;
+                case "Databáza": DataSettingsPage(stack);break;
             }
         }catch(Exception ex){Put(stack,Note("Chyba pri načítaní: "+ex.Message));}
         ApplyPageTypography(surface,BodyFont);
@@ -116,7 +117,9 @@ internal sealed partial class MainWindow
         var profile=DashboardProfileFor("admin");
         if(testMode||!File.Exists(Database))
         {
-            Put(stack,Note("Zatiaľ bez databázy. Evidencia sa spravuje v module Meradlá."));
+            Put(stack,Note("Prvé spustenie – zatiaľ bez databázy. Načítajte existujúcu evidenciu."));
+            Put(stack,ActionButton("Načítať testovací Excel",Import));
+            Put(stack,ActionButton("Nastaviť zdroj údajov",()=>{Navigate("Databáza");return Task.CompletedTask;}));
             if(profile.Actions)Put(stack,ActionButton("+ Nové meradlo",NewInstrument));
             return;
         }
@@ -198,6 +201,7 @@ internal sealed partial class MainWindow
         Put(stack,Note("Škálovanie rozhrania nezávislé od Windows DPI."));
         var f=new FlowLayoutPanel{AutoSize=true,WrapContents=true};f.Controls.Add(zoomLabel);f.Controls.Add(zoom);Put(stack,f);
         Put(stack,Heading("Správa systému"));
+        Put(stack,ActionButton("Databáza, zdroj údajov a reset",()=>{Navigate("Databáza");return Task.CompletedTask;}));
         Put(stack,ActionButton("Editor dashboardu – viditeľnosť podľa rolí",()=>{Navigate("Editor dashboardu");return Task.CompletedTask;}));
         Put(stack,ActionButton("Import / Export (Excel)",()=>{Navigate("Import / Export");return Task.CompletedTask;}));
         Put(stack,ActionButton("Audit trail – história zmien",()=>{Navigate("Audit trail");return Task.CompletedTask;}));

@@ -42,7 +42,7 @@ internal sealed partial class MainWindow : Form
     readonly TableLayoutPanel layout = new() { Dock=DockStyle.Fill, ColumnCount=1, RowCount=4, Margin=Padding.Empty, Padding=Padding.Empty };
     readonly TableLayoutPanel header = new() { Dock=DockStyle.Fill, AutoSize=true, AutoSizeMode=AutoSizeMode.GrowAndShrink, ColumnCount=1, RowCount=2, BackColor=Navy, Padding=new Padding(16,12,16,12), Margin=Padding.Empty };
     readonly Label title = new() { Text="VCK Metrology Center", AutoSize=true, ForeColor=Color.White, Margin=new Padding(0,0,0,3) };
-    readonly Label subtitle = new() { Text="CCK-MC  •  v0.5.5 DEV  •  Lokálny testovací režim", AutoSize=true, ForeColor=Color.FromArgb(220,232,241), Margin=Padding.Empty };
+    readonly Label subtitle = new() { Text="CCK-MC  •  v0.5.6 DEV  •  Lokálny testovací režim", AutoSize=true, ForeColor=Color.FromArgb(220,232,241), Margin=Padding.Empty };
     readonly TableLayoutPanel tools = new() { Dock=DockStyle.Fill, AutoSize=true, AutoSizeMode=AutoSizeMode.GrowAndShrink, ColumnCount=1, RowCount=2, Padding=new Padding(12,6,12,6), Margin=Padding.Empty, BackColor=Color.FromArgb(239,244,248) };
     readonly FlowLayoutPanel bar = new() { Dock=DockStyle.Fill, AutoSize=true, AutoSizeMode=AutoSizeMode.GrowAndShrink, WrapContents=true, Margin=Padding.Empty, Padding=Padding.Empty };
     readonly FlowLayoutPanel filters = new() { Dock=DockStyle.Fill, AutoSize=true, AutoSizeMode=AutoSizeMode.GrowAndShrink, WrapContents=true, Margin=Padding.Empty, Padding=Padding.Empty };
@@ -51,13 +51,14 @@ internal sealed partial class MainWindow : Form
     readonly ComboBox zoom = new() { DropDownStyle=ComboBoxStyle.DropDownList, Anchor=AnchorStyles.Left, Margin=new Padding(0,4,6,4) };
     readonly Panel content = new() { Dock=DockStyle.Fill, BackColor=Color.White, Margin=new Padding(12,8,12,8) };
     readonly DataGridView grid = new() { Dock=DockStyle.Fill, ReadOnly=true, AllowUserToAddRows=false, AllowUserToDeleteRows=false, AllowUserToResizeRows=false, AutoSizeColumnsMode=DataGridViewAutoSizeColumnsMode.DisplayedCells, AutoSizeRowsMode=DataGridViewAutoSizeRowsMode.AllCells, ColumnHeadersHeightSizeMode=DataGridViewColumnHeadersHeightSizeMode.AutoSize, SelectionMode=DataGridViewSelectionMode.FullRowSelect, MultiSelect=false, RowHeadersVisible=false, BackgroundColor=Color.White, BorderStyle=BorderStyle.None, EnableHeadersVisualStyles=false };
-    readonly Label empty = new() { Dock=DockStyle.Fill, TextAlign=ContentAlignment.MiddleCenter, ForeColor=Muted, Padding=new Padding(16), Text="Zatiaľ nemáte načítané meradlá.\r\nVyberte Import XLSX a načítajte testovací Excel." };
+    readonly Label empty = new() { Dock=DockStyle.Fill, TextAlign=ContentAlignment.MiddleCenter, ForeColor=Muted, Padding=new Padding(16), Text="Zatiaľ nemáte načítané meradlá.\r\nOtvorte Nastavenia → Databáza a importujte testovací Excel." };
     readonly Panel footer = new() { Dock=DockStyle.Fill, AutoSize=true, AutoSizeMode=AutoSizeMode.GrowAndShrink, BackColor=Color.FromArgb(239,244,248), Padding=new Padding(12,8,12,8), Margin=Padding.Empty };
     readonly Label state = new() { AutoSize=true, Dock=DockStyle.Top, ForeColor=Ink, Text="Pripravené", Margin=Padding.Empty };
     readonly List<Font> fonts = [];
     readonly int[] scales = [80,90,100,110,125,150,175,200];
-    string Database => Path.Combine(root,"CCK-MC.db");
-    string Mirror => Path.Combine(root,"Excel");
+    string DataDirectory => activeDataDirectory??root;
+    string Database => Path.Combine(DataDirectory,"CCK-MC.db");
+    string Mirror => Path.Combine(DataDirectory,"Excel");
     int uiZoom=100;
     Font BodyFont=>MakeFont(BodyPoints(uiZoom));
     static float BodyPoints(int percent)=>Math.Clamp(11f*percent/100f,10f,22f);
@@ -69,7 +70,7 @@ internal sealed partial class MainWindow : Form
         this.testMode=testMode;
         SuspendLayout();
         AutoScaleMode=AutoScaleMode.None;
-        Text="VCK Metrology Center | CCK-MC 0.5.5 DEV";
+        Text="VCK Metrology Center | CCK-MC 0.5.6 DEV";
         ClientSize=new Size(1160,700);
         MinimumSize=new Size(640,450);
         StartPosition=FormStartPosition.CenterScreen;
@@ -120,7 +121,7 @@ internal sealed partial class MainWindow : Form
         empty.Visible=true;
         ApplyZoom(100);
         ResumeLayout(true);
-        if(!testMode){Directory.CreateDirectory(root);LoadAlertSettings();LoadMailSettings();LoadDashboardProfiles();StartMirrorTimer();StartMailTimer();}
+        if(!testMode){Directory.CreateDirectory(root);LoadDataSettings();LoadAlertSettings();LoadMailSettings();LoadDashboardProfiles();StartMirrorTimer();StartMailTimer();}
         Navigate("Dashboard");
     }
 
@@ -182,18 +183,7 @@ internal sealed partial class MainWindow : Form
         };
     }
 
-    async Task Import()
-    {
-        if(File.Exists(Database))throw new InvalidOperationException("Databáza už existuje. Opakovaný import zatiaľ nie je povolený.");
-        using var picker=new OpenFileDialog{Filter="Excel (*.xlsx)|*.xlsx",CheckFileExists=true};
-        if(picker.ShowDialog(this)!=DialogResult.OK)return;
-        var path=picker.FileName;
-        await Run(()=>{
-            if(CckMc.Program.Main(["import",path,Database])!=0)throw new InvalidDataException("Import zlyhal. Skontrolujte štruktúru testovacieho XLSX.");
-            try{ExcelMirror.Publish(Database,Mirror);}catch(Exception ex){return "Databáza uložená, Excel sa nepodarilo vytvoriť: "+ex.Message;}
-            return "Import a Excel pripravené.";
-        });
-    }
+    Task Import()=>ImportFromFile(false);
 
     async Task Run(Func<string> job)
     {
@@ -275,6 +265,7 @@ internal sealed partial class MainWindow : Form
         VerifyAlerts();
         VerifyMailSettings();
         VerifyDashboardProfiles();
+        VerifyDataSettings();
         LocalRecords.SelfTest();
         VerifyEntryForms();
         Navigate("Meradlá");
