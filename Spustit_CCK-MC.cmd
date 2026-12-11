@@ -27,10 +27,10 @@ try {
     if (!$locked) { throw 'Another launcher is running.' }
     New-Item -ItemType Directory -Force $cache | Out-Null
     $archive=$null
-    Write-Host 'CCK-MC: Checking approved release...'
+    Write-Host 'CCK-MC: Checking desktop development release...'
     try {
-        $release=Invoke-RestMethod -Uri 'https://api.github.com/repos/B3dsk/Aplication/releases/latest' -Headers @{'User-Agent'='CCK-MC-Launcher';'Accept'='application/vnd.github+json'} -TimeoutSec 20
-        if ($release.draft -or $release.prerelease) { throw 'Release not approved.' }
+        $release=Invoke-RestMethod -Uri 'https://api.github.com/repos/B3dsk/Aplication/releases/tags/desktop-dev' -Headers @{'User-Agent'='CCK-MC-Launcher';'Accept'='application/vnd.github+json'} -TimeoutSec 20
+        if ($release.draft -or $release.tag_name -cne 'desktop-dev' -or !$release.prerelease) { throw 'Unexpected release channel.' }
         $assets=@($release.assets | Where-Object { $_.name -ceq 'CCK-MC-win-x64.zip' })
         if ($assets.Count -ne 1 -or $assets[0].digest -notmatch '^sha256:([a-fA-F0-9]{64})$') { throw 'Release archive or digest missing.' }
         $hash=$Matches[1].ToUpperInvariant()

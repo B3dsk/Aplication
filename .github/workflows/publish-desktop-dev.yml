@@ -1,0 +1,27 @@
+name: Publish first desktop development build
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-desktop-dev.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Verify completed build and download artifact
+        run: |
+          test "$(gh api repos/$GH_REPO/actions/runs/48748779289 --jq .conclusion)" = success
+          test "$(gh api repos/$GH_REPO/actions/runs/48748779289 --jq .head_sha)" = 7688990bbab310b75e6cf5eeb78e81fb07ca224d
+          gh run download 48748779289 --name CCK-MC-win-x64 --dir dist
+          test -f dist/CCK-MC-win-x64.zip
+          unzip -tq dist/CCK-MC-win-x64.zip
+          sha256sum dist/CCK-MC-win-x64.zip
+      - name: Publish explicitly labeled development prerelease
+        run: |
+          gh release create desktop-dev dist/CCK-MC-win-x64.zip --target 7688990bbab310b75e6cf5eeb78e81fb07ca224d --title "VCK Metrology Center 0.3.0 DEV" --prerelease --notes "Windows x64 development pilot. Build and synthetic self-test passed. Not validated for production; use only anonymized test data. Web module paused."
