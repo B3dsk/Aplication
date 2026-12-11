@@ -1,0 +1,16 @@
+**/bin/
+**/obj/
+.vs/
+*.db
+*.db-*
+*.sqlite*
+*.xlsx
+*.xls
+*.xlsm
+*.pdf
+*.pfx
+*.pem
+.env
+appsettings.Local.json
+data/
+backups/
