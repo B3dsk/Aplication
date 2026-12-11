@@ -33,7 +33,6 @@ internal sealed partial class MainWindow
         void Filter()
         {
             receiptFilter=filter.Text;
-            var text=searchBox.Text.Trim().Replace("'","''").Replace("[","[[]").Replace("%","[%]").Replace("*","[*]");
             string status=receiptFilter=="Otvorené"?"code NOT IN ('released','cancelled')":receiptFilter=="Vydané / stornované"?"code IN ('released','cancelled')":"1=1";
             // Literal substring matching avoids DataView expression metacharacters.
             var raw=searchBox.Text.Trim();
@@ -58,12 +57,12 @@ internal sealed partial class MainWindow
         view.Disposed+=(s,e)=>data.Dispose();
     }
     static string MetroText(string s)=>s switch{"valid"=>"Platné","failed"=>"NEVYHOVUJE – NEPOUŽÍVAŤ","restricted"=>"Obmedzené použitie","invalid"=>"Neplatné","in_calibration"=>"V kalibrácii","retired"=>"Vyradené",_=>"Neoverené"};
-    async Task ReceiptSave(EntryDialog f,Action write)
+    async Task ReceiptSave(EntryDialog f,Func<Action> capture)
     {
         // Preserve the filled form on validation or transaction failures.
         while(f.ShowDialog(this)==DialogResult.OK)
         {
-            try{await AfterWrite(write);return;}
+            try{var write=capture();await AfterWrite(write);return;}
             catch(Exception ex){MessageBox.Show(this,ex.Message,"CCK-MC",MessageBoxButtons.OK,MessageBoxIcon.Warning);f.DialogResult=DialogResult.None;}
         }
     }
@@ -100,7 +99,11 @@ internal sealed partial class MainWindow
         f.TextField("condition","Stav pri prijatí *",S("condition"));f.TextField("damage","Poškodenie",S("damage"));f.TextField("notes","Poznámka",S("notes"));
         if(closed){f.ShowDialog(this);return;}
         f.TextField("reason","Dôvod zmeny *");
-        await ReceiptSave(f,()=>LocalRecords.EditReceipt(Database,RId(r),IId(r),Rev(r),f.Value("handed"),f.Value("received"),f.Value("condition"),f.Value("damage"),f.Value("notes"),f.Value("reason")));
+        await ReceiptSave(f,()=>{
+            var path=Database;var rid=RId(r);var iid=IId(r);var rev=Rev(r);
+            var handed=f.Value("handed");var received=f.Value("received");var condition=f.Value("condition");var damage=f.Value("damage");var notes=f.Value("notes");var reason=f.Value("reason");
+            return ()=>LocalRecords.EditReceipt(path,rid,iid,rev,handed,received,condition,damage,notes,reason);
+        });
     }
     async Task ReceiptTransitionForm(DataRow r)
     {
@@ -113,7 +116,11 @@ internal sealed partial class MainWindow
         using var cals=Query("SELECT c.id,c.calibration_date,coalesce(c.certificate_number,'') AS cert,c.result FROM calibration c JOIN instrument i ON i.id=c.instrument_id WHERE i.asset_id=$asset ORDER BY c.calibration_date DESC,c.id DESC",Convert.ToString(r["ID meradla"]));
         var choices=cals.AsEnumerable().ToDictionary(x=>$"{x["calibration_date"]} | {x["cert"]} | {x["result"]} | #{x["id"]}",x=>Convert.ToInt64(x["id"]));
         f.Choice("cal","Kalibrácia (pri pripravení na výdaj)",new[]{"Bez kalibrácie"}.Concat(choices.Keys));
-        await ReceiptSave(f,()=>LocalRecords.TransitionReceipt(Database,RId(r),IId(r),Rev(r),map[f.Value("state")],f.Value("reason"),choices.TryGetValue(f.Value("cal"),out var c)?c:null));
+        await ReceiptSave(f,()=>{
+            var path=Database;var rid=RId(r);var iid=IId(r);var rev=Rev(r);var next=map[f.Value("state")];var reason=f.Value("reason");
+            long? cal=choices.TryGetValue(f.Value("cal"),out var c)?c:null;
+            return ()=>LocalRecords.TransitionReceipt(path,rid,iid,rev,next,reason,cal);
+        });
     }
     async Task ReceiptReleaseForm(DataRow r)
     {
@@ -122,7 +129,10 @@ internal sealed partial class MainWindow
         f.ReadField("asset","Meradlo",Convert.ToString(r["ID meradla"])??"");f.ReadField("state","Metrologický stav",MetroText(Convert.ToString(r["metro"])??""));
         f.DateField("date","Dátum výdaja *");f.TextField("issued","Vydal *",Environment.UserName);f.TextField("returned","Prevzal späť *");f.TextField("notes","Poznámka / dôvod výdaja");
         f.Choice("ack","Potvrdenie obmedzenia pri neplatnom alebo nevyhovujúcom meradle",["Nie","Áno – odovzdané s upozornením NEPOUŽÍVAŤ / obmedzenie"]);
-        await ReceiptSave(f,()=>LocalRecords.ReleaseReceipt(Database,RId(r),IId(r),Rev(r),f.Date("date"),f.Value("issued"),f.Value("returned"),f.Value("notes"),f.Value("ack").StartsWith("Áno")));
+        await ReceiptSave(f,()=>{
+            var path=Database;var rid=RId(r);var iid=IId(r);var rev=Rev(r);var date=f.Date("date");var issued=f.Value("issued");var returned=f.Value("returned");var notes=f.Value("notes");var ack=f.Value("ack").StartsWith("Áno");
+            return ()=>LocalRecords.ReleaseReceipt(path,rid,iid,rev,date,issued,returned,notes,ack);
+        });
     }
     void ReceiptHistory(DataRow r)
     {
