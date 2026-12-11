@@ -42,7 +42,7 @@ internal sealed partial class MainWindow : Form
     readonly TableLayoutPanel layout = new() { Dock=DockStyle.Fill, ColumnCount=1, RowCount=4, Margin=Padding.Empty, Padding=Padding.Empty };
     readonly TableLayoutPanel header = new() { Dock=DockStyle.Fill, AutoSize=true, AutoSizeMode=AutoSizeMode.GrowAndShrink, ColumnCount=1, RowCount=2, BackColor=Navy, Padding=new Padding(16,12,16,12), Margin=Padding.Empty };
     readonly Label title = new() { Text="VCK Metrology Center", AutoSize=true, ForeColor=Color.White, Margin=new Padding(0,0,0,3) };
-    readonly Label subtitle = new() { Text="CCK-MC  •  v0.5.1 DEV  •  Lokálny testovací režim", AutoSize=true, ForeColor=Color.FromArgb(220,232,241), Margin=Padding.Empty };
+    readonly Label subtitle = new() { Text="CCK-MC  •  v0.5.2 DEV  •  Lokálny testovací režim", AutoSize=true, ForeColor=Color.FromArgb(220,232,241), Margin=Padding.Empty };
     readonly TableLayoutPanel tools = new() { Dock=DockStyle.Fill, AutoSize=true, AutoSizeMode=AutoSizeMode.GrowAndShrink, ColumnCount=1, RowCount=2, Padding=new Padding(12,6,12,6), Margin=Padding.Empty, BackColor=Color.FromArgb(239,244,248) };
     readonly FlowLayoutPanel bar = new() { Dock=DockStyle.Fill, AutoSize=true, AutoSizeMode=AutoSizeMode.GrowAndShrink, WrapContents=true, Margin=Padding.Empty, Padding=Padding.Empty };
     readonly FlowLayoutPanel filters = new() { Dock=DockStyle.Fill, AutoSize=true, AutoSizeMode=AutoSizeMode.GrowAndShrink, WrapContents=true, Margin=Padding.Empty, Padding=Padding.Empty };
@@ -67,7 +67,7 @@ internal sealed partial class MainWindow : Form
         SuspendLayout();
         AutoScaleDimensions=new SizeF(96,96);
         AutoScaleMode=AutoScaleMode.Dpi;
-        Text="VCK Metrology Center | CCK-MC 0.5.1 DEV";
+        Text="VCK Metrology Center | CCK-MC 0.5.2 DEV";
         ClientSize=new Size(1160,700);
         MinimumSize=new Size(640,450);
         StartPosition=FormStartPosition.CenterScreen;
@@ -131,17 +131,19 @@ internal sealed partial class MainWindow : Form
 
     Font MakeFont(float points,FontStyle style=FontStyle.Regular)
     {
+        var existing=fonts.Find(f=>Math.Abs(f.SizeInPoints-points)<0.01f&&f.Style==style);
+        if(existing!=null)return existing;
         var font=new Font("Segoe UI",points,style,GraphicsUnit.Point);
         fonts.Add(font);return font;
     }
 
     void ApplyZoom(int percent)
     {
-        var old=fonts.ToArray();fonts.Clear();
+        // Existing controls can retain fonts until they are recreated. Cache them for the window lifetime.
         layout.SuspendLayout();
         // Font zoom is independent of the OS DPI; auto-sized rows follow measured text.
         float factor=percent/100f;
-        var body=MakeFont(10.5f*factor);
+        var body=MakeFont(Math.Max(10f,11f*factor));
         shell.Font=body;
         layout.Font=body;
         title.Font=MakeFont(19f*factor,FontStyle.Bold);
@@ -150,14 +152,16 @@ internal sealed partial class MainWindow : Form
         empty.Font=MakeFont(12f*factor);
         grid.Font=body;
         grid.DefaultCellStyle.Font=body;
-        grid.ColumnHeadersDefaultCellStyle.Font=MakeFont(10.5f*factor,FontStyle.Bold);
+        grid.ColumnHeadersDefaultCellStyle.Font=MakeFont(body.SizeInPoints,FontStyle.Bold);
+        ApplyPageTypography(surface,body);
+        ApplyPageTypography(tools,body);
         ApplyShellZoom(body,factor);
         search.Width=Math.Min(Math.Max(180,TextRenderer.MeasureText("ID, názov alebo sériové číslo",body).Width+36),Math.Max(180,layout.ClientSize.Width-60));
         zoom.Width=Math.Max(88,TextRenderer.MeasureText("200 %",body).Width+36);
         UpdateTextWidths();
         layout.ResumeLayout(true);
         PerformLayout();
-        foreach(var f in old)f.Dispose();
+        // Font cache is released when the main window closes.
     }
 
     void UpdateTextWidths()
@@ -208,7 +212,7 @@ internal sealed partial class MainWindow : Form
 
     void LoadRows()
     {
-        if(!File.Exists(Database)){
+        if(testMode||!File.Exists(Database)){
             ShowEmpty("Zatiaľ nemáte načítané meradlá.\r\nVyberte Import XLSX a načítajte testovací Excel.");
             state.Text="Testovací režim – importujte anonymizovaný Excel.";return;
         }

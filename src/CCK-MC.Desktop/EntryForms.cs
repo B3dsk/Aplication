@@ -46,15 +46,18 @@ internal sealed partial class MainWindow
         readonly List<Label> labels=new();
         readonly List<Button> actionButtons=new();
         readonly float logicalPoints;
+        readonly bool readOnly;
+        bool applyingMetrics;
         TableLayoutPanel fields=null!;
         Font? bodyFont,labelFont,headingFont;
         readonly List<Font> ownedFonts=new();
         int currentDpi;
-        public EntryDialog(string caption,Font ownerFont)
+        public EntryDialog(string caption,Font ownerFont,bool readOnly=false)
         {
             // Own DPI/font policy: do not inherit an already auto-scaled font
             // and then allow a second WinForms autoscaling pass.
-            logicalPoints=Math.Clamp(ownerFont.SizeInPoints,12f,22f);
+            this.readOnly=readOnly;
+            logicalPoints=Math.Clamp(ownerFont.SizeInPoints,11f,22f);
             SuspendLayout();
             AutoScaleMode=AutoScaleMode.None;
             Text=caption;heading.Text=caption;
@@ -72,11 +75,13 @@ internal sealed partial class MainWindow
             actionButtons.Add(save);actionButtons.Add(cancel);
             frame.Controls.Add(banner,0,0);frame.Controls.Add(sections,0,1);frame.Controls.Add(buttons,0,2);
             Controls.Add(frame);
-            AcceptButton=save;CancelButton=cancel;
+            if(readOnly){save.Visible=false;cancel.Text="Zavrieť";AcceptButton=cancel;hint.Text="Detail meradla – údaje z databázy.";}else AcceptButton=save;
+            CancelButton=cancel;
             Section("Základné údaje");
             ApplyMetrics(96);
             ResumeLayout(true);
-            Shown+=(s,e)=>{ApplyMetrics(DeviceDpi);FitToScreen(true);};
+            Shown+=(s,e)=>{ApplyMetrics(DeviceDpi);FitToScreen(true);RefreshSelectedFonts();};
+            sections.SelectedIndexChanged+=(s,e)=>{if(IsHandleCreated&&!applyingMetrics)BeginInvoke(new Action(()=>{if(!IsDisposed)RefreshSelectedFonts();}));};
             DpiChanged+=(s,e)=>BeginInvoke(new Action(()=>{if(!IsDisposed){ApplyMetrics(DeviceDpi);FitToScreen(false);}}));
             FormClosing+=(s,e)=>{
                 if(DialogResult!=DialogResult.OK)return;
@@ -103,14 +108,19 @@ internal sealed partial class MainWindow
         }
         void ApplyMetrics(int dpi)
         {
+            if(applyingMetrics)return;
+            applyingMetrics=true;
             currentDpi=Math.Max(96,dpi);
             // Controls and native handles may retain previous fonts during DPI changes. Keep them alive until the dialog is disposed.
-            // Pixel font sizes make the relationship to monitor DPI explicit.
-            // Every dialog uses at least a 12-point equivalent, also at 80% app zoom.
-            bodyFont=new Font("Segoe UI",logicalPoints*currentDpi/72f,FontStyle.Regular,GraphicsUnit.Pixel);
-            labelFont=new Font("Segoe UI",logicalPoints*currentDpi/72f,FontStyle.Bold,GraphicsUnit.Pixel);
-            headingFont=new Font("Segoe UI",Math.Max(19f,logicalPoints*1.35f)*currentDpi/72f,FontStyle.Bold,GraphicsUnit.Pixel);
-            ownedFonts.AddRange([bodyFont,labelFont,headingFont]);
+            // Use logical point fonts throughout. WinForms/Windows translate to the actual monitor DPI.
+            // Simulated DPI in tests changes spacing, never the point size of text.
+            if(bodyFont==null)
+            {
+                bodyFont=new Font("Segoe UI",logicalPoints,FontStyle.Regular,GraphicsUnit.Point);
+                labelFont=new Font("Segoe UI",logicalPoints,FontStyle.Bold,GraphicsUnit.Point);
+                headingFont=new Font("Segoe UI",Math.Max(19f,logicalPoints*1.35f),FontStyle.Bold,GraphicsUnit.Point);
+                ownedFonts.AddRange([bodyFont,labelFont,headingFont]);
+            }
             frame.SuspendLayout();
             Font=bodyFont;frame.Font=bodyFont;sections.Font=bodyFont;buttons.Font=bodyFont;
             heading.Font=headingFont;hint.Font=bodyFont;
@@ -126,7 +136,7 @@ internal sealed partial class MainWindow
                 if(input is TextBox box){box.AutoSize=false;box.MinimumSize=new Size(0,minHeight);box.Height=minHeight;}
                 else if(input is ComboBox combo)
                 {
-                    combo.MinimumSize=new Size(0,Math.Max(minHeight,combo.PreferredHeight));
+                    combo.MinimumSize=new Size(0,combo.PreferredHeight);
                     combo.DropDownHeight=Px(230);
                 }
                 else input.MinimumSize=new Size(0,minHeight);
@@ -134,7 +144,22 @@ internal sealed partial class MainWindow
             foreach(var button in actionButtons)
             {button.Font=labelFont;button.Padding=new Padding(Px(15),Px(8),Px(15),Px(8));button.MinimumSize=new Size(Px(108),Px(40));button.Margin=new Padding(Px(4));}
             frame.ResumeLayout(true);PerformLayout();frame.PerformLayout();
-            // Retired fonts are released only after all child controls are disposed.
+            applyingMetrics=false;
+        }
+        void RefreshSelectedFonts()
+        {
+            if(sections.SelectedTab is not TabPage tab||bodyFont==null)return;
+            tab.SuspendLayout();
+            void Set(Control c)
+            {
+                // Hidden tab controls are realized lazily. Set the logical font after their native handles exist.
+                if(c.Visible){_ = c.Handle;}
+                var wanted=c is Label&&labels.Contains((Label)c)?labelFont!:c is Button?labelFont!:bodyFont;
+                c.Font=wanted;
+                if(c.IsHandleCreated)NativeTypography.Apply(c,wanted);
+                foreach(Control child in c.Controls)Set(child);
+            }
+            Set(tab);tab.ResumeLayout(true);frame.PerformLayout();
         }
         public void Section(string caption)
         {
@@ -150,7 +175,12 @@ internal sealed partial class MainWindow
             labels.Add(caption);Put(fields,caption);
             input.Tag=label;input.AccessibleName=label;Put(fields,input);values.Add(key,input);
         }
-        public void TextField(string key,string label,string initial="")=>AddField(key,label,new TextBox{Text=initial,MaxLength=500});
+        public void TextField(string key,string label,string initial="")=>AddField(key,label,new TextBox{Text=initial,MaxLength=500,ReadOnly=readOnly});
+        public void AddAction(string text,Action action)
+        {
+            var button=new Button{Text=text,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink};
+            button.Click+=(s,e)=>action();actionButtons.Add(button);Put(fields,button);
+        }
         public ComboBox Choice(string key,string label,IEnumerable<string> options,string? initial=null,bool editable=false)
         {
             var c=new ComboBox{DropDownStyle=editable?ComboBoxStyle.DropDown:ComboBoxStyle.DropDownList};
@@ -184,18 +214,24 @@ internal sealed partial class MainWindow
                 {
                     sections.SelectedTab=tab;
                     PerformLayout();frame.PerformLayout();Application.DoEvents();
-                    if(bodyFont!.Height<Px(15))throw new InvalidOperationException("Entry form font too small.");
+                    RefreshSelectedFonts();Application.DoEvents();
+                    if(bodyFont!.SizeInPoints<11f)throw new InvalidOperationException("Entry form font too small.");
                     if(buttons.Height<buttons.GetPreferredSize(new Size(buttons.Width,0)).Height)
                         throw new InvalidOperationException("Entry form footer clipped.");
                     foreach(var control in values.Values)
                     {
                         if(!control.Visible)continue;
-                        if(control.Font.Height<Px(15)||control.Height<control.Font.Height)
+                        NativeTypography.Verify(control,logicalPoints);
+                        if(control.Height<control.Font.Height)
                             throw new InvalidOperationException("Entry form input clipped: "+control.AccessibleName);
                     }
                     foreach(var label in labels)
-                        if(label.Visible&&label.Height<label.GetPreferredSize(new Size(label.Width,0)).Height)
+                    {
+                        if(!label.Visible)continue;
+                        NativeTypography.Verify(label,logicalPoints);
+                        if(label.Height<label.GetPreferredSize(new Size(label.Width,0)).Height)
                             throw new InvalidOperationException("Entry form label clipped: "+label.Text);
+                    }
                 }
                 if(sections.Height<Px(90))throw new InvalidOperationException("No usable entry form area.");
             }
@@ -214,6 +250,9 @@ internal sealed partial class MainWindow
         dialog.TextField("asset","ID meradla / Maximo Asset Number *");
         dialog.TextField("name","Názov meradla *");
         dialog.Choice("department","Oddelenie *",["Demo"]);
+        dialog.Section("Priradenie a použitie");
+        dialog.TextField("range","Merací rozsah *");
+        dialog.Choice("usage","Používanie",["Aktívne","Skladované"]);
         dialog.Section("Kalibrácia");
         dialog.DateField("date","Dátum kalibrácie");
         dialog.FileField("file","Súbor * (max. 20 MB)");

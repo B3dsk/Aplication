@@ -64,15 +64,23 @@ internal sealed partial class MainWindow
                 case "Nastavenia": SettingsPage(stack);break;
             }
         }catch(Exception ex){Put(stack,Note("Chyba pri načítaní: "+ex.Message));}
+        ApplyPageTypography(surface,layout.Font);
         state.Text="Lokálny vývojový režim – "+page;
         surface.AutoScrollPosition=Point.Empty;
+    }
+    void ApplyPageTypography(Control control,Font body)
+    {
+        if(control is Label label&&label.Tag is string tag&&tag=="heading")control.Font=title.Font;
+        else control.Font=body;
+        if(control is DataGridView view){view.DefaultCellStyle.Font=body;view.ColumnHeadersDefaultCellStyle.Font=MakeFont(body.SizeInPoints,FontStyle.Bold);view.RowHeadersDefaultCellStyle.Font=body;}
+        foreach(Control child in control.Controls)ApplyPageTypography(child,body);
     }
     static void Put(TableLayoutPanel stack,Control control)
     {
         int row=stack.RowCount++;stack.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         control.Dock=DockStyle.Top;stack.Controls.Add(control,0,row);
     }
-    Label Heading(string text)=>new(){Text=text,AutoSize=true,Font=title.Font,ForeColor=Navy,Margin=new Padding(0,0,0,12)};
+    Label Heading(string text)=>new(){Text=text,Tag="heading",AutoSize=true,Font=title.Font,ForeColor=Navy,Margin=new Padding(0,0,0,12)};
     Label Note(string text)=>new(){Text=text,AutoSize=true,ForeColor=Muted,MaximumSize=new Size(Math.Max(200,content.ClientSize.Width-65),0),Margin=new Padding(0,0,0,12)};
     Button ActionButton(string text,Func<Task> action)
     {
@@ -120,7 +128,7 @@ internal sealed partial class MainWindow
         {
             var card=new TableLayoutPanel{AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,ColumnCount=1,Padding=new Padding(12),Margin=new Padding(0,0,10,10),BackColor=Color.FromArgb(240,245,248),MinimumSize=new Size(145,0)};
             Put(card,new Label{Text=item.Label,AutoSize=true,ForeColor=Muted});
-            Put(card,new Label{Text=item.Count.ToString(),AutoSize=true,ForeColor=item.Color,Font=title.Font});
+            Put(card,new Label{Text=item.Count.ToString(),Tag="heading",AutoSize=true,ForeColor=item.Color,Font=title.Font});
             cards.Controls.Add(card);
         }
         Put(stack,cards);
@@ -181,22 +189,24 @@ internal sealed partial class MainWindow
         using var data=Query("SELECT i.asset_id AS 'ID',i.name AS 'Názov',i.manufacturer AS 'Výrobca',i.serial AS 'Sériové číslo',d.name AS 'Oddelenie',i.measurement_range AS 'Merací rozsah',i.purpose AS 'Účel použitia',i.responsible_person AS 'Zodpovedná osoba',i.last_calibration AS 'Posledná kalibrácia',i.interval_months AS 'Interval (mesiace)',i.metrological_state AS 'Metrologický stav' FROM instrument i JOIN department d ON d.id=i.department_id WHERE i.asset_id=$asset",asset);
         if(data.Rows.Count==0)return;
         AddNextCalibration(data);
-        using var dialog=new Form{Text="Karta meradla – "+asset,StartPosition=FormStartPosition.CenterParent,Size=new Size(650,690),MinimumSize=new Size(420,400),Font=layout.Font,AutoScaleMode=AutoScaleMode.Dpi,BackColor=Color.White};
-        var scroll=new Panel{Dock=DockStyle.Fill,AutoScroll=true};dialog.Controls.Add(scroll);
-        var form=new TableLayoutPanel{Dock=DockStyle.Top,AutoSize=true,ColumnCount=2,Padding=new Padding(18)};
-        form.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,42));form.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,58));scroll.Controls.Add(form);
+        using var dialog=new EntryDialog("Karta meradla – "+asset,layout.Font,readOnly:true);
+        int index=0;
         foreach(DataColumn col in data.Columns)
         {
+            if(index==5)dialog.Section("Použitie a kalibrácia");
             var raw=data.Rows[0][col];var value=raw is DateTime date?date.ToString("dd.MM.yyyy"):Convert.ToString(raw);
-            int row=form.RowCount++;form.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            form.Controls.Add(new Label{Text=col.ColumnName,AutoSize=true,ForeColor=Muted,Margin=new Padding(3,8,3,8)},0,row);
-            form.Controls.Add(new TextBox{Text=string.IsNullOrWhiteSpace(value)?"Neurčené":value,ReadOnly=true,Dock=DockStyle.Top,Margin=new Padding(3,5,3,5)},1,row);
+            dialog.TextField("detail"+index++,col.ColumnName,string.IsNullOrWhiteSpace(value)?"Neurčené":value);
         }
-        var actions=new FlowLayoutPanel{AutoSize=true,WrapContents=true,Dock=DockStyle.Top};
-        actions.Controls.Add(ActionButton("Nová kalibrácia",async()=>{dialog.Close();await NewCalibration(asset);}));
-        actions.Controls.Add(ActionButton("Priložiť súbor",async()=>{dialog.Close();await UploadAttachment(asset);}));
-        actions.Controls.Add(ActionButton("Certifikáty a prílohy",()=>{dialog.Close();Navigate("Certifikáty");return Task.CompletedTask;}));
-        int actionRow=form.RowCount++;form.RowStyles.Add(new RowStyle(SizeType.AutoSize));form.Controls.Add(actions,0,actionRow);form.SetColumnSpan(actions,2);
-        int end=form.RowCount++;var close=new Button{Text="Zavrieť",AutoSize=true,DialogResult=DialogResult.OK,Margin=new Padding(3,12,3,3)};form.Controls.Add(close,1,end);dialog.AcceptButton=close;dialog.ShowDialog(this);
+        dialog.Section("Akcie");
+        string? action=null;
+        dialog.AddAction("Nová kalibrácia",()=>{action="cal";dialog.Close();});
+        dialog.AddAction("Priložiť súbor",()=>{action="upload";dialog.Close();});
+        dialog.AddAction("Certifikáty a prílohy",()=>{action="cert";dialog.Close();});
+        dialog.ShowDialog(this);
+        if(action=="cert")Navigate("Certifikáty");
+        else if(action!=null)BeginInvoke(new Action(async()=>{
+            try{if(action=="cal")await NewCalibration(asset);else await UploadAttachment(asset);}
+            catch(Exception ex){MessageBox.Show(this,ex.Message,"CCK-MC",MessageBoxButtons.OK,MessageBoxIcon.Error);}
+        }));
     }
 }
