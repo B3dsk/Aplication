@@ -211,7 +211,7 @@ internal sealed partial class MainWindow
         {
             var t=new TextBox{ReadOnly=true};AddField(key,label,t);
             var b=new Button{Text="Vybrať súbor...",AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink};
-            b.Click+=(s,e)=>{using var f=new OpenFileDialog{CheckFileExists=true,Filter="Podporované súbory|*.pdf;*.png;*.jpg;*.jpeg;*.txt;*.xlsx;*.docx"};if(f.ShowDialog(this)==DialogResult.OK)t.Text=f.FileName;};
+            b.Click+=(s,e)=>{using var f=new OpenFileDialog{CheckFileExists=true,Filter=UiLanguage.T("Podporované súbory")+"|*.pdf;*.png;*.jpg;*.jpeg;*.txt;*.xlsx;*.docx"};if(f.ShowDialog(this)==DialogResult.OK)t.Text=f.FileName;};
             actionButtons.Add(b);Put(fields,b);
         }
         public void SubmitText(string caption)=>save.Text=caption;
@@ -374,7 +374,7 @@ internal sealed partial class MainWindow
         Put(stack,ActionButton("Uložiť kópiu vybraného súboru",()=>{
             if(!choices.TryGetValue(list.Text,out var id))throw new InvalidOperationException("Vyberte prílohu.");
             var file=ReadScopedAttachment(id);
-            using var picker=new SaveFileDialog{FileName=file.Name,Filter="Pôvodný typ súboru|*"+Path.GetExtension(file.Name),OverwritePrompt=true,AddExtension=true};
+            using var picker=new SaveFileDialog{FileName=file.Name,Filter=UiLanguage.T("Pôvodný typ súboru")+"|*"+Path.GetExtension(file.Name),OverwritePrompt=true,AddExtension=true};
             if(picker.ShowDialog(this)==DialogResult.OK){
                 if(!Path.GetExtension(picker.FileName).Equals(Path.GetExtension(file.Name),StringComparison.OrdinalIgnoreCase))throw new InvalidDataException("Prípona musí zostať zachovaná.");
                 File.WriteAllBytes(picker.FileName,file.Bytes);

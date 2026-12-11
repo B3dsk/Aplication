@@ -29,7 +29,7 @@ internal sealed partial class MainWindow
     }
     void ConfigureSidebarGrip()
     {
-        sidebarTips.SetToolTip(sidebarGrip,"Potiahnite doľava alebo doprava. Dvojklik obnoví automatickú šírku.");
+        sidebarTips.SetToolTip(sidebarGrip,UiLanguage.T("Potiahnite doľava alebo doprava. Dvojklik obnoví automatickú šírku."));
         sidebarGrip.Paint+=(s,e)=>{
             int x=sidebarGrip.ClientSize.Width/2,y=sidebarGrip.ClientSize.Height/2;
             using var brush=new SolidBrush(Color.FromArgb(111,139,157));

@@ -99,7 +99,7 @@ internal sealed partial class MainWindow
             if(UiLanguage.Message(this,"Odoslať skúšobnú správu na: "+string.Join("; ",options.Recipients)+"?","CCK-MC",MessageBoxButtons.YesNo,MessageBoxIcon.Question)!=DialogResult.Yes)return;
             mailWorking=true;
             try{
-                await SendMail(options,password,"CCK-MC – test upozornení","Toto je skúšobná správa bez údajov meradiel.");
+                await SendMail(options,password,UiLanguage.T("CCK-MC – test upozornení"),UiLanguage.T("Toto je skúšobná správa bez údajov meradiel."));
                 mailStatus="SMTP server prijal skúšobnú správu.";
                 if(!status.IsDisposed)status.Text="Stav: "+mailStatus;
             }catch(Exception ex){
@@ -140,11 +140,11 @@ internal sealed partial class MainWindow
             var due=OrderedAlerts(alerts).Where(r=>!r.IsNull("Zostáva dní")).ToArray();
             if(due.Length==0){mailStatus="Žiadne termínové upozornenia na odoslanie.";return;}
             var overdue=due.Count(r=>r.Field<int>("Zostáva dní")<0);
-            var body=new StringBuilder("VCK Metrology Center – denný súhrn kalibrácií\r\n");
-            body.AppendLine("Dátum: "+today).AppendLine("Po termíne: "+overdue).AppendLine("Končí do "+alertWeeks+" týž.: "+(due.Length-overdue));
-            foreach(var r in due)body.AppendLine(r.Field<string>("ID")+" | "+r.Field<DateTime>("Nasledujúca kalibrácia").ToString("dd.MM.yyyy")+" | "+r.Field<string>("Detail termínu"));
-            body.AppendLine("Podrobnosti sú dostupné v aplikácii. Bez certifikátov a príloh.");
-            await SendMail(options,MailPassword(options),"CCK-MC – upozornenia na kalibrácie",body.ToString());
+            var body=new StringBuilder(UiLanguage.T("VCK Metrology Center – denný súhrn kalibrácií\r\n"));
+            body.AppendLine(UiLanguage.T("Dátum: "+today)).AppendLine(UiLanguage.T("Po termíne: "+overdue)).AppendLine("Končí do "+alertWeeks+" týž.: "+(due.Length-overdue));
+            foreach(var r in due)body.AppendLine(r.Field<string>("ID")+" | "+r.Field<DateTime>("Nasledujúca kalibrácia").ToString("dd.MM.yyyy")+" | "+UiLanguage.T(r.Field<string>("Detail termínu")??""));
+            body.AppendLine(UiLanguage.T("Podrobnosti sú dostupné v aplikácii. Bez certifikátov a príloh."));
+            await SendMail(options,MailPassword(options),UiLanguage.T("CCK-MC – upozornenia na kalibrácie"),body.ToString());
             AtomicText(MailLastPath,today);
             mailStatus="Denný súhrn prijatý SMTP serverom: "+now.ToString("dd.MM.yyyy HH:mm");
         }catch(Exception ex){mailStatus="E-mail sa nepodarilo potvrdiť ("+ex.GetType().Name+").";}

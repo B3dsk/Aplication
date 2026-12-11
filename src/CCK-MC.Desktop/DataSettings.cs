@@ -60,7 +60,7 @@ internal sealed partial class MainWindow
         CheckDataIdle();
         if(File.Exists(Database)&&!reset&&InstrumentCount()>0)
             throw new InvalidOperationException("Evidencia obsahuje meradlá. Pre nový test použite Reset DB v Nastaveniach.");
-        using var picker=new OpenFileDialog{Filter="Excel (*.xlsx)|*.xlsx",CheckFileExists=true,Title=reset?"Reset DB – vyberte nový zdroj XLSX":"Import evidencie XLSX"};
+        using var picker=new OpenFileDialog{Filter="Excel (*.xlsx)|*.xlsx",CheckFileExists=true,Title=UiLanguage.T(reset?"Reset DB – vyberte nový zdroj XLSX":"Import evidencie XLSX")};
         if(picker.ShowDialog(this)!=DialogResult.OK)return;
         CheckDataIdle();
         var source=picker.FileName;
@@ -101,7 +101,7 @@ internal sealed partial class MainWindow
         Put(stack,Note("Aktívna DB: "+Database));
         Put(stack,ActionButton("Zvoliť iný lokálny dátový priečinok",()=>{
             CheckDataIdle();
-            using var picker=new FolderBrowserDialog{Description="Lokálny nesynchronizovaný priečinok",SelectedPath=DataDirectory};
+            using var picker=new FolderBrowserDialog{Description=UiLanguage.T("Lokálny nesynchronizovaný priečinok"),SelectedPath=DataDirectory};
             if(picker.ShowDialog(this)!=DialogResult.OK)return Task.CompletedTask;
             CheckDataIdle();
             var folder=ValidateLocalDirectory(picker.SelectedPath);
@@ -115,7 +115,7 @@ internal sealed partial class MainWindow
             SaveDataOptions(folder,sharePointLink);Navigate("Databáza");return Task.CompletedTask;
         }));
         Put(stack,ActionButton("Vybrať existujúcu databázu CCK-MC.db",()=>{
-            CheckDataIdle();using var picker=new OpenFileDialog{Filter="Databáza CCK-MC (CCK-MC.db)|CCK-MC.db",CheckFileExists=true};
+            CheckDataIdle();using var picker=new OpenFileDialog{Filter=UiLanguage.T("Databáza CCK-MC (CCK-MC.db)")+"|CCK-MC.db",CheckFileExists=true};
             if(picker.ShowDialog(this)!=DialogResult.OK)return Task.CompletedTask;
             CheckDataIdle();var folder=ValidateLocalDirectory(Path.GetDirectoryName(picker.FileName)!);
             using(var db=new SqliteConnection(new SqliteConnectionStringBuilder{DataSource=picker.FileName,Mode=SqliteOpenMode.ReadOnly,Pooling=false}.ToString())){db.Open();using var cmd=db.CreateCommand();cmd.CommandText="SELECT COUNT(*) FROM instrument";cmd.ExecuteScalar();}
