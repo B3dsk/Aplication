@@ -325,12 +325,15 @@ internal sealed partial class MainWindow
         if(f.ShowDialog(this)!=DialogResult.OK)return;
         var a=f.Value("asset");long? c=ids.TryGetValue(f.Value("cal"),out var id)?id:null;
         var kind=f.Value("kind")=="Kalibračný certifikát (PDF)"?"certificate":"attachment";var desc=f.Value("description");var path=f.Value("file");
-        await AfterWrite(()=>LocalRecords.Attach(Database,a,c,kind,desc,path));
+        await AfterWrite(()=>{
+            LocalRecords.Attach(Database,a,c,kind,desc,path);
+            LocalCertificateFiles.Save(DataDirectory,a,path);
+        });
     }
     void CertificatePage(TableLayoutPanel stack)
     {
         Put(stack,ActionButton("+ Nahrať certifikát / prílohu",()=>UploadAttachment()));
-        Put(stack,Note("Dokumenty sú uložené v lokálnej databáze pri konkrétnom meradle. Otváranie: vyberte záznam a uložte kópiu."));
+        Put(stack,Note("TEST: dokumenty sú v lokálnej databáze aj v priečinku Dokumenty/Meradla podľa ID meradla. SharePoint nie je pripojený."));
         if(testMode||!File.Exists(Database))return;
         LocalRecords.Ensure(Database);
         var data=Query("SELECT a.id AS 'Interné ID',i.asset_id AS 'ID meradla',i.name AS 'Meradlo',a.filename AS 'Súbor',a.kind AS 'Typ',c.certificate_number AS 'Číslo certifikátu',a.description AS 'Popis',a.uploaded_at AS 'Nahrané UTC',a.actor AS 'Používateľ' FROM local_attachment a JOIN instrument i ON i.id=a.instrument_id LEFT JOIN calibration c ON c.id=a.calibration_id ORDER BY a.id DESC");
@@ -338,6 +341,12 @@ internal sealed partial class MainWindow
         foreach(DataRow r in data.Rows){var k=$"{r["ID meradla"]} | {r["Súbor"]} | #{r[0]}";choices[k]=Convert.ToInt64(r[0]);list.Items.Add(k);}
         if(list.Items.Count>0)list.SelectedIndex=0;
         Put(stack,list);
+        Put(stack,ActionButton("Náhľad PDF v aplikácii",async()=>{
+            if(!choices.TryGetValue(list.Text,out var id))throw new InvalidOperationException("Vyberte certifikát.");
+            var file=LocalRecords.ReadAttachment(Database,id);
+            if(!Path.GetExtension(file.Name).Equals(".pdf",StringComparison.OrdinalIgnoreCase))throw new InvalidDataException("Náhľad podporuje PDF.");
+            await CertificatePreview.ShowAsync(this,file.Name,file.Bytes);
+        }));
         Put(stack,ActionButton("Uložiť kópiu vybraného súboru",()=>{
             if(!choices.TryGetValue(list.Text,out var id))throw new InvalidOperationException("Vyberte prílohu.");
             var file=LocalRecords.ReadAttachment(Database,id);
