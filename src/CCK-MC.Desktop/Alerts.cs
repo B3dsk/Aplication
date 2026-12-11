@@ -134,14 +134,14 @@ internal sealed partial class MainWindow
         var view=new DataGridView{ReadOnly=true,AllowUserToAddRows=false,AllowUserToDeleteRows=false,RowHeadersVisible=false,AutoSizeColumnsMode=DataGridViewAutoSizeColumnsMode.DisplayedCells,AutoSizeRowsMode=DataGridViewAutoSizeRowsMode.AllCells,ColumnHeadersHeightSizeMode=DataGridViewColumnHeadersHeightSizeMode.AutoSize,BackgroundColor=Color.White,BorderStyle=BorderStyle.None,Height=Math.Max(240,content.ClientSize.Height-180),SelectionMode=DataGridViewSelectionMode.FullRowSelect,DataSource=selected,EnableHeadersVisualStyles=false};
         view.ColumnHeadersDefaultCellStyle.BackColor=Navy;view.ColumnHeadersDefaultCellStyle.ForeColor=Color.White;
         view.DefaultCellStyle.Padding=new Padding(6,5,6,5);
-        view.Columns["Nasledujúca kalibrácia"]!.DefaultCellStyle.Format="dd.MM.yyyy";
-        view.Columns["Nasledujúca kalibrácia"]!.DefaultCellStyle.NullValue="Neurčená";
+        void FormatDateColumn(){if(view.Columns["Nasledujúca kalibrácia"] is DataGridViewColumn column){column.DefaultCellStyle.Format="dd.MM.yyyy";column.DefaultCellStyle.NullValue="Neurčená";}}
+        view.DataBindingComplete+=(s,e)=>FormatDateColumn();
         view.CellFormatting+=(s,e)=>{
             if(e.RowIndex<0||view.Rows[e.RowIndex].Cells["Upozornenie"].Value is not string value)return;
             if(value is "Po termíne" or "Končí kalibrácia"){e.CellStyle!.ForeColor=AlertRed;e.CellStyle.BackColor=AlertPale;e.CellStyle.SelectionForeColor=AlertRed;e.CellStyle.SelectionBackColor=Color.FromArgb(248,216,216);}
         };
         view.CellDoubleClick+=(s,e)=>{if(e.RowIndex>=0&&view.Rows[e.RowIndex].Cells["ID"].Value is string id)ShowInstrument(id);};
-        view.Disposed+=(s,e)=>selected.Dispose();Put(stack,view);
+        view.Disposed+=(s,e)=>selected.Dispose();Put(stack,view);FormatDateColumn();
     }
     static void VerifyAlerts()
     {
