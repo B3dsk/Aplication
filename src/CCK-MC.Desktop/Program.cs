@@ -42,7 +42,7 @@ internal sealed partial class MainWindow : Form
     readonly TableLayoutPanel layout = new() { Dock=DockStyle.Fill, ColumnCount=1, RowCount=4, Margin=Padding.Empty, Padding=Padding.Empty };
     readonly TableLayoutPanel header = new() { Dock=DockStyle.Fill, AutoSize=true, AutoSizeMode=AutoSizeMode.GrowAndShrink, ColumnCount=1, RowCount=2, BackColor=Navy, Padding=new Padding(16,12,16,12), Margin=Padding.Empty };
     readonly Label title = new() { Text="VCK Metrology Center", AutoSize=true, ForeColor=Color.White, Margin=new Padding(0,0,0,3) };
-    readonly Label subtitle = new() { Text="CCK-MC  •  v0.5.4 DEV  •  Lokálny testovací režim", AutoSize=true, ForeColor=Color.FromArgb(220,232,241), Margin=Padding.Empty };
+    readonly Label subtitle = new() { Text="CCK-MC  •  v0.5.5 DEV  •  Lokálny testovací režim", AutoSize=true, ForeColor=Color.FromArgb(220,232,241), Margin=Padding.Empty };
     readonly TableLayoutPanel tools = new() { Dock=DockStyle.Fill, AutoSize=true, AutoSizeMode=AutoSizeMode.GrowAndShrink, ColumnCount=1, RowCount=2, Padding=new Padding(12,6,12,6), Margin=Padding.Empty, BackColor=Color.FromArgb(239,244,248) };
     readonly FlowLayoutPanel bar = new() { Dock=DockStyle.Fill, AutoSize=true, AutoSizeMode=AutoSizeMode.GrowAndShrink, WrapContents=true, Margin=Padding.Empty, Padding=Padding.Empty };
     readonly FlowLayoutPanel filters = new() { Dock=DockStyle.Fill, AutoSize=true, AutoSizeMode=AutoSizeMode.GrowAndShrink, WrapContents=true, Margin=Padding.Empty, Padding=Padding.Empty };
@@ -58,6 +58,9 @@ internal sealed partial class MainWindow : Form
     readonly int[] scales = [80,90,100,110,125,150,175,200];
     string Database => Path.Combine(root,"CCK-MC.db");
     string Mirror => Path.Combine(root,"Excel");
+    int uiZoom=100;
+    Font BodyFont=>MakeFont(BodyPoints(uiZoom));
+    static float BodyPoints(int percent)=>Math.Clamp(11f*percent/100f,10f,22f);
     bool busy;
     bool testMode;
 
@@ -65,9 +68,8 @@ internal sealed partial class MainWindow : Form
     {
         this.testMode=testMode;
         SuspendLayout();
-        AutoScaleDimensions=new SizeF(96,96);
-        AutoScaleMode=AutoScaleMode.Dpi;
-        Text="VCK Metrology Center | CCK-MC 0.5.4 DEV";
+        AutoScaleMode=AutoScaleMode.None;
+        Text="VCK Metrology Center | CCK-MC 0.5.5 DEV";
         ClientSize=new Size(1160,700);
         MinimumSize=new Size(640,450);
         StartPosition=FormStartPosition.CenterScreen;
@@ -118,7 +120,7 @@ internal sealed partial class MainWindow : Form
         empty.Visible=true;
         ApplyZoom(100);
         ResumeLayout(true);
-        if(!testMode){Directory.CreateDirectory(root);LoadAlertSettings();LoadMailSettings();StartMirrorTimer();StartMailTimer();}
+        if(!testMode){Directory.CreateDirectory(root);LoadAlertSettings();LoadMailSettings();LoadDashboardProfiles();StartMirrorTimer();StartMailTimer();}
         Navigate("Dashboard");
     }
 
@@ -135,14 +137,16 @@ internal sealed partial class MainWindow : Form
         // Existing controls can retain fonts until they are recreated. Cache them for the window lifetime.
         layout.SuspendLayout();
         // Font zoom is independent of the OS DPI; auto-sized rows follow measured text.
+        uiZoom=percent;
         float factor=percent/100f;
-        var body=MakeFont(Math.Max(10f,11f*factor));
+        var body=BodyFont;
+        Font=body;
         shell.Font=body;
         layout.Font=body;
-        title.Font=MakeFont(19f*factor,FontStyle.Bold);
-        subtitle.Font=MakeFont(10f*factor);
+        title.Font=MakeFont(Math.Clamp(18f*factor,14f,28f),FontStyle.Bold);
+        subtitle.Font=body;
         state.Font=body;
-        empty.Font=MakeFont(12f*factor);
+        empty.Font=body;
         grid.Font=body;
         grid.DefaultCellStyle.Font=body;
         grid.ColumnHeadersDefaultCellStyle.Font=MakeFont(body.SizeInPoints,FontStyle.Bold);
@@ -270,6 +274,7 @@ internal sealed partial class MainWindow : Form
         VerifyCalibrationColumn();
         VerifyAlerts();
         VerifyMailSettings();
+        VerifyDashboardProfiles();
         LocalRecords.SelfTest();
         VerifyEntryForms();
         Navigate("Meradlá");

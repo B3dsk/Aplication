@@ -86,7 +86,7 @@ internal sealed partial class MainWindow
     {
         alertFilter=filter;alertDepartment="";Navigate("Upozornenia");
     }
-    void DashboardAlerts(TableLayoutPanel stack,DataTable terms)
+    void DashboardAlerts(TableLayoutPanel stack,DataTable terms,bool showList)
     {
         using var alerts=AlertData(terms,DateOnly.FromDateTime(DateTime.Today),alertWeeks);
         var overdue=alerts.AsEnumerable().Count(r=>r.Field<string>("Upozornenie")=="Po termíne");
@@ -100,7 +100,7 @@ internal sealed partial class MainWindow
             cards.Controls.Add(b);
         }
         Put(stack,cards);
-        foreach(var r in OrderedAlerts(alerts).Where(r=>!r.IsNull("Zostáva dní")).Take(5))
+        foreach(var r in OrderedAlerts(alerts).Where(r=>!r.IsNull("Zostáva dní")).Take(showList?5:0))
         {
             var id=r.Field<string>("ID")!;
             var b=ActionButton(id+"  |  "+r.Field<string>("Detail termínu"),()=>{ShowInstrument(id);return Task.CompletedTask;});

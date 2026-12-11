@@ -52,12 +52,12 @@ internal sealed partial class MainWindow
         Font? bodyFont,labelFont,headingFont;
         readonly List<Font> ownedFonts=new();
         int currentDpi;
-        public EntryDialog(string caption,Font ownerFont,bool readOnly=false)
+        public EntryDialog(string caption,int zoomPercent,bool readOnly=false)
         {
             // Own DPI/font policy: do not inherit an already auto-scaled font
             // and then allow a second WinForms autoscaling pass.
             this.readOnly=readOnly;
-            logicalPoints=Math.Clamp(ownerFont.SizeInPoints,11f,22f);
+            logicalPoints=BodyPoints(zoomPercent);
             SuspendLayout();
             AutoScaleMode=AutoScaleMode.None;
             Text=caption;heading.Text=caption;
@@ -105,6 +105,7 @@ internal sealed partial class MainWindow
             MinimumSize=new Size(Math.Min(width,Px(390)),Math.Min(height,Px(340)));
             if(initial)Size=new Size(width,height);
             else Size=new Size(Math.Min(Width,area.Width),Math.Min(Height,area.Height));
+            Location=new Point(Math.Clamp(Left,area.Left,Math.Max(area.Left,area.Right-Width)),Math.Clamp(Top,area.Top,Math.Max(area.Top,area.Bottom-Height)));
         }
         void ApplyMetrics(int dpi)
         {
@@ -118,21 +119,21 @@ internal sealed partial class MainWindow
             {
                 bodyFont=new Font("Segoe UI",logicalPoints,FontStyle.Regular,GraphicsUnit.Point);
                 labelFont=new Font("Segoe UI",logicalPoints,FontStyle.Bold,GraphicsUnit.Point);
-                headingFont=new Font("Segoe UI",Math.Max(19f,logicalPoints*1.35f),FontStyle.Bold,GraphicsUnit.Point);
+                headingFont=new Font("Segoe UI",Math.Clamp(logicalPoints*1.35f,14f,26f),FontStyle.Bold,GraphicsUnit.Point);
                 ownedFonts.AddRange([bodyFont,labelFont,headingFont]);
             }
             frame.SuspendLayout();
             Font=bodyFont;frame.Font=bodyFont;sections.Font=bodyFont;buttons.Font=bodyFont;
             heading.Font=headingFont;hint.Font=bodyFont;
             heading.Margin=new Padding(0,0,0,Px(4));hint.Margin=Padding.Empty;
-            banner.Padding=new Padding(Px(20),Px(13),Px(20),Px(13));
-            buttons.Padding=new Padding(Px(12));
-            foreach(var group in groups){group.Font=bodyFont;group.Padding=new Padding(Px(20),Px(14),Px(20),Px(18));}
-            foreach(var label in labels){label.Font=labelFont;label.Margin=new Padding(0,Px(11),0,Px(5));}
+            banner.Padding=new Padding(Px(16),Px(9),Px(16),Px(9));
+            buttons.Padding=new Padding(Px(8));
+            foreach(var group in groups){group.Font=bodyFont;group.Padding=new Padding(Px(16),Px(8),Px(16),Px(12));}
+            foreach(var label in labels){label.Font=labelFont;label.Margin=new Padding(0,Px(7),0,Px(3));}
             foreach(var input in values.Values)
             {
-                input.Font=bodyFont;input.Margin=new Padding(0,0,0,Px(9));
-                int minHeight=Math.Max(Px(33),bodyFont.Height+Px(12));
+                input.Font=bodyFont;input.Margin=new Padding(0,0,0,Px(5));
+                int minHeight=Math.Max(Px(27),bodyFont.Height+Px(7));
                 if(input is TextBox box){box.AutoSize=false;box.MinimumSize=new Size(0,minHeight);box.Height=minHeight;}
                 else if(input is ComboBox combo)
                 {
@@ -142,7 +143,7 @@ internal sealed partial class MainWindow
                 else input.MinimumSize=new Size(0,minHeight);
             }
             foreach(var button in actionButtons)
-            {button.Font=labelFont;button.Padding=new Padding(Px(15),Px(8),Px(15),Px(8));button.MinimumSize=new Size(Px(108),Px(40));button.Margin=new Padding(Px(4));}
+            {button.Font=labelFont;button.Padding=new Padding(Px(12),Px(6),Px(12),Px(6));button.MinimumSize=new Size(Px(96),Px(32));button.Margin=new Padding(Px(4));}
             frame.ResumeLayout(true);PerformLayout();frame.PerformLayout();
             applyingMetrics=false;
         }
@@ -215,7 +216,7 @@ internal sealed partial class MainWindow
                     sections.SelectedTab=tab;
                     PerformLayout();frame.PerformLayout();Application.DoEvents();
                     RefreshSelectedFonts();Application.DoEvents();
-                    if(bodyFont!.SizeInPoints<11f)throw new InvalidOperationException("Entry form font too small.");
+                    if(Math.Abs(bodyFont!.SizeInPoints-logicalPoints)>0.25f)throw new InvalidOperationException("Entry form font differs from configured size.");
                     if(buttons.Height<buttons.GetPreferredSize(new Size(buttons.Width,0)).Height)
                         throw new InvalidOperationException("Entry form footer clipped.");
                     foreach(var control in values.Values)
@@ -233,6 +234,7 @@ internal sealed partial class MainWindow
                             throw new InvalidOperationException("Entry form label clipped: "+label.Text);
                     }
                 }
+                if(banner.Height>ClientSize.Height*0.35)throw new InvalidOperationException("Entry form header takes too much space.");
                 if(sections.Height<Px(90))throw new InvalidOperationException("No usable entry form area.");
             }
         }
@@ -245,8 +247,9 @@ internal sealed partial class MainWindow
 
     void VerifyEntryForms()
     {
-        using var font=new Font("Segoe UI",8f);
-        using var dialog=new EntryDialog("Test čitateľnosti",font);
+        foreach(var scale in new[]{80,100,150,200})
+        {
+        using var dialog=new EntryDialog("Karta meradla",scale);
         dialog.TextField("asset","ID meradla / Maximo Asset Number *");
         dialog.TextField("name","Názov meradla *");
         dialog.Choice("department","Oddelenie *",["Demo"]);
@@ -257,6 +260,7 @@ internal sealed partial class MainWindow
         dialog.DateField("date","Dátum kalibrácie");
         dialog.FileField("file","Súbor * (max. 20 MB)");
         dialog.Show(this);Application.DoEvents();dialog.VerifyMetrics();dialog.Close();
+        }
     }
     string[] Assets()
     {
@@ -266,7 +270,7 @@ internal sealed partial class MainWindow
     }
     async Task NewInstrument()
     {
-        using var f=new EntryDialog("Nové meradlo",layout.Font);
+        using var f=new EntryDialog("Nové meradlo",uiZoom);
         string[] departments=[];
         if(File.Exists(Database)){using var data=Query("SELECT name FROM department ORDER BY name");departments=data.AsEnumerable().Select(r=>r.Field<string>(0)!).ToArray();}
         f.TextField("asset","ID meradla / Maximo Asset Number *");
@@ -285,7 +289,7 @@ internal sealed partial class MainWindow
     async Task NewCalibration(string? asset=null)
     {
         var assets=Assets();if(assets.Length==0)throw new InvalidOperationException("Najprv pridajte meradlo.");
-        using var f=new EntryDialog("Nová kalibrácia",layout.Font);
+        using var f=new EntryDialog("Nová kalibrácia",uiZoom);
         f.Choice("asset","Meradlo / ID *",assets,asset);f.DateField("date","Dátum kalibrácie *");f.TextField("performer","Vykonal – technik / dodávateľ *");
         f.Choice("mode","Typ kalibrácie",["Interná","Externá"]);f.Choice("result","Výsledok",["Vyhovuje","Vyhovuje s obmedzením","Nevyhovuje"]);
         f.TextField("certificate","Číslo certifikátu *");
@@ -296,7 +300,7 @@ internal sealed partial class MainWindow
     async Task UploadAttachment(string? asset=null)
     {
         var assets=Assets();if(assets.Length==0)throw new InvalidOperationException("Najprv pridajte meradlo.");
-        using var f=new EntryDialog("Nahrať certifikát alebo prílohu",layout.Font);
+        using var f=new EntryDialog("Nahrať certifikát alebo prílohu",uiZoom);
         var selected=f.Choice("asset","Meradlo / ID *",assets,asset);
         var cal=f.Choice("cal","Priradiť ku kalibrácii",["Bez konkrétnej kalibrácie"]);
         var ids=new Dictionary<string,long>();

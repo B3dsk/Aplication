@@ -41,7 +41,7 @@ internal sealed partial class MainWindow
     {
         if(busy&&target!=page)return;
         page=target;
-        foreach(var (key,b) in navButtons){bool selected=key==page||(key=="Nastavenia"&&page is "Import / Export" or "Audit trail");b.BackColor=selected?Navy:Color.FromArgb(230,237,243);b.ForeColor=selected?Color.White:Ink;}
+        foreach(var (key,b) in navButtons){bool selected=key==page||(key=="Nastavenia"&&page is "Import / Export" or "Audit trail" or "Editor dashboardu");b.BackColor=selected?Navy:Color.FromArgb(230,237,243);b.ForeColor=selected?Color.White:Ink;}
         tools.Visible=page=="Meradlá";
         // Settings controls are reparented, not destroyed on navigation.
         zoomLabel.Parent?.Controls.Remove(zoomLabel);zoom.Parent?.Controls.Remove(zoom);
@@ -63,15 +63,17 @@ internal sealed partial class MainWindow
                 case "Import / Export": Put(stack,ActionButton("Späť do nastavení",()=>{Navigate("Nastavenia");return Task.CompletedTask;}));ExcelPage(stack);break;
                 case "Upozornenia": AlertsPage(stack);break;
                 case "Nastavenia": SettingsPage(stack);break;
+                case "Editor dashboardu": DashboardEditor(stack);break;
             }
         }catch(Exception ex){Put(stack,Note("Chyba pri načítaní: "+ex.Message));}
-        ApplyPageTypography(surface,layout.Font);
+        ApplyPageTypography(surface,BodyFont);
         state.Text="Lokálny vývojový režim – "+page;
         surface.AutoScrollPosition=Point.Empty;
     }
     void ApplyPageTypography(Control control,Font body)
     {
-        if(control is Label label&&label.Tag is string tag&&tag=="heading")control.Font=title.Font;
+        if(control is Label label&&label.Tag is string tag&&tag=="heading")control.Font=MakeFont(Math.Clamp(body.SizeInPoints*1.35f,14f,28f),FontStyle.Bold);
+        else if(control is Label metric&&metric.Tag is string metricTag&&metricTag=="metric")control.Font=MakeFont(Math.Clamp(body.SizeInPoints*1.55f,15f,32f),FontStyle.Bold);
         else control.Font=body;
         if(control is DataGridView view){view.DefaultCellStyle.Font=body;view.ColumnHeadersDefaultCellStyle.Font=MakeFont(body.SizeInPoints,FontStyle.Bold);view.RowHeadersDefaultCellStyle.Font=body;}
         foreach(Control child in control.Controls)ApplyPageTypography(child,body);
@@ -110,41 +112,54 @@ internal sealed partial class MainWindow
     }
     void Dashboard(TableLayoutPanel stack)
     {
+        // Until account authentication is implemented this is the local administrator DEV profile only.
+        var profile=DashboardProfileFor("admin");
         if(testMode||!File.Exists(Database))
         {
-            Put(stack,Note("Zatiaľ bez databázy. Pridajte prvé meradlo. Import existujúcej evidencie je v Nastaveniach."));
-            Put(stack,ActionButton("+ Nové meradlo",NewInstrument));
+            Put(stack,Note("Zatiaľ bez databázy. Evidencia sa spravuje v module Meradlá."));
+            if(profile.Actions)Put(stack,ActionButton("+ Nové meradlo",NewInstrument));
             return;
         }
         using var data=Terms();
-        DashboardAlerts(stack,data);
-        var cards=new FlowLayoutPanel{AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,WrapContents=true,Margin=new Padding(0,0,0,12)};
-        var summary=new(string Label,int Count,Color Color)[]{
-            ("Celkom meradiel",data.Rows.Count,Navy),
-            ("V termíne",data.AsEnumerable().Count(r=>r.Field<string>("Stav termínu") is "Nad 60 dní" or "31–60 dní" or "Do 30 dní"),Color.FromArgb(28,110,66)),
-            ("Neurčený termín",data.AsEnumerable().Count(r=>r.Field<string>("Stav termínu")=="Neurčený"),Muted),
-            ("Vyradené",data.AsEnumerable().Count(r=>r.Field<string>("Stav termínu")=="Vyradené"),Muted)};
-        foreach(var item in summary)
+        if(profile.Alerts)DashboardAlerts(stack,data,profile.AlertList);
+        if(profile.Summary)
         {
-            var card=new TableLayoutPanel{AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,ColumnCount=1,Padding=new Padding(12),Margin=new Padding(0,0,10,10),BackColor=Color.FromArgb(240,245,248),MinimumSize=new Size(145,0)};
-            Put(card,new Label{Text=item.Label,AutoSize=true,ForeColor=Muted});
-            Put(card,new Label{Text=item.Count.ToString(),Tag="heading",AutoSize=true,ForeColor=item.Color,Font=title.Font});
-            cards.Controls.Add(card);
+            var cards=new FlowLayoutPanel{AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,WrapContents=true,Margin=new Padding(0,0,0,12)};
+            var summary=new(string Label,int Count,Color Color)[]{
+                ("Celkom meradiel",data.Rows.Count,Navy),
+                ("V termíne",data.AsEnumerable().Count(r=>r.Field<string>("Stav termínu") is "Nad 60 dní" or "31–60 dní" or "Do 30 dní"),Color.FromArgb(28,110,66)),
+                ("Neurčený termín",data.AsEnumerable().Count(r=>r.Field<string>("Stav termínu")=="Neurčený"),Muted),
+                ("Vyradené",data.AsEnumerable().Count(r=>r.Field<string>("Stav termínu")=="Vyradené"),Muted)};
+            foreach(var item in summary)
+            {
+                var card=new TableLayoutPanel{AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,ColumnCount=1,Padding=new Padding(12),Margin=new Padding(0,0,10,10),BackColor=Color.FromArgb(240,245,248),MinimumSize=new Size(145,0)};
+                Put(card,new Label{Text=item.Label,AutoSize=true,ForeColor=Muted});
+                Put(card,new Label{Text=item.Count.ToString(),Tag="metric",AutoSize=true,ForeColor=item.Color});
+                cards.Controls.Add(card);
+            }
+            Put(stack,Heading("Základný prehľad"));Put(stack,cards);
         }
-        Put(stack,cards);
-        Put(stack,ActionButton("+ Nové meradlo",NewInstrument));
-        Put(stack,ActionButton("+ Nová kalibrácia",()=>NewCalibration()));
-        Put(stack,ActionButton("+ Priložiť certifikát",()=>UploadAttachment()));
-        Put(stack,Note("Termíny kalibrácie sú nezávislé od metrologického stavu. Blízke termíny sú podmnožinou meradiel v termíne."));
-        Put(stack,Heading("Meradlá podľa oddelenia"));
-        var groups=data.AsEnumerable().GroupBy(r=>r.Field<string>("Oddelenie")??"Neurčené").OrderBy(g=>g.Key).ToArray();
-        int max=Math.Max(1,groups.Select(g=>g.Count()).DefaultIfEmpty(1).Max());
-        foreach(var g in groups)
+        if(profile.Actions)
         {
-            Put(stack,new Label{Text=g.Key+"   •   "+g.Count(),AutoSize=true,ForeColor=Ink});
-            Put(stack,new ProgressBar{Minimum=0,Maximum=max,Value=g.Count(),Height=16,Margin=new Padding(0,2,0,10)});
+            Put(stack,Heading("Rýchle akcie"));
+            var actions=new FlowLayoutPanel{AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,WrapContents=true};
+            actions.Controls.Add(ActionButton("+ Nové meradlo",NewInstrument));
+            actions.Controls.Add(ActionButton("+ Nová kalibrácia",()=>NewCalibration()));
+            actions.Controls.Add(ActionButton("+ Priložiť certifikát",()=>UploadAttachment()));Put(stack,actions);
         }
-        Put(stack,ActionButton("Prejsť na evidenciu meradiel",()=>{Navigate("Meradlá");return Task.CompletedTask;}));
+        if(profile.Departments)
+        {
+            Put(stack,Heading("Meradlá podľa oddelenia"));
+            var groups=data.AsEnumerable().GroupBy(r=>r.Field<string>("Oddelenie")??"Neurčené").OrderBy(g=>g.Key).ToArray();
+            int max=Math.Max(1,groups.Select(g=>g.Count()).DefaultIfEmpty(1).Max());
+            foreach(var g in groups)
+            {
+                Put(stack,new Label{Text=g.Key+"   •   "+g.Count(),AutoSize=true,ForeColor=Ink});
+                Put(stack,new ProgressBar{Minimum=0,Maximum=max,Value=g.Count(),Height=16,Margin=new Padding(0,2,0,10)});
+            }
+        }
+        if(!profile.Alerts&&!profile.Summary&&!profile.Actions&&!profile.Departments)
+            Put(stack,Note("Dashboard nemá povolené bloky. Upravte ho v Nastaveniach."));
     }
     void ReadPage(TableLayoutPanel stack,string sql,string note)
     {
@@ -183,6 +198,7 @@ internal sealed partial class MainWindow
         Put(stack,Note("Škálovanie rozhrania nezávislé od Windows DPI."));
         var f=new FlowLayoutPanel{AutoSize=true,WrapContents=true};f.Controls.Add(zoomLabel);f.Controls.Add(zoom);Put(stack,f);
         Put(stack,Heading("Správa systému"));
+        Put(stack,ActionButton("Editor dashboardu – viditeľnosť podľa rolí",()=>{Navigate("Editor dashboardu");return Task.CompletedTask;}));
         Put(stack,ActionButton("Import / Export (Excel)",()=>{Navigate("Import / Export");return Task.CompletedTask;}));
         Put(stack,ActionButton("Audit trail – história zmien",()=>{Navigate("Audit trail");return Task.CompletedTask;}));
         Put(stack,Note("Databáza: "+Database));
@@ -193,7 +209,7 @@ internal sealed partial class MainWindow
         using var data=Query("SELECT i.asset_id AS 'ID',i.name AS 'Názov',i.manufacturer AS 'Výrobca',i.serial AS 'Sériové číslo',d.name AS 'Oddelenie',i.measurement_range AS 'Merací rozsah',i.purpose AS 'Účel použitia',i.responsible_person AS 'Zodpovedná osoba',i.last_calibration AS 'Posledná kalibrácia',i.interval_months AS 'Interval (mesiace)',i.metrological_state AS 'Metrologický stav' FROM instrument i JOIN department d ON d.id=i.department_id WHERE i.asset_id=$asset",asset);
         if(data.Rows.Count==0)return;
         AddNextCalibration(data);
-        using var dialog=new EntryDialog("Karta meradla – "+asset,layout.Font,readOnly:true);
+        using var dialog=new EntryDialog("Karta meradla",uiZoom,readOnly:true);
         int index=0;
         foreach(DataColumn col in data.Columns)
         {
