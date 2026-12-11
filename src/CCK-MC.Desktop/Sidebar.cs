@@ -9,14 +9,14 @@ internal sealed partial class MainWindow
     static readonly Color SideBackground=Color.FromArgb(230,237,243);
     readonly Dictionary<string,MenuProfile> menuProfiles=new(StringComparer.Ordinal);
     readonly System.Windows.Forms.Timer sidebarTimer=new(){Interval=60000};
-    readonly Label workGroup=new(){Text="PRACOVNÉ MODULY",AutoSize=true,ForeColor=Muted};
+    readonly Label workGroup=new(){Text="MODULY",AutoSize=true,ForeColor=Muted};
     readonly Label adminGroup=new(){Text="SPRÁVA",AutoSize=true,ForeColor=Muted};
-    readonly Label quickTitle=new(){Text="RÝCHLY PREHĽAD",AutoSize=true,ForeColor=Muted};
-    readonly TableLayoutPanel quickPanel=new(){ColumnCount=1,RowCount=4,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,BackColor=Color.White,Margin=new Padding(0,6,0,6)};
-    readonly Label quickTotal=new(){AutoSize=true,ForeColor=Ink,Text="Meradlá  —"};
-    readonly Label quickOverdue=new(){AutoSize=true,ForeColor=AlertRed,Text="Po termíne  —"};
-    readonly Label quickSoon=new(){AutoSize=true,ForeColor=AlertRed,Text="Končí  —"};
-    readonly Label quickUnknown=new(){AutoSize=true,ForeColor=Muted,Text="Neurčené  —"};
+    readonly Label quickTitle=new(){Text="PREHĽAD",AutoSize=true,ForeColor=Muted};
+    readonly TableLayoutPanel quickPanel=new(){ColumnCount=2,RowCount=4,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,BackColor=Color.White,Margin=new Padding(0,6,0,6)};
+    readonly Label quickTotal=new(){AutoSize=true,ForeColor=Ink,Text="Nevyradené"};
+    readonly Label quickOverdue=new(){AutoSize=true,ForeColor=AlertRed,Text="Po termíne"};
+    readonly Label quickSoon=new(){AutoSize=true,ForeColor=AlertRed,Text="Končí do 3 týž."};
+    readonly Label quickUnknown=new(){AutoSize=true,ForeColor=Muted,Text="Bez termínu"};
     string MenuPath=>Path.Combine(root,"menu-profiles.json");
     static string[] AllowedMenu(string role)=>role switch{
         "admin"=>OptionalModules,
@@ -68,40 +68,67 @@ internal sealed partial class MainWindow
         navigation.Controls.Add(adminGroup);Nav("Nastavenia");Nav("Admin zóna");
         navigation.Controls.Add(quickTitle);
         quickPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+        quickPanel.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         for(int i=0;i<4;i++)quickPanel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        int row=0;
-        foreach(var label in new[]{quickTotal,quickOverdue,quickSoon,quickUnknown})
-        {label.Dock=DockStyle.Top;quickPanel.Controls.Add(label,0,row++);}
+        var captions=new[]{quickTotal,quickOverdue,quickSoon,quickUnknown};
+        for(int row=0;row<captions.Length;row++)
+        {
+            var label=captions[row];label.Dock=DockStyle.Fill;label.TextAlign=ContentAlignment.MiddleLeft;
+            var value=quickValues[row];value.Dock=DockStyle.Fill;value.TextAlign=ContentAlignment.MiddleRight;
+            quickPanel.Controls.Add(label,0,row);quickPanel.Controls.Add(value,1,row);
+        }
         navigation.Controls.Add(quickPanel);
     }
     void ResizeSidebar(Font font,float factor)
     {
-        var profile=MenuFor("admin");
-        var shown=profile.Modules.Append("Dashboard").Append("Admin zóna");
-        int width=shown.Select(x=>TextRenderer.MeasureText(x,font).Width+38).DefaultIfEmpty(130).Max();
-        var navWidth=Math.Min(Math.Max((int)(176*factor),width+22),Math.Max(100,ClientSize.Width/3));
-        shell.ColumnStyles[0].Width=navWidth;
-        int inset=Math.Max(4,(int)(8*factor));
-        navigation.Padding=new Padding(inset);
-        int inner=Math.Max(60,navWidth-2*inset-20);
-        navigation.SuspendLayout();
-        foreach(var b in navButtons.Values)
-        {
-            b.Font=font;b.MinimumSize=Size.Empty;
-            b.Padding=new Padding(Math.Max(4,(int)(8*factor)),0,2,0);
-            b.Margin=new Padding(0,0,0,Math.Max(2,(int)(3*factor)));
-            b.Width=inner;b.Height=Math.Max(font.Height+Math.Max(10,(int)(12*factor)),b.GetPreferredSize(new Size(inner,0)).Height);
-            // Bound button height to the measured single-line text plus padding.
-            b.Height=Math.Max(font.Height+Math.Max(10,(int)(12*factor)),(int)(30*factor));
-        }
-        var small=MakeFont(BodyPoints(uiZoom)*0.85f,FontStyle.Bold);
-        foreach(var label in new[]{workGroup,adminGroup,quickTitle})
-        {label.Font=small;label.MaximumSize=new Size(inner,0);label.Margin=new Padding(2,Math.Max(5,(int)(10*factor)),0,Math.Max(3,(int)(4*factor)));}
-        quickPanel.Font=font;quickPanel.Padding=new Padding(Math.Max(4,(int)(7*factor)));
-        quickPanel.MinimumSize=Size.Empty;quickPanel.MaximumSize=new Size(inner,0);quickPanel.Width=inner;
-        foreach(var label in new[]{quickTotal,quickOverdue,quickSoon,quickUnknown})
-        {label.Font=label==quickOverdue||label==quickSoon?MakeFont(BodyPoints(uiZoom),FontStyle.Bold):font;label.MaximumSize=new Size(Math.Max(40,inner-quickPanel.Padding.Horizontal-6),0);label.Margin=new Padding(0,3,0,3);}
-        navigation.ResumeLayout(true);
+        if(resizingSidebar||shell.ColumnStyles.Count<3)return;
+        resizingSidebar=true;
+        try{
+            var profile=MenuFor("admin");
+            var shown=profile.Modules.Append("Dashboard").Append("Admin zóna");
+            int measured=shown.Select(x=>TextRenderer.MeasureText(x,font).Width+38).DefaultIfEmpty(130).Max();
+            int dpi=Math.Max(96,DeviceDpi);
+            int autoWidth=Math.Max((int)(220*factor*dpi/96f),measured+22);
+            int available=Math.Max(320,ClientSize.Width);
+            int maximum=Math.Max(120,Math.Min(available-240,(int)(available*0.55)));
+            int minimum=Math.Min(maximum,Math.Max(110,(int)(140*dpi/96f)));
+            int requested=sidebarWidthDip.HasValue?(int)Math.Round(sidebarWidthDip.Value*dpi/96f):autoWidth;
+            int navWidth=Math.Clamp(requested,minimum,maximum);
+            shell.ColumnStyles[0].Width=navWidth;
+            shell.ColumnStyles[1].Width=Math.Max(8,(int)(9*dpi/96f));
+            int inset=Math.Max(4,(int)(8*factor));
+            navigation.Padding=new Padding(inset);
+            int inner=Math.Max(60,navWidth-2*inset-SystemInformation.VerticalScrollBarWidth-3);
+            navigation.SuspendLayout();
+            foreach(var b in navButtons.Values)
+            {
+                b.Font=font;b.MinimumSize=Size.Empty;
+                b.Padding=new Padding(Math.Max(4,(int)(8*factor)),0,2,0);
+                b.Margin=new Padding(0,0,0,Math.Max(2,(int)(3*factor)));
+                b.Width=inner;b.AutoEllipsis=true;
+                b.Height=Math.Max(font.Height+Math.Max(10,(int)(12*factor)),(int)(30*factor));
+                sidebarTips.SetToolTip(b,b.Text);
+            }
+            var small=MakeFont(BodyPoints(uiZoom)*0.85f,FontStyle.Bold);
+            foreach(var label in new[]{workGroup,adminGroup,quickTitle})
+            {label.Font=small;label.MaximumSize=new Size(inner,0);label.Margin=new Padding(2,Math.Max(5,(int)(10*factor)),0,Math.Max(3,(int)(4*factor)));}
+            quickPanel.Font=font;quickPanel.Padding=new Padding(Math.Max(4,(int)(7*factor)));
+            quickPanel.MinimumSize=Size.Empty;quickPanel.MaximumSize=new Size(inner,0);quickPanel.Width=inner;
+            var captionFont=MakeFont(BodyPoints(uiZoom)*0.9f);
+            var countFont=MakeFont(BodyPoints(uiZoom)*1.12f,FontStyle.Bold);
+            var valueWidth=Math.Min(Math.Max(TextRenderer.MeasureText("99999",countFont).Width+4,30),Math.Max(30,inner/2));
+            foreach(var label in new[]{quickTotal,quickOverdue,quickSoon,quickUnknown})
+            {
+                label.Font=captionFont;label.MaximumSize=new Size(Math.Max(20,inner-quickPanel.Padding.Horizontal-valueWidth-8),0);
+                label.Margin=new Padding(0,5,4,5);
+            }
+            foreach(var value in quickValues)
+            {
+                value.Font=countFont;value.MinimumSize=Size.Empty;value.MaximumSize=Size.Empty;
+                value.Margin=new Padding(0,4,0,4);
+            }
+            navigation.ResumeLayout(true);
+        }finally{resizingSidebar=false;}
     }
     void RefreshSidebar()
     {
@@ -136,11 +163,14 @@ internal sealed partial class MainWindow
     void SetSidebarCounts(int? total,int? overdue,int? soon,int? unknown)
     {
         string N(int? x)=>x?.ToString()??"—";
-        quickTotal.Text="Nevyradené  "+N(total);
-        quickOverdue.Text="Po termíne  "+N(overdue);
-        quickSoon.Text="Do "+alertWeeks+" týž.  "+N(soon);
-        quickUnknown.Text="Neurčené  "+N(unknown);
-        quickOverdue.ForeColor=overdue>0?AlertRed:Muted;quickSoon.ForeColor=soon>0?AlertRed:Muted;
+        quickTotal.Text="Nevyradené";
+        quickOverdue.Text="Po termíne";
+        quickSoon.Text="Do "+alertWeeks+" týž.";
+        quickUnknown.Text="Bez termínu";
+        quickValues[0].Text=N(total);quickValues[1].Text=N(overdue);quickValues[2].Text=N(soon);quickValues[3].Text=N(unknown);
+        quickOverdue.ForeColor=quickValues[1].ForeColor=overdue>0?AlertRed:Muted;
+        quickSoon.ForeColor=quickValues[2].ForeColor=soon>0?AlertRed:Muted;
+        quickValues[0].ForeColor=Navy;quickValues[3].ForeColor=Muted;
     }
     void AdminPage(TableLayoutPanel stack)
     {

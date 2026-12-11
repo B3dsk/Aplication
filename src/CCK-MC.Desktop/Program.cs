@@ -42,7 +42,7 @@ internal sealed partial class MainWindow : Form
     readonly TableLayoutPanel layout = new() { Dock=DockStyle.Fill, ColumnCount=1, RowCount=4, Margin=Padding.Empty, Padding=Padding.Empty };
     readonly TableLayoutPanel header = new() { Dock=DockStyle.Fill, AutoSize=true, AutoSizeMode=AutoSizeMode.GrowAndShrink, ColumnCount=1, RowCount=2, BackColor=Navy, Padding=new Padding(16,12,16,12), Margin=Padding.Empty };
     readonly Label title = new() { Text="VCK Metrology Center", AutoSize=true, ForeColor=Color.White, Margin=new Padding(0,0,0,3) };
-    readonly Label subtitle = new() { Text="CCK-MC  •  v0.5.8 DEV  •  Lokálny testovací režim", AutoSize=true, ForeColor=Color.FromArgb(220,232,241), Margin=Padding.Empty };
+    readonly Label subtitle = new() { Text="CCK-MC  •  v0.5.9 DEV  •  Lokálny testovací režim", AutoSize=true, ForeColor=Color.FromArgb(220,232,241), Margin=Padding.Empty };
     readonly TableLayoutPanel tools = new() { Dock=DockStyle.Fill, AutoSize=true, AutoSizeMode=AutoSizeMode.GrowAndShrink, ColumnCount=1, RowCount=2, Padding=new Padding(12,6,12,6), Margin=Padding.Empty, BackColor=Color.FromArgb(239,244,248) };
     readonly FlowLayoutPanel bar = new() { Dock=DockStyle.Fill, AutoSize=true, AutoSizeMode=AutoSizeMode.GrowAndShrink, WrapContents=true, Margin=Padding.Empty, Padding=Padding.Empty };
     readonly FlowLayoutPanel filters = new() { Dock=DockStyle.Fill, AutoSize=true, AutoSizeMode=AutoSizeMode.GrowAndShrink, WrapContents=true, Margin=Padding.Empty, Padding=Padding.Empty };
@@ -67,7 +67,7 @@ internal sealed partial class MainWindow : Form
         this.testMode=testMode;
         SuspendLayout();
         AutoScaleMode=AutoScaleMode.None;
-        Text="VCK Metrology Center | CCK-MC 0.5.8 DEV";
+        Text="VCK Metrology Center | CCK-MC 0.5.9 DEV";
         ClientSize=new Size(1160,700);
         MinimumSize=new Size(640,450);
         StartPosition=FormStartPosition.CenterScreen;
@@ -115,7 +115,7 @@ internal sealed partial class MainWindow : Form
         empty.Visible=true;
         ApplyZoom(100);
         ResumeLayout(true);
-        if(!testMode){Directory.CreateDirectory(root);LoadDataSettings();LoadAlertSettings();LoadMailSettings();LoadDashboardProfiles();LoadMenuProfiles();LoadZoom();StartMirrorTimer();StartMailTimer();StartSidebarTimer();}
+        if(!testMode){Directory.CreateDirectory(root);LoadDataSettings();LoadAlertSettings();LoadMailSettings();LoadDashboardProfiles();LoadMenuProfiles();LoadSidebarWidth();LoadZoom();StartMirrorTimer();StartMailTimer();StartSidebarTimer();}
         Navigate("Dashboard");
     }
 
@@ -265,6 +265,7 @@ internal sealed partial class MainWindow : Form
         VerifyEntryForms();
         VerifyLiveZoom();
         VerifySidebar();
+        VerifySidebarSizing();
         Navigate("Meradlá");
         foreach(var width in new[]{900,1160})
         foreach(var percent in new[]{50,75,100,125,150,180})
@@ -292,6 +293,6 @@ internal sealed partial class MainWindow : Form
     protected override void Dispose(bool disposing)
     {
         base.Dispose(disposing);
-        if(disposing){sidebarTimer.Dispose();mailTimer.Dispose();mirrorTimer.Dispose();foreach(var f in fonts.Values)f.Dispose();fonts.Clear();}
+        if(disposing){sidebarTips.Dispose();sidebarTimer.Dispose();mailTimer.Dispose();mirrorTimer.Dispose();foreach(var f in fonts.Values)f.Dispose();fonts.Clear();}
     }
 }

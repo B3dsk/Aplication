@@ -6,7 +6,7 @@ namespace CckMc.Desktop;
 
 internal sealed partial class MainWindow
 {
-    readonly TableLayoutPanel shell=new(){Dock=DockStyle.Fill,ColumnCount=2,RowCount=1,Margin=Padding.Empty};
+    readonly TableLayoutPanel shell=new(){Dock=DockStyle.Fill,ColumnCount=3,RowCount=1,Margin=Padding.Empty};
     readonly FlowLayoutPanel navigation=new(){Dock=DockStyle.Fill,FlowDirection=FlowDirection.TopDown,WrapContents=false,AutoScroll=true,BackColor=Color.FromArgb(230,237,243),Padding=new Padding(8)};
     readonly Panel surface=new(){Dock=DockStyle.Fill,AutoScroll=true,BackColor=Color.White};
     readonly Dictionary<string,Button> navButtons=new();
@@ -15,12 +15,14 @@ internal sealed partial class MainWindow
     void BuildShell()
     {
         shell.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,190));
+        shell.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,8));
         shell.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
         shell.RowStyles.Add(new RowStyle(SizeType.Percent,100));
         BuildSidebar();
         // Keep the existing data grid confined to the register page.
         content.Controls.Add(surface);
-        shell.Controls.Add(navigation,0,0);shell.Controls.Add(layout,1,0);Controls.Add(shell);
+        shell.Controls.Add(navigation,0,0);shell.Controls.Add(sidebarGrip,1,0);shell.Controls.Add(layout,2,0);Controls.Add(shell);
+        ConfigureSidebarGrip();
         grid.CellDoubleClick+=(s,e)=>{if(!busy&&page=="Meradlá"&&e.RowIndex>=0&&grid.Rows[e.RowIndex].Cells["ID"].Value is string id)ShowInstrument(id);};
     }
     void ApplyShellZoom(Font font,float factor)=>ResizeSidebar(font,factor);
