@@ -112,6 +112,13 @@ internal sealed partial class MainWindow
             }
             SaveDataOptions(folder,sharePointLink);Navigate("Databáza");return Task.CompletedTask;
         }));
+        Put(stack,ActionButton("Vybrať existujúcu databázu CCK-MC.db",()=>{
+            CheckDataIdle();using var picker=new OpenFileDialog{Filter="Databáza CCK-MC (CCK-MC.db)|CCK-MC.db",CheckFileExists=true};
+            if(picker.ShowDialog(this)!=DialogResult.OK)return Task.CompletedTask;
+            CheckDataIdle();var folder=ValidateLocalDirectory(Path.GetDirectoryName(picker.FileName)!);
+            using(var db=new SqliteConnection(new SqliteConnectionStringBuilder{DataSource=picker.FileName,Mode=SqliteOpenMode.ReadOnly,Pooling=false}.ToString())){db.Open();using var cmd=db.CreateCommand();cmd.CommandText="SELECT COUNT(*) FROM instrument";cmd.ExecuteScalar();}
+            SaveDataOptions(folder,sharePointLink);Navigate("Databáza");return Task.CompletedTask;
+        }));
         Put(stack,Heading("Zdroj Excel – SharePoint"));
         Put(stack,Note("Vložte firemný HTTPS odkaz. Otvorí sa v prehliadači s firemným prihlásením. Súbor stiahnite alebo vyberte z už synchronizovanej knižnice. Priame Graph prihlásenie zatiaľ nie je pripojené."));
         var link=new TextBox{Text=sharePointLink,MaxLength=4096};Put(stack,link);

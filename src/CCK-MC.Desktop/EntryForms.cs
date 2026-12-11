@@ -185,6 +185,11 @@ internal sealed partial class MainWindow
             var list=new CheckedListBox{CheckOnClick=true,IntegralHeight=false,Height=240,HorizontalScrollbar=true};
             list.Items.AddRange(options.Cast<object>().ToArray());AddField(key,label,list);
         }
+        public void SelectCheckedValue(string key,string value)
+        {
+            var list=(CheckedListBox)values[key];int index=list.Items.IndexOf(value);
+            if(index>=0)list.SetItemChecked(index,true);
+        }
         public string[] CheckedValues(string key)=>((CheckedListBox)values[key]).CheckedItems.Cast<string>().ToArray();
         public void AddAction(string text,Action action)
         {
@@ -277,7 +282,8 @@ internal sealed partial class MainWindow
         using var data=Query("SELECT asset_id FROM instrument ORDER BY asset_id");
         return data.AsEnumerable().Select(r=>r.Field<string>(0)!).ToArray();
     }
-    async Task NewInstrument()
+    async Task NewInstrument()=>await CreateInstrumentFromForm();
+    async Task<string?> CreateInstrumentFromForm()
     {
         using var f=new EntryDialog("Nové meradlo",uiZoom);
         string[] departments=[];
@@ -291,9 +297,16 @@ internal sealed partial class MainWindow
         f.TextField("line","Linka / KC");f.TextField("station","Stanica");
         f.Section("Kalibračné intervaly");
         f.Choice("mode","Typ kalibrácie",["Interná","Externá","Bez kalibrácie"]);f.TextField("interval","Kalibračný interval (mesiace)");f.TextField("operational","Prevádzková kontrola (mesiace)");f.TextField("intermediate","Medzikalibračná kontrola (mesiace)");
-        if(f.ShowDialog(this)!=DialogResult.OK)return;
+        while(f.ShowDialog(this)==DialogResult.OK)
+        {
+            try{
         var x=new InstrumentInput(f.Value("asset"),f.Value("name"),f.Value("maker"),f.Value("serial"),f.Value("model"),f.Value("department"),f.Value("range"),f.Value("purpose"),f.Value("owner"),f.Value("category"),f.Value("usage")=="Aktívne"?"active":"stored",f.Value("mode") switch{"Interná"=>"internal","Externá"=>"external",_=>"none"},f.Value("line"),f.Value("station"),f.Interval("interval"),f.Interval("operational"),f.Interval("intermediate"));
-        await AfterWrite(()=>LocalRecords.AddInstrument(Database,x));
+                var path=Database;
+                await AfterWrite(()=>LocalRecords.AddInstrument(path,x));
+                return x.Asset.Trim().Normalize().ToUpperInvariant();
+            }catch(Exception ex){MessageBox.Show(this,ex.Message,"CCK-MC",MessageBoxButtons.OK,MessageBoxIcon.Warning);f.DialogResult=DialogResult.None;}
+        }
+        return null;
     }
     async Task NewCalibration(string? asset=null)
     {

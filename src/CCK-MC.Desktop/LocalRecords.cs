@@ -27,6 +27,7 @@ internal static partial class LocalRecords
         {
             if(!create)throw new InvalidOperationException("Najprv pridajte meradlo alebo importujte Excel.");
             // Build new DB beside destination, then publish without overwriting existing DB.
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
             var temp=path+"."+Guid.NewGuid().ToString("N")+".tmp";
             try{
                 using(var db=new SqliteConnection(new SqliteConnectionStringBuilder{DataSource=temp,ForeignKeys=true,Pooling=false}.ToString()))

@@ -8,9 +8,10 @@ internal sealed partial class MainWindow
         Put(stack,Note("Prijatie, spracovanie a výdaj jednotlivých meradiel. Vyberte položku a vykonajte požadovaný úkon."));
         var bar=new FlowLayoutPanel{AutoSize=true,WrapContents=true};
         bar.Controls.Add(ActionButton("+ Nový príjem",NewReceipt));
+        bar.Controls.Add(ActionButton("+ Nové meradlo a príjem",()=>NewReceiptCore(true)));
         bar.Controls.Add(ActionButton("Obnoviť",()=>{Navigate("Príjem / výdaj");return Task.CompletedTask;}));
         Put(stack,bar);
-        if(testMode||!File.Exists(Database)){Put(stack,Note("Najprv založte alebo importujte meradlá."));return;}
+        if(testMode||!File.Exists(Database)){Put(stack,Note("Evidencia zatiaľ nie je načítaná. Nový príjem umožní založiť aj prvé meradlo."));return;}
         LocalRecords.EnsureReceipts(Database);
         using var all=Query("""
         SELECT r.id AS rid,i.id AS iid,w.revision AS rev,r.receipt_number AS 'Číslo príjmu',r.received_on AS 'Prijaté',d.name AS 'Oddelenie',i.asset_id AS 'ID meradla',i.name AS 'Meradlo',r.requested_action AS 'Úkon',w.state AS code,i.metrological_state AS metro,w.released_on AS 'Vydané',w.calibration_id AS cal,r.handed_by AS handed,r.received_by AS received,r.intake_condition AS condition,r.damage_notes AS damage,r.notes AS notes
@@ -66,10 +67,19 @@ internal sealed partial class MainWindow
             catch(Exception ex){MessageBox.Show(this,ex.Message,"CCK-MC",MessageBoxButtons.OK,MessageBoxIcon.Warning);f.DialogResult=DialogResult.None;}
         }
     }
-    async Task NewReceipt()
+    Task NewReceipt()=>NewReceiptCore(false);
+    async Task NewReceiptCore(bool createNew)
     {
-        if(!File.Exists(Database))throw new InvalidOperationException("Najprv pridajte meradlá.");
-        using var data=Query("SELECT i.asset_id,i.name,d.name AS department FROM instrument i JOIN department d ON d.id=i.department_id WHERE i.metrological_state<>'retired' ORDER BY i.asset_id");
+        const string sql="SELECT i.asset_id,i.name,d.name AS department FROM instrument i JOIN department d ON d.id=i.department_id WHERE i.metrological_state<>'retired' ORDER BY i.asset_id";
+        using var initial=File.Exists(Database)?Query(sql):new DataTable();
+        string? created=null;
+        if(createNew||initial.Rows.Count==0)
+        {
+            if(!createNew&&MessageBox.Show(this,"Nie sú dostupné meradlá. Založiť nové meradlo a pokračovať príjmom?","Nový príjem",MessageBoxButtons.YesNo,MessageBoxIcon.Question)!=DialogResult.Yes)return;
+            created=await CreateInstrumentFromForm();
+            if(created==null)return;
+        }
+        using var data=Query(sql);
         if(data.Rows.Count==0)throw new InvalidOperationException("Nie sú dostupné meradlá.");
         using var f=new EntryDialog("Nový príjem",uiZoom);
         f.DateField("date","Dátum prijatia *");f.TextField("handed","Odovzdal *");f.TextField("received","Prevzal *",Environment.UserName);
@@ -79,6 +89,7 @@ internal sealed partial class MainWindow
         f.Section("Meradlá");
         var map=data.AsEnumerable().ToDictionary(r=>$"{r["asset_id"]} | {r["name"]} | {r["department"]}",r=>Convert.ToString(r["asset_id"])!);
         f.CheckedChoices("assets","Vyberte meradlá z jedného oddelenia",map.Keys);
+        if(created!=null){var key=map.FirstOrDefault(x=>x.Value==created).Key;if(key!=null)f.SelectCheckedValue("assets",key);}
         while(f.ShowDialog(this)==DialogResult.OK)
         {
             try{
