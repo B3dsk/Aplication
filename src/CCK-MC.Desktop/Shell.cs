@@ -17,31 +17,18 @@ internal sealed partial class MainWindow
         shell.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,190));
         shell.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
         shell.RowStyles.Add(new RowStyle(SizeType.Percent,100));
-        foreach(var name in pages)
-        {
-            var b=new Button{Text=name,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,TextAlign=ContentAlignment.MiddleLeft,FlatStyle=FlatStyle.Flat,Padding=new Padding(10,8,10,8),Margin=new Padding(0,0,0,5),ForeColor=Ink,BackColor=Color.FromArgb(230,237,243)};
-            b.FlatAppearance.BorderSize=0;
-            b.Click+=(s,e)=>{if(!busy)Navigate(name);};
-            navButtons[name]=b;navigation.Controls.Add(b);
-        }
+        BuildSidebar();
         // Keep the existing data grid confined to the register page.
         content.Controls.Add(surface);
         shell.Controls.Add(navigation,0,0);shell.Controls.Add(layout,1,0);Controls.Add(shell);
         grid.CellDoubleClick+=(s,e)=>{if(!busy&&page=="Meradlá"&&e.RowIndex>=0&&grid.Rows[e.RowIndex].Cells["ID"].Value is string id)ShowInstrument(id);};
     }
-    void ApplyShellZoom(Font font,float factor)
-    {
-        var width=navButtons.Values.Select(b=>TextRenderer.MeasureText(b.Text,font).Width+44).DefaultIfEmpty(150).Max();
-        var navWidth=Math.Max((int)(135*factor),width+22);
-        navWidth=Math.Min(navWidth,Math.Max(100,ClientSize.Width/3));
-        shell.ColumnStyles[0].Width=navWidth;
-        foreach(var b in navButtons.Values){b.Font=font;b.MinimumSize=new Size(Math.Max(65,navWidth-30),0);b.Padding=new Padding(Math.Max(4,(int)(10*factor)),Math.Max(3,(int)(8*factor)),Math.Max(4,(int)(10*factor)),Math.Max(3,(int)(8*factor)));}
-    }
+    void ApplyShellZoom(Font font,float factor)=>ResizeSidebar(font,factor);
     void Navigate(string target)
     {
         if(busy&&target!=page)return;
         page=target;
-        foreach(var (key,b) in navButtons){bool selected=key==page||(key=="Nastavenia"&&page is "Import / Export" or "Audit trail" or "Editor dashboardu" or "Databáza");b.BackColor=selected?Navy:Color.FromArgb(230,237,243);b.ForeColor=selected?Color.White:Ink;}
+        RefreshSidebar();
         tools.Visible=page=="Meradlá";
         // Zoom controls belong to the settings page and are disposed with it.
         zoomSlider=null;zoomValue=null;
@@ -64,6 +51,8 @@ internal sealed partial class MainWindow
                 case "Upozornenia": AlertsPage(stack);break;
                 case "Nastavenia": SettingsPage(stack);break;
                 case "Editor dashboardu": DashboardEditor(stack);break;
+                case "Editor menu": MenuEditor(stack);break;
+                case "Admin zóna": AdminPage(stack);break;
                 case "Databáza": DataSettingsPage(stack);break;
             }
         }catch(Exception ex){Put(stack,Note("Chyba pri načítaní: "+ex.Message));}
@@ -199,6 +188,7 @@ internal sealed partial class MainWindow
         AddZoomSettings(stack);
         AddAlertSettings(stack);
         Put(stack,Heading("Správa systému"));
+        Put(stack,ActionButton("Editor bočného menu – viditeľnosť podľa rolí",()=>{Navigate("Editor menu");return Task.CompletedTask;}));
         Put(stack,ActionButton("Databáza, zdroj údajov a reset",()=>{Navigate("Databáza");return Task.CompletedTask;}));
         Put(stack,ActionButton("Editor dashboardu – viditeľnosť podľa rolí",()=>{Navigate("Editor dashboardu");return Task.CompletedTask;}));
         Put(stack,ActionButton("Import / Export (Excel)",()=>{Navigate("Import / Export");return Task.CompletedTask;}));

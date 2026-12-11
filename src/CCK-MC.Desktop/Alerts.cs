@@ -44,6 +44,7 @@ internal sealed partial class MainWindow
         Put(stack,row);
         Put(stack,ActionButton("Uložiť nastavenie upozornení",()=>{
             SaveAlertSettings((int)choose.Value);
+            RefreshSidebarCounts();
             state.Text="Upozornenia uložené: "+alertWeeks+" týž. ("+(alertWeeks*7)+" dní).";
             return Task.CompletedTask;
         }));

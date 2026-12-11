@@ -7,7 +7,7 @@
     <Nullable>enable</Nullable>
     <AssemblyName>CCK-MC</AssemblyName>
     <Product>VCK Metrology Center</Product>
-    <Version>0.5.7</Version>
+    <Version>0.5.8</Version>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <ApplicationDefaultFont>Segoe UI, 10.5pt</ApplicationDefaultFont>
   </PropertyGroup>
