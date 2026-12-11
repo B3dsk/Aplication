@@ -20,3 +20,6 @@ GitHub Actions can compile an **unsigned simulator** build on macOS, but it cann
 
 ## Future integration
 iOS client → approved internal HTTPS API → central database and authorized document service. No direct SQLite/Excel or SharePoint secrets in mobile client. Entra ID or approved identity, secure token storage, per-request server-side department scope, audit and server validation. Build real intake/release and certificates only after API and authorization are implemented. Avoid local business-data caches until IT policy is agreed. Native SwiftUI is chosen for iPhone-first testing; Android may use Kotlin/Compose or a cross-platform client after evaluation, sharing API contracts rather than UI.
+
+## Windows: physical iPhone via personal signing
+The iOS workflow also builds an unsigned ARM64 iphoneos IPA, checks its platform and publishes a separate ios-dev-commit prerelease. Download CCK-MC.ipa from Releases, not the simulator artifact. Use https://sideloadly.io/ on Windows with a USB-connected iPhone and your own Apple Account. Sign/install locally; enable Developer Mode if prompted. Free personal signing normally expires after seven days. No Apple credentials belong in GitHub. Device installation is not validated by CI. Use only synthetic data.

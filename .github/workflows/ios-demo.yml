@@ -7,7 +7,7 @@ on:
       - '.github/workflows/ios-demo.yml'
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write
 jobs:
   ios:
     runs-on: macos-15
@@ -30,3 +30,38 @@ jobs:
           name: CCKMobile-unsigned-simulator
           path: ${{ runner.temp }}/CCKMobile-simulator.zip
           if-no-files-found: error
+      - name: Build unsigned physical iPhone ARM64 app
+        working-directory: src/CCK-MC.iOS
+        run: |
+          set -euo pipefail
+          xcodebuild -project CCKMobile.xcodeproj -scheme CCKMobile -configuration Release -destination 'generic/platform=iOS' -sdk iphoneos -derivedDataPath "$RUNNER_TEMP/cckmc-device" ARCHS=arm64 CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
+          app="$RUNNER_TEMP/cckmc-device/Build/Products/Release-iphoneos/CCKMobile.app"
+          test -f "$app/CCKMobile"
+          xcrun lipo -verify_arch arm64 "$app/CCKMobile"
+          xcrun vtool -show-build "$app/CCKMobile" | tee "$RUNNER_TEMP/platform.txt"
+          grep -Eq 'platform IOS$' "$RUNNER_TEMP/platform.txt"
+          mkdir -p "$RUNNER_TEMP/ipa/Payload"
+          ditto "$app" "$RUNNER_TEMP/ipa/Payload/CCKMobile.app"
+          cd "$RUNNER_TEMP/ipa"
+          zip -qry "$RUNNER_TEMP/CCK-MC.ipa" Payload
+          unzip -t "$RUNNER_TEMP/CCK-MC.ipa"
+          cd "$RUNNER_TEMP"
+          shasum -a 256 CCK-MC.ipa > CCK-MC.ipa.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CCK-MC-iPhone-unsigned
+          path: |
+            ${{ runner.temp }}/CCK-MC.ipa
+            ${{ runner.temp }}/CCK-MC.ipa.sha256
+          if-no-files-found: error
+      - name: Publish iOS DEV package
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="ios-dev-${GITHUB_SHA:0:12}"
+          if ! gh release view "$tag" >/dev/null 2>&1; then
+            gh release create "$tag" --target "$GITHUB_SHA" --prerelease --title "CCK-MC iPhone DEV ${GITHUB_SHA:0:12}" --notes "Unsigned ARM64 physical iPhone IPA, iOS 17+. Requires personal signing with Sideloadly or equivalent. Synthetic data only. Build commit: $GITHUB_SHA"
+          fi
+          gh release upload "$tag" "$RUNNER_TEMP/CCK-MC.ipa" "$RUNNER_TEMP/CCK-MC.ipa.sha256" --clobber
