@@ -11,9 +11,9 @@ internal sealed partial class MainWindow
     AccountStore Accounts=>new(AccountStore.DefaultPath);
     static string RoleName(string role)=>role switch{"admin"=>"Administrátor","workshop"=>"Dielňa","department"=>"Oddelenie","quality"=>"Manažér kvality",_=>"Neznáma rola"};
     static bool AllowedPage(string role,string target)=>target switch{
-        "Dashboard" or "Môj účet"=>true,
+        "Dashboard" or "Môj účet" or "Jazyk aplikácie" or "Nastavenia"=>true,
         "Používatelia"=>role is "admin" or "quality",
-        "Admin zóna" or "Databáza" or "Nastavenia" or "Nastavenia upozornení" or "Editor menu" or "Editor dashboardu" or "Audit trail" or "Import / Export"=>role=="admin",
+        "Admin zóna" or "Databáza" or "Nastavenia upozornení" or "Editor menu" or "Editor dashboardu" or "Audit trail" or "Import / Export"=>role=="admin",
         "Príjem / výdaj" or "Oddelenia"=>role is "admin" or "workshop",
         "Meradlá" or "Kalibrácie" or "Certifikáty" or "Upozornenia"=>role is "admin" or "workshop" or "department",
         _=>false};
@@ -27,23 +27,34 @@ internal sealed partial class MainWindow
     {
         var store=new AccountStore(AccountStore.DefaultPath);
         if(!File.Exists(AccountStore.DefaultPath)){
-            using var f=new EntryDialog("Vytvorenie prvého administrátora",100);
-            f.SubmitText("Vytvoriť účet");f.TextField("name","Meno administrátora *");f.PasswordField("password","Heslo (min. 12 znakov) *");f.PasswordField("confirm","Zopakujte heslo *");
-            while(f.ShowDialog()==DialogResult.OK){
-                try{var pass=f.Secret("password");if(pass!=f.Secret("confirm"))throw new InvalidDataException("Heslá sa nezhodujú.");store.Bootstrap(f.Value("name"),pass);break;}
-                catch(Exception ex){MessageBox.Show(ex.Message,"CCK-MC",MessageBoxButtons.OK,MessageBoxIcon.Warning);f.DialogResult=DialogResult.None;}
-            }
-            if(!File.Exists(AccountStore.DefaultPath))return null;
+            try{store.Bootstrap("admin","admin",initialDev:true);}
+            catch(Exception ex){UiLanguage.Message("Účty sa nepodarilo načítať: "+ex.Message,"CCK-MC",MessageBoxButtons.OK,MessageBoxIcon.Error);return null;}
         }
         using var login=new EntryDialog("Prihlásenie do CCK-MC",100);
-        login.SubmitText("Prihlásiť");login.TextField("name","Používateľské meno *");login.PasswordField("password","Heslo *");
+        login.SubmitText("Prihlásiť");login.TextField("name","Používateľské meno *","admin");login.PasswordField("password","Heslo *");
         int attempts=0;
         while(login.ShowDialog()==DialogResult.OK){
             try{
-                var user=store.Authenticate(login.Value("name"),login.Secret("password"));if(user!=null)return user;
-                MessageBox.Show("Nesprávne meno, heslo alebo neaktívny účet.","CCK-MC",MessageBoxButtons.OK,MessageBoxIcon.Warning);
+                var secret=login.Secret("password");
+                var user=store.Authenticate(login.Value("name"),secret);
+                if(user!=null){
+                    if(user.Role=="admin"&&secret=="admin"){
+                        UiLanguage.Message("Úvodný účet DEV: admin / admin. Pred pokračovaním zmeňte heslo.","CCK-MC",MessageBoxButtons.OK,MessageBoxIcon.Warning);
+                        using var change=new EntryDialog("Povinná zmena úvodného hesla",100);
+                        change.PasswordField("new","Heslo (min. 12 znakov) *");change.PasswordField("confirm","Zopakujte heslo *");
+                        bool changed=false;
+                        while(change.ShowDialog()==DialogResult.OK){
+                            try{var next=change.Secret("new");if(next!=change.Secret("confirm"))throw new InvalidDataException("Heslá sa nezhodujú.");
+                                store.Change(user.Name,secret,next);changed=true;break;}
+                            catch(Exception ex){UiLanguage.Message(ex.Message,"CCK-MC",MessageBoxButtons.OK,MessageBoxIcon.Warning);change.DialogResult=DialogResult.None;}
+                        }
+                        if(!changed)return null;
+                    }
+                    return user;
+                }
+                UiLanguage.Message("Nesprávne meno, heslo alebo neaktívny účet.","CCK-MC",MessageBoxButtons.OK,MessageBoxIcon.Warning);
                 if(++attempts>=5)return null;
-            }catch(Exception ex){MessageBox.Show("Účty sa nepodarilo načítať: "+ex.Message,"CCK-MC",MessageBoxButtons.OK,MessageBoxIcon.Error);return null;}
+            }catch(Exception ex){UiLanguage.Message("Účty sa nepodarilo načítať: "+ex.Message,"CCK-MC",MessageBoxButtons.OK,MessageBoxIcon.Error);return null;}
             login.ClearSecret("password");login.DialogResult=DialogResult.None;
         }
         return null;
@@ -83,7 +94,7 @@ internal sealed partial class MainWindow
                 if(role=="department"&&!AccountDepartments().Contains(dept))throw new InvalidDataException("Vyberte existujúce oddelenie.");
                 var pass=f.Secret("password");if(pass!=f.Secret("confirm"))throw new InvalidDataException("Heslá sa nezhodujú.");
                 Accounts.Create(currentUser.Name,new(f.Value("name"),role,dept,true),pass);Navigate("Používatelia");return;
-            }catch(Exception ex){MessageBox.Show(this,ex.Message,"CCK-MC",MessageBoxButtons.OK,MessageBoxIcon.Warning);f.DialogResult=DialogResult.None;}
+            }catch(Exception ex){UiLanguage.Message(this,ex.Message,"CCK-MC",MessageBoxButtons.OK,MessageBoxIcon.Warning);f.DialogResult=DialogResult.None;}
         }
     }
     void EditUser(AppUser user)
@@ -96,7 +107,7 @@ internal sealed partial class MainWindow
             try{var dept=user.Role=="department"?f.Value("dept"):"";bool active=f.Value("status")=="Aktívny";
                 if(user.Role=="department"&&!AccountDepartments().Contains(dept))throw new InvalidDataException("Vyberte existujúce oddelenie.");
                 Accounts.Update(currentUser.Name,user.Name,dept,active);Navigate("Používatelia");return;
-            }catch(Exception ex){MessageBox.Show(this,ex.Message,"CCK-MC",MessageBoxButtons.OK,MessageBoxIcon.Warning);f.DialogResult=DialogResult.None;}
+            }catch(Exception ex){UiLanguage.Message(this,ex.Message,"CCK-MC",MessageBoxButtons.OK,MessageBoxIcon.Warning);f.DialogResult=DialogResult.None;}
         }
     }
     void ResetUser(AppUser user)
@@ -110,6 +121,7 @@ internal sealed partial class MainWindow
     void MyAccountPage(TableLayoutPanel stack)
     {
         Put(stack,Note(currentUser.Name+" • "+RoleName(CurrentRole)+(CurrentRole=="department"?" • "+currentUser.Department:"")));
+        Put(stack,ActionButton("Nastavenia",()=>{Navigate("Nastavenia");return Task.CompletedTask;}));
         Put(stack,ActionButton("Zmeniť vlastné heslo",()=>{
             using var f=new EntryDialog("Zmena hesla",uiZoom);f.PasswordField("old","Pôvodné heslo *");f.PasswordField("password","Nové heslo *");f.PasswordField("confirm","Zopakujte heslo *");
             if(f.ShowDialog(this)!=DialogResult.OK)return Task.CompletedTask;

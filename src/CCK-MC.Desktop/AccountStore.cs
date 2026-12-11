@@ -34,15 +34,15 @@ internal sealed class AccountStore(string path)
     {using var c=Command(db,tx,"SELECT name,role,department,active FROM account WHERE name_key=$k",("$k",Key(name)));using var r=c.ExecuteReader();return r.Read()?Read(r):null;}
     static void Audit(SqliteConnection db,SqliteTransaction tx,string actor,string op,AppUser? before,AppUser after)
     =>Exec(db,tx,"INSERT INTO account_audit(time,actor,operation,old_value,new_value) VALUES($t,$a,$o,$b,$n)",("$t",DateTimeOffset.UtcNow.ToString("O")),("$a",actor),("$o",op),("$b",before==null?null:JsonSerializer.Serialize(before)),("$n",JsonSerializer.Serialize(after)));
-    static void Insert(SqliteConnection db,SqliteTransaction tx,AppUser u,string secret)
+    static void Insert(SqliteConnection db,SqliteTransaction tx,AppUser u,string secret,bool initialDev=false)
     {
-        ValidateSecret(secret);var salt=RandomNumberGenerator.GetBytes(32);
+        if(!(initialDev&&u.Role=="admin"&&u.Name=="admin"&&secret=="admin"))ValidateSecret(secret);var salt=RandomNumberGenerator.GetBytes(32);
         Exec(db,tx,"INSERT INTO account VALUES($k,$n,$r,$d,$a,$s,$h)",("$k",Key(u.Name)),("$n",u.Name),("$r",u.Role),("$d",u.Department),("$a",u.Active?1:0),("$s",salt),("$h",Hash(secret,salt)));
     }
-    internal void Bootstrap(string name,string secret)
+    internal void Bootstrap(string name,string secret,bool initialDev=false)
     {
         if(File.Exists(path))throw new InvalidOperationException("Účty už existujú.");
-        var u=Normalize(new(name,"admin","",true));ValidateSecret(secret);
+        var u=Normalize(new(name,"admin","",true));if(!(initialDev&&name=="admin"&&secret=="admin"))ValidateSecret(secret);
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
         var temp=path+"."+Guid.NewGuid().ToString("N")+".tmp";
         try{
@@ -55,7 +55,7 @@ internal sealed class AccountStore(string path)
                 CREATE TRIGGER account_audit_no_delete BEFORE DELETE ON account_audit BEGIN SELECT RAISE(ABORT,'Audit is append-only');END;
                 CREATE TRIGGER account_audit_no_update BEFORE UPDATE ON account_audit BEGIN SELECT RAISE(ABORT,'Audit is append-only');END;
                 """);
-                Insert(db,tx,u,secret);Audit(db,tx,u.Name,"bootstrap",null,u);tx.Commit();
+                Insert(db,tx,u,secret,initialDev);Audit(db,tx,u.Name,"bootstrap",null,u);tx.Commit();
             }
             File.Move(temp,path);
         }finally{if(File.Exists(temp))File.Delete(temp);}
@@ -133,6 +133,10 @@ internal sealed class AccountStore(string path)
             if(s.Authenticate("DemoDepartment",pass)!=null||s.Authenticate("DemoDepartment","New synthetic phrase 2026")==null)throw new Exception("Password reset regression.");
             s.Update("DemoAdmin","DemoDepartment","Demo B",false);
             if(s.Authenticate("DemoDepartment","New synthetic phrase 2026")!=null)throw new Exception("Inactive login accepted.");
+            var initial=new AccountStore(Path.Combine(dir,"initial.db"));initial.Bootstrap("admin","admin",initialDev:true);
+            if(initial.Authenticate("admin","admin")==null)throw new Exception("Initial login regression.");
+            initial.Change("admin","admin","New initial test phrase");
+            if(initial.Authenticate("admin","admin")!=null)throw new Exception("Initial password still accepted.");
             s.Change("DemoAdmin",pass,"New admin test phrase");
             if(s.Authenticate("DemoAdmin","New admin test phrase")==null)throw new Exception("Password change regression.");
         }finally{Directory.Delete(dir,true);}

@@ -40,7 +40,7 @@ internal sealed partial class MainWindow
         Put(stack,Note("Vyberte rolu a bloky, ktoré sa majú zobrazovať na jej úvodnej obrazovke. Nastavenie viditeľnosti nemení prístupové práva."));
         Put(stack,Note("DEV: profily sa používajú po lokálnom prihlásení. Oddelenie smie vidieť iba vlastné údaje; manažér kvality má správu účtov, nie automatický prístup k evidencii."));
         var role=new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList};
-        role.Items.AddRange(DashboardRoleNames.Cast<object>().ToArray());role.SelectedIndex=0;
+        role.Items.AddRange(DashboardRoleNames.Cast<object>().ToArray());role.SelectedIndex=0;UiLanguage.Choice(role);
         Put(stack,new Label{Text="Používateľská rola",AutoSize=true});Put(stack,role);
         CheckBox Item(string text){var box=new CheckBox{Text=text,AutoSize=true,Margin=new Padding(0,6,0,6)};Put(stack,box);return box;}
         var warnings=Item("Dôležité upozornenia (po termíne a končiace)");

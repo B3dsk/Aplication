@@ -117,7 +117,7 @@ internal sealed partial class MainWindow
         using var alerts=AlertData(terms,DateOnly.FromDateTime(DateTime.Today),alertWeeks);
         var choices=new[]{"Všetky upozornenia","Po termíne","Končí kalibrácia","Neurčený termín"};
         var status=new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList,Width=245};
-        status.Items.AddRange(choices.Cast<object>().ToArray());
+        status.Items.AddRange(choices.Cast<object>().ToArray());UiLanguage.Choice(status);
         status.SelectedIndex=Math.Max(0,Array.IndexOf(choices,alertFilter));
         var departments=new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList,Width=245};
         departments.Items.Add("Všetky oddelenia");
@@ -126,7 +126,7 @@ internal sealed partial class MainWindow
         var filterRow=new FlowLayoutPanel{AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,WrapContents=true};
         filterRow.Controls.Add(status);filterRow.Controls.Add(departments);
         filterRow.Controls.Add(ActionButton("Použiť filtre / obnoviť",()=>{
-            alertFilter=status.Text;alertDepartment=departments.SelectedIndex==0?"":departments.Text;Navigate("Upozornenia");return Task.CompletedTask;
+            alertFilter=Convert.ToString(status.SelectedItem)??"Všetky upozornenia";alertDepartment=departments.SelectedIndex==0?"":departments.Text;Navigate("Upozornenia");return Task.CompletedTask;
         }));Put(stack,filterRow);
         var selected=alerts.Clone();
         foreach(var r in OrderedAlerts(alerts))

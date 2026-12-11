@@ -96,7 +96,7 @@ internal sealed partial class MainWindow
             if(testMode||mailWorking)return;
             var options=ReadOptions(true);
             var password=pass.Text.Length>0?pass.Text:Environment.GetEnvironmentVariable("CCKMC_SMTP_PASSWORD")??"";
-            if(MessageBox.Show(this,"Odoslať skúšobnú správu na: "+string.Join("; ",options.Recipients)+"?","CCK-MC",MessageBoxButtons.YesNo,MessageBoxIcon.Question)!=DialogResult.Yes)return;
+            if(UiLanguage.Message(this,"Odoslať skúšobnú správu na: "+string.Join("; ",options.Recipients)+"?","CCK-MC",MessageBoxButtons.YesNo,MessageBoxIcon.Question)!=DialogResult.Yes)return;
             mailWorking=true;
             try{
                 await SendMail(options,password,"CCK-MC – test upozornení","Toto je skúšobná správa bez údajov meradiel.");

@@ -36,7 +36,7 @@ internal sealed partial class MainWindow
             if(options.Directory!=null)activeDataDirectory=ValidateLocalDirectory(options.Directory);
             sharePointLink=IsSharePointLink(options.SharePointLink)?options.SharePointLink:"";
         }catch(Exception ex){
-            MessageBox.Show(this,"Konfiguráciu zdroja nemožno načítať: "+ex.Message+"\r\nPoužíva sa pôvodný lokálny priečinok. Skontrolujte Nastavenia.","CCK-MC",MessageBoxButtons.OK,MessageBoxIcon.Warning);
+            UiLanguage.Message(this,"Konfiguráciu zdroja nemožno načítať: "+ex.Message+"\r\nPoužíva sa pôvodný lokálny priečinok. Skontrolujte Nastavenia.","CCK-MC",MessageBoxButtons.OK,MessageBoxIcon.Warning);
         }
     }
     void SaveDataOptions(string? directory,string link)
@@ -65,7 +65,7 @@ internal sealed partial class MainWindow
         CheckDataIdle();
         var source=picker.FileName;
         var old=Database;
-        if(File.Exists(old)&&MessageBox.Show(this,"Vytvorí sa nová evidencia z vybraného Excelu. Pôvodná DB vrátane certifikátov a auditu ostane na pôvodnej ceste: "+old+"\r\nPokračovať?","Reset databázy – DEV",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
+        if(File.Exists(old)&&UiLanguage.Message(this,"Vytvorí sa nová evidencia z vybraného Excelu. Pôvodná DB vrátane certifikátov a auditu ostane na pôvodnej ceste: "+old+"\r\nPokračovať?","Reset databázy – DEV",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
         CheckDataIdle();
         busy=true;tools.Enabled=false;surface.Enabled=false;state.Text="Overujem a importujem Excel...";
         string? created=null;bool switched=false;
@@ -83,7 +83,7 @@ internal sealed partial class MainWindow
             state.Text=$"Import úspešný: {result.Instruments} meradiel, {result.Receipts} príjmov, {result.CalibrationHistory} kalibrácií. "+mirrorStatus;
             var report=state.Text;
             busy=false;Navigate("Dashboard");state.Text=report;
-            MessageBox.Show(this,report+"\r\nNová DB: "+target+(File.Exists(old)?"\r\nPôvodná DB zachovaná: "+old:""),"Import dokončený",MessageBoxButtons.OK,MessageBoxIcon.Information);
+            UiLanguage.Message(this,report+"\r\nNová DB: "+target+(File.Exists(old)?"\r\nPôvodná DB zachovaná: "+old:""),"Import dokončený",MessageBoxButtons.OK,MessageBoxIcon.Information);
         }
         catch
         {
@@ -106,7 +106,7 @@ internal sealed partial class MainWindow
             CheckDataIdle();
             var folder=ValidateLocalDirectory(picker.SelectedPath);
             var dbPath=Path.Combine(folder,"CCK-MC.db");
-            if(MessageBox.Show(this,"Prepnúť evidenciu na "+dbPath+"? Pôvodná DB sa nekopíruje ani nemaže. Nepoužívajte synchronizovaný priečinok.","CCK-MC",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return Task.CompletedTask;
+            if(UiLanguage.Message(this,"Prepnúť evidenciu na "+dbPath+"? Pôvodná DB sa nekopíruje ani nemaže. Nepoužívajte synchronizovaný priečinok.","CCK-MC",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return Task.CompletedTask;
             CheckDataIdle();
             if(File.Exists(dbPath)){
                 using var db=new SqliteConnection(new SqliteConnectionStringBuilder{DataSource=dbPath,Mode=SqliteOpenMode.ReadOnly,Pooling=false}.ToString());

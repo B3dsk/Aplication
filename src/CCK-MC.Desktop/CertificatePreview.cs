@@ -47,7 +47,7 @@ internal static class CertificatePreview
                     viewer.CoreWebView2.Settings.AreDefaultContextMenusEnabled = false;
                     viewer.Source = new Uri(path);
                 } catch (Exception ex) {
-                    MessageBox.Show(dialog, "PDF náhľad nie je dostupný: " + ex.Message, "CCK-MC", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    UiLanguage.Message(dialog, "PDF náhľad nie je dostupný: " + ex.Message, "CCK-MC", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                     dialog.Close();
                 }
             };

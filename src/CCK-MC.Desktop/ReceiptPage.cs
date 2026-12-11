@@ -26,7 +26,7 @@ internal sealed partial class MainWindow
         using var orphan=Query("SELECT r.receipt_number AS 'Číslo príjmu',r.instrument_name AS 'Meradlo',r.quantity AS 'Počet',r.workflow_state AS 'Pôvodný stav' FROM receipt r WHERE r.quantity<>(SELECT COUNT(*) FROM receipt_instrument ri WHERE ri.receipt_id=r.id)");
         if(orphan.Rows.Count>0)Put(stack,Note("Pozor: "+orphan.Rows.Count+" importovaných príjmov má nesúlad počtu a väzieb. Vyžadujú ručné overenie."));
         var filter=new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList,Width=200};
-        filter.Items.AddRange(["Otvorené","Všetky","Vydané / stornované"]);filter.SelectedItem=receiptFilter;
+        filter.Items.AddRange(["Otvorené","Všetky","Vydané / stornované"]);filter.SelectedItem=receiptFilter;UiLanguage.Choice(filter);
         var searchBox=new TextBox{PlaceholderText="Číslo príjmu, ID alebo názov",Width=250};
         var filtersRow=new FlowLayoutPanel{AutoSize=true,WrapContents=true};filtersRow.Controls.Add(filter);filtersRow.Controls.Add(searchBox);Put(stack,filtersRow);
         var data=all.Copy();data.Columns.Add("Stav",typeof(string));data.Columns.Add("Metrologický stav",typeof(string));
@@ -37,7 +37,7 @@ internal sealed partial class MainWindow
         view.DataBindingComplete+=(s,e)=>HideInternal();
         void Filter()
         {
-            receiptFilter=filter.Text;
+            receiptFilter=Convert.ToString(filter.SelectedItem)??"Otvorené";
             string status=receiptFilter=="Otvorené"?"code NOT IN ('released','cancelled')":receiptFilter=="Vydané / stornované"?"code IN ('released','cancelled')":"1=1";
             // Literal substring matching avoids DataView expression metacharacters.
             var raw=searchBox.Text.Trim();
@@ -58,7 +58,7 @@ internal sealed partial class MainWindow
         actions.Controls.Add(ActionButton("Vydať meradlo",()=>ReceiptReleaseForm(Pick())));
         actions.Controls.Add(ActionButton("História",()=>{ReceiptHistory(Pick());return Task.CompletedTask;}));
         Put(stack,actions);Put(stack,view);HideInternal();Filter();
-        view.CellDoubleClick+=async(s,e)=>{if(e.RowIndex<0||busy)return;try{await EditReceiptForm(Pick());}catch(Exception ex){MessageBox.Show(this,ex.Message,"CCK-MC");}};
+        view.CellDoubleClick+=async(s,e)=>{if(e.RowIndex<0||busy)return;try{await EditReceiptForm(Pick());}catch(Exception ex){UiLanguage.Message(this,ex.Message,"CCK-MC");}};
         view.Disposed+=(s,e)=>data.Dispose();
     }
     static string MetroText(string s)=>s switch{"valid"=>"Platné","failed"=>"NEVYHOVUJE – NEPOUŽÍVAŤ","restricted"=>"Obmedzené použitie","invalid"=>"Neplatné","in_calibration"=>"V kalibrácii","retired"=>"Vyradené",_=>"Neoverené"};
@@ -68,7 +68,7 @@ internal sealed partial class MainWindow
         while(f.ShowDialog(this)==DialogResult.OK)
         {
             try{var write=capture();await AfterWrite(write);return;}
-            catch(Exception ex){MessageBox.Show(this,ex.Message,"CCK-MC",MessageBoxButtons.OK,MessageBoxIcon.Warning);f.DialogResult=DialogResult.None;}
+            catch(Exception ex){UiLanguage.Message(this,ex.Message,"CCK-MC",MessageBoxButtons.OK,MessageBoxIcon.Warning);f.DialogResult=DialogResult.None;}
         }
     }
     Task NewReceipt()=>NewReceiptCore(false);
@@ -79,7 +79,7 @@ internal sealed partial class MainWindow
         string? created=null;
         if(createNew||initial.Rows.Count==0)
         {
-            if(!createNew&&MessageBox.Show(this,"Nie sú dostupné meradlá. Založiť nové meradlo a pokračovať príjmom?","Nový príjem",MessageBoxButtons.YesNo,MessageBoxIcon.Question)!=DialogResult.Yes)return;
+            if(!createNew&&UiLanguage.Message(this,"Nie sú dostupné meradlá. Založiť nové meradlo a pokračovať príjmom?","Nový príjem",MessageBoxButtons.YesNo,MessageBoxIcon.Question)!=DialogResult.Yes)return;
             created=await CreateInstrumentFromForm();
             if(created==null)return;
         }
@@ -99,7 +99,7 @@ internal sealed partial class MainWindow
             try{
                 var x=new ReceiptInput(f.CheckedValues("assets").Select(k=>map[k]).ToArray(),f.Date("date"),f.Value("handed"),f.Value("received"),f.Value("action"),f.Value("condition"),f.Value("damage"),f.Value("notes"));
                 await AfterWrite(()=>LocalRecords.AddReceipt(Database,x));return;
-            }catch(Exception ex){MessageBox.Show(this,ex.Message,"CCK-MC",MessageBoxButtons.OK,MessageBoxIcon.Warning);f.DialogResult=DialogResult.None;}
+            }catch(Exception ex){UiLanguage.Message(this,ex.Message,"CCK-MC",MessageBoxButtons.OK,MessageBoxIcon.Warning);f.DialogResult=DialogResult.None;}
         }
     }
     static long RId(DataRow r)=>Convert.ToInt64(r["rid"]);static long IId(DataRow r)=>Convert.ToInt64(r["iid"]);static long Rev(DataRow r)=>Convert.ToInt64(r["rev"]);

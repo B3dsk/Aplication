@@ -28,6 +28,7 @@ internal static class DesktopProgram
                 return 1;
             }
         }
+        UiLanguage.Load();
         var user=MainWindow.SignIn();
         if(user==null)return 0;
         LocalRecords.SessionActor=user.Name;
@@ -45,7 +46,7 @@ internal sealed partial class MainWindow : Form
     readonly TableLayoutPanel layout = new() { Dock=DockStyle.Fill, ColumnCount=1, RowCount=4, Margin=Padding.Empty, Padding=Padding.Empty };
     readonly TableLayoutPanel header = new() { Dock=DockStyle.Fill, AutoSize=true, AutoSizeMode=AutoSizeMode.GrowAndShrink, ColumnCount=1, RowCount=2, BackColor=Navy, Padding=new Padding(16,12,16,12), Margin=Padding.Empty };
     readonly Label title = new() { Text="VCK Metrology Center", AutoSize=true, ForeColor=Color.White, Margin=new Padding(0,0,0,3) };
-    readonly Label subtitle = new() { Text="CCK-MC  •  v0.6.2 DEV  •  Lokálny testovací režim", AutoSize=true, ForeColor=Color.FromArgb(220,232,241), Margin=Padding.Empty };
+    readonly Label subtitle = new() { Text="CCK-MC  •  v0.6.3 DEV  •  Lokálny testovací režim", AutoSize=true, ForeColor=Color.FromArgb(220,232,241), Margin=Padding.Empty };
     readonly TableLayoutPanel tools = new() { Dock=DockStyle.Fill, AutoSize=true, AutoSizeMode=AutoSizeMode.GrowAndShrink, ColumnCount=1, RowCount=2, Padding=new Padding(12,6,12,6), Margin=Padding.Empty, BackColor=Color.FromArgb(239,244,248) };
     readonly FlowLayoutPanel bar = new() { Dock=DockStyle.Fill, AutoSize=true, AutoSizeMode=AutoSizeMode.GrowAndShrink, WrapContents=true, Margin=Padding.Empty, Padding=Padding.Empty };
     readonly FlowLayoutPanel filters = new() { Dock=DockStyle.Fill, AutoSize=true, AutoSizeMode=AutoSizeMode.GrowAndShrink, WrapContents=true, Margin=Padding.Empty, Padding=Padding.Empty };
@@ -69,10 +70,10 @@ internal sealed partial class MainWindow : Form
     {
         this.testMode=testMode;
         currentUser=testMode?new AppUser("DemoAdmin","admin","",true):user??throw new UnauthorizedAccessException("Prihlásenie je povinné.");
-        subtitle.Text="CCK-MC • 0.6.2 DEV • "+currentUser.Name+" • "+RoleName(CurrentRole);
+        subtitle.Text="CCK-MC • 0.6.3 DEV • "+currentUser.Name+" • "+UiLanguage.T(RoleName(CurrentRole));
         SuspendLayout();
         AutoScaleMode=AutoScaleMode.None;
-        Text="VCK Metrology Center | CCK-MC 0.6.2 DEV";
+        Text="VCK Metrology Center | CCK-MC 0.6.3 DEV";
         ClientSize=new Size(1160,700);
         MinimumSize=new Size(640,450);
         StartPosition=FormStartPosition.CenterScreen;
@@ -122,6 +123,7 @@ internal sealed partial class MainWindow : Form
         ResumeLayout(true);
         if(!testMode){Directory.CreateDirectory(root);LoadDataSettings();LoadAlertSettings();LoadMailSettings();LoadDashboardProfiles();LoadMenuProfiles();LoadSidebarWidth();LoadZoom();if(CanWrite)StartMirrorTimer();if(IsAdmin)StartMailTimer();StartSidebarTimer();}
         Navigate("Dashboard");
+        UiLanguage.Apply(this);
     }
 
     Font MakeFont(float points,FontStyle style=FontStyle.Regular)
@@ -180,7 +182,7 @@ internal sealed partial class MainWindow : Form
         b.Click+=async(s,e)=>{
             if(busy)return;
             try{await action();}
-            catch(Exception ex){MessageBox.Show(this,ex.Message,"CCK-MC",MessageBoxButtons.OK,MessageBoxIcon.Error);}
+            catch(Exception ex){UiLanguage.Message(this,ex.Message,"CCK-MC",MessageBoxButtons.OK,MessageBoxIcon.Error);}
         };
     }
 
@@ -211,7 +213,7 @@ internal sealed partial class MainWindow : Form
             cmd.Parameters.AddWithValue("$q",search.Text.Trim());BindScope(cmd);
             using var reader=cmd.ExecuteReader();var table=new DataTable();table.Load(reader);
             AddNextCalibration(table);
-            grid.DataSource=table;
+            grid.DataSource=table;UiLanguage.Apply(grid);
             var next=grid.Columns["Nasledujúca kalibrácia"];
             if(next!=null){next.DefaultCellStyle.Format="dd.MM.yyyy";next.DefaultCellStyle.NullValue="Neurčená";next.SortMode=DataGridViewColumnSortMode.Automatic;}
             if(table.Rows.Count==0)ShowEmpty("Žiadne meradlá nezodpovedajú aktuálnemu vyhľadávaniu.");
@@ -275,6 +277,7 @@ internal sealed partial class MainWindow : Form
         VerifySidebarSizing();
         VerifyWorkspaceDesign();
         AccountStore.Verify();
+        UiLanguage.Verify();
         VerifyRolePolicy();
         Navigate("Meradlá");
         foreach(var width in new[]{900,1160})

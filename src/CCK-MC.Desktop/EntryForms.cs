@@ -83,7 +83,7 @@ internal sealed partial class MainWindow
             Section("Základné údaje");
             ApplyMetrics(96);
             ResumeLayout(true);
-            Shown+=(s,e)=>{ApplyMetrics(DeviceDpi);FitToScreen(true);RefreshSelectedFonts();};
+            Shown+=(s,e)=>{UiLanguage.Apply(this);ApplyMetrics(DeviceDpi);FitToScreen(true);RefreshSelectedFonts();};
             sections.SelectedIndexChanged+=(s,e)=>{if(IsHandleCreated&&!applyingMetrics)BeginInvoke(new Action(()=>{if(!IsDisposed)RefreshSelectedFonts();}));};
             DpiChanged+=(s,e)=>BeginInvoke(new Action(()=>{if(!IsDisposed){ApplyMetrics(DeviceDpi);FitToScreen(false);}}));
             FormClosing+=(s,e)=>{
@@ -95,7 +95,7 @@ internal sealed partial class MainWindow
                     for(Control? parent=control;parent!=null;parent=parent.Parent)
                         if(parent is TabPage tab){sections.SelectedTab=tab;break;}
                     control.Focus();
-                    MessageBox.Show(this,"Vyplňte povinné pole: "+caption.Replace("*","").Trim(),"CCK-MC",MessageBoxButtons.OK,MessageBoxIcon.Warning);
+                    UiLanguage.Message(this,"Vyplňte povinné pole: "+caption.Replace("*","").Trim(),"CCK-MC",MessageBoxButtons.OK,MessageBoxIcon.Warning);
                     return;
                 }
             };
@@ -202,7 +202,9 @@ internal sealed partial class MainWindow
             var c=new ComboBox{DropDownStyle=editable?ComboBoxStyle.DropDown:ComboBoxStyle.DropDownList};
             c.Items.AddRange(options.Cast<object>().ToArray());
             if(initial!=null)c.Text=initial;else if(c.Items.Count>0)c.SelectedIndex=0;
-            AddField(key,label,c);return c;
+            AddField(key,label,c);
+            if(!editable&&key is ("usage" or "mode" or "result" or "kind" or "action" or "condition" or "state" or "cal" or "ack" or "role" or "status"))UiLanguage.Choice(c);
+            return c;
         }
         public void DateField(string key,string label)=>AddField(key,label,new DateTimePicker{Format=DateTimePickerFormat.Custom,CustomFormat="dd.MM.yyyy",MaxDate=DateTime.Today,Value=DateTime.Today});
         public void FileField(string key,string label)
@@ -216,7 +218,7 @@ internal sealed partial class MainWindow
         public void PasswordField(string key,string label)=>AddField(key,label,new TextBox{UseSystemPasswordChar=true,MaxLength=256});
         public string Secret(string key)=>values[key].Text;
         public void ClearSecret(string key)=>values[key].Text="";
-        public string Value(string key)=>values[key].Text.Trim();
+        public string Value(string key)=>(values[key] is ComboBox c&&c.DropDownStyle==ComboBoxStyle.DropDownList&&c.SelectedItem is string raw?raw:values[key].Text).Trim();
         public DateOnly Date(string key)=>DateOnly.FromDateTime(((DateTimePicker)values[key]).Value);
         public int? Interval(string key)
         {
@@ -310,7 +312,7 @@ internal sealed partial class MainWindow
                 var path=Database;
                 await AfterWrite(()=>LocalRecords.AddInstrument(path,x));
                 return x.Asset.Trim().Normalize().ToUpperInvariant();
-            }catch(Exception ex){MessageBox.Show(this,ex.Message,"CCK-MC",MessageBoxButtons.OK,MessageBoxIcon.Warning);f.DialogResult=DialogResult.None;}
+            }catch(Exception ex){UiLanguage.Message(this,ex.Message,"CCK-MC",MessageBoxButtons.OK,MessageBoxIcon.Warning);f.DialogResult=DialogResult.None;}
         }
         return null;
     }

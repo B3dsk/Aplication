@@ -85,7 +85,7 @@ internal sealed partial class MainWindow
         resizingSidebar=true;
         try{
             var profile=MenuFor(CurrentRole);
-            var shown=profile.Modules.Append("Dashboard").Append("Admin zóna").Append("Používatelia").Append("Môj účet");
+            var shown=profile.Modules.Append("Dashboard").Append("Admin zóna").Append("Používatelia").Append("Môj účet").Select(UiLanguage.T);
             int measured=shown.Select(x=>TextRenderer.MeasureText(x,font).Width+38).DefaultIfEmpty(130).Max();
             int dpi=Math.Max(96,DeviceDpi);
             int autoWidth=Math.Max((int)(220*factor*dpi/96f),measured+22);
@@ -187,7 +187,7 @@ internal sealed partial class MainWindow
         Put(stack,ActionButton("Späť do Admin zóny",()=>{Navigate("Admin zóna");return Task.CompletedTask;}));
         Put(stack,Note("Vyberte položky bočného menu pre konkrétnu rolu. Admin profil sa prejaví hneď po uložení. Profily sa použijú po prihlásení. Viditeľnosť menu nie je samotné oprávnenie."));
         var role=new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList};
-        role.Items.AddRange(DashboardRoleNames.Cast<object>().ToArray());role.SelectedIndex=0;
+        role.Items.AddRange(DashboardRoleNames.Cast<object>().ToArray());role.SelectedIndex=0;UiLanguage.Choice(role);
         Put(stack,new Label{Text="Používateľská rola",AutoSize=true});Put(stack,role);
         Put(stack,Note("Dashboard je pevná domovská stránka. Admin zóna je pevný vstup pre administrátora."));
         var boxes=new Dictionary<string,CheckBox>();
