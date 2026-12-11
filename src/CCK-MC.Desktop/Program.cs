@@ -33,7 +33,7 @@ internal static class DesktopProgram
     }
 }
 
-internal sealed class MainWindow : Form
+internal sealed partial class MainWindow : Form
 {
     static readonly Color Navy = Color.FromArgb(24,59,86);
     static readonly Color Ink = Color.FromArgb(25,42,55);
@@ -42,7 +42,7 @@ internal sealed class MainWindow : Form
     readonly TableLayoutPanel layout = new() { Dock=DockStyle.Fill, ColumnCount=1, RowCount=4, Margin=Padding.Empty, Padding=Padding.Empty };
     readonly TableLayoutPanel header = new() { Dock=DockStyle.Fill, AutoSize=true, AutoSizeMode=AutoSizeMode.GrowAndShrink, ColumnCount=1, RowCount=2, BackColor=Navy, Padding=new Padding(16,12,16,12), Margin=Padding.Empty };
     readonly Label title = new() { Text="VCK Metrology Center", AutoSize=true, ForeColor=Color.White, Margin=new Padding(0,0,0,3) };
-    readonly Label subtitle = new() { Text="CCK-MC  •  v0.3.2 DEV  •  Lokálny testovací režim", AutoSize=true, ForeColor=Color.FromArgb(220,232,241), Margin=Padding.Empty };
+    readonly Label subtitle = new() { Text="CCK-MC  •  v0.4.0 DEV  •  Lokálny testovací režim", AutoSize=true, ForeColor=Color.FromArgb(220,232,241), Margin=Padding.Empty };
     readonly TableLayoutPanel tools = new() { Dock=DockStyle.Fill, AutoSize=true, AutoSizeMode=AutoSizeMode.GrowAndShrink, ColumnCount=1, RowCount=2, Padding=new Padding(12,6,12,6), Margin=Padding.Empty, BackColor=Color.FromArgb(239,244,248) };
     readonly FlowLayoutPanel bar = new() { Dock=DockStyle.Fill, AutoSize=true, AutoSizeMode=AutoSizeMode.GrowAndShrink, WrapContents=true, Margin=Padding.Empty, Padding=Padding.Empty };
     readonly FlowLayoutPanel filters = new() { Dock=DockStyle.Fill, AutoSize=true, AutoSizeMode=AutoSizeMode.GrowAndShrink, WrapContents=true, Margin=Padding.Empty, Padding=Padding.Empty };
@@ -67,7 +67,7 @@ internal sealed class MainWindow : Form
         SuspendLayout();
         AutoScaleDimensions=new SizeF(96,96);
         AutoScaleMode=AutoScaleMode.Dpi;
-        Text="VCK Metrology Center | CCK-MC 0.3.2 DEV";
+        Text="VCK Metrology Center | CCK-MC 0.4.0 DEV";
         ClientSize=new Size(1160,700);
         MinimumSize=new Size(640,450);
         StartPosition=FormStartPosition.CenterScreen;
@@ -88,25 +88,25 @@ internal sealed class MainWindow : Form
         content.Controls.Add(grid);content.Controls.Add(empty);
         footer.Controls.Add(state);
         layout.Controls.Add(header,0,0);layout.Controls.Add(tools,0,1);layout.Controls.Add(content,0,2);layout.Controls.Add(footer,0,3);
-        Controls.Add(layout);
+        BuildShell();
         Add("Import XLSX",Import);
-        Add("Obnoviť",()=>{LoadRows();return Task.CompletedTask;});
+        Add("Obnoviť",()=>{Navigate(page);return Task.CompletedTask;});
         Add("Vytvoriť Excel",async()=>await Run(()=>ExcelMirror.Publish(Database,Mirror)));
         Add("Otvoriť Excel",()=>{
             var path=Path.Combine(Mirror,"CCK-MC_Evidencia.xlsx");
             if(!File.Exists(path))throw new IOException("Najprv vytvorte Excel.");
             Process.Start(new ProcessStartInfo(path){UseShellExecute=true});return Task.CompletedTask;
         });
-        filters.Controls.Add(search);filters.Controls.Add(zoomLabel);filters.Controls.Add(zoom);
+        filters.Controls.Add(search);
         foreach(var value in scales)zoom.Items.Add(value+" %");
         zoom.SelectedIndex=Array.IndexOf(scales,100);
         zoom.SelectedIndexChanged+=(s,e)=>{if(zoom.SelectedIndex>=0)ApplyZoom(scales[zoom.SelectedIndex]);};
-        search.TextChanged+=(s,e)=>{if(!busy&&!testMode)LoadRows();};
+        search.TextChanged+=(s,e)=>{if(!busy&&!testMode&&page=="Meradlá")LoadRows();};
         layout.SizeChanged+=(s,e)=>UpdateTextWidths();
         DpiChanged+=(s,e)=>BeginInvoke(new Action(()=>{UpdateTextWidths();layout.PerformLayout();}));
         Shown+=(s,e)=>{
             UpdateTextWidths();
-            if(!testMode)LoadRows();
+            if(!testMode)Navigate("Dashboard");
         };
         grid.ColumnHeadersDefaultCellStyle.BackColor=Navy;
         grid.ColumnHeadersDefaultCellStyle.ForeColor=Color.White;
@@ -125,6 +125,7 @@ internal sealed class MainWindow : Form
         ApplyZoom(100);
         ResumeLayout(true);
         if(!testMode)Directory.CreateDirectory(root);
+        Navigate("Dashboard");
     }
 
     Font MakeFont(float points,FontStyle style=FontStyle.Regular)
@@ -140,6 +141,7 @@ internal sealed class MainWindow : Form
         // Font zoom is independent of the OS DPI; auto-sized rows follow measured text.
         float factor=percent/100f;
         var body=MakeFont(10.5f*factor);
+        shell.Font=body;
         layout.Font=body;
         title.Font=MakeFont(19f*factor,FontStyle.Bold);
         subtitle.Font=MakeFont(10f*factor);
@@ -148,6 +150,7 @@ internal sealed class MainWindow : Form
         grid.Font=body;
         grid.DefaultCellStyle.Font=body;
         grid.ColumnHeadersDefaultCellStyle.Font=MakeFont(10.5f*factor,FontStyle.Bold);
+        ApplyShellZoom(body,factor);
         search.Width=Math.Min(Math.Max(180,TextRenderer.MeasureText("ID, názov alebo sériové číslo",body).Width+36),Math.Max(180,layout.ClientSize.Width-60));
         zoom.Width=Math.Max(88,TextRenderer.MeasureText("200 %",body).Width+36);
         UpdateTextWidths();
@@ -193,7 +196,7 @@ internal sealed class MainWindow : Form
     async Task Run(Func<string> job)
     {
         busy=true;tools.Enabled=false;state.Text="Spracúvam...";
-        try{var message=await Task.Run(job);LoadRows();state.Text=message;}
+        try{var message=await Task.Run(job);Navigate(page);state.Text=message;}
         finally{busy=false;tools.Enabled=true;}
     }
 
@@ -267,6 +270,7 @@ internal sealed class MainWindow : Form
     internal void VerifyLayout()
     {
         VerifyCalibrationColumn();
+        Navigate("Meradlá");
         foreach(var width in new[]{900,1160})
         foreach(var percent in new[]{80,100,125,150,200})
         {
@@ -274,7 +278,7 @@ internal sealed class MainWindow : Form
             zoom.SelectedIndex=Array.IndexOf(scales,percent);
             state.Text="Testovací režim – importujte anonymizovaný Excel.";
             UpdateTextWidths();PerformLayout();layout.PerformLayout();Application.DoEvents();
-            foreach(var label in new[]{title,subtitle,state,zoomLabel})
+            foreach(var label in new[]{title,subtitle,state})
             {
                 if(label.Height<label.GetPreferredSize(new Size(label.Width,0)).Height)
                     throw new InvalidOperationException($"Clipped text: {label.Text} at {percent}% / {width}");
