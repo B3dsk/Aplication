@@ -14,9 +14,14 @@ public static class Program
         try
         {
             if(args is ["self-test"]) { SelfTest(); return 0; }
+            if(args is ["excel-mirror",var database,var directory])
+            {
+                Console.WriteLine(ExcelMirror.Publish(database,directory));
+                return 0;
+            }
             if(!(args is ["preview",_] || args is ["import",_,_]))
             {
-                Console.WriteLine("CCK-MC DEV | preview <workbook.xlsx> | import <workbook.xlsx> <new.db> | self-test");
+                Console.WriteLine("CCK-MC DEV | preview <workbook.xlsx> | import <workbook.xlsx> <new.db> | excel-mirror <database.db> <dedicated-directory> | self-test");
                 return 2;
             }
             var input=new FileInfo(args[1]);
