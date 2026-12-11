@@ -1,4 +1,5 @@
 using System.Data;
+using System.Globalization;
 using System.Diagnostics;
 using CckMc;
 using Microsoft.Data.Sqlite;
@@ -41,7 +42,7 @@ internal sealed class MainWindow : Form
     readonly TableLayoutPanel layout = new() { Dock=DockStyle.Fill, ColumnCount=1, RowCount=4, Margin=Padding.Empty, Padding=Padding.Empty };
     readonly TableLayoutPanel header = new() { Dock=DockStyle.Fill, AutoSize=true, AutoSizeMode=AutoSizeMode.GrowAndShrink, ColumnCount=1, RowCount=2, BackColor=Navy, Padding=new Padding(16,12,16,12), Margin=Padding.Empty };
     readonly Label title = new() { Text="VCK Metrology Center", AutoSize=true, ForeColor=Color.White, Margin=new Padding(0,0,0,3) };
-    readonly Label subtitle = new() { Text="CCK-MC  •  v0.3.1 DEV  •  Lokálny testovací režim", AutoSize=true, ForeColor=Color.FromArgb(220,232,241), Margin=Padding.Empty };
+    readonly Label subtitle = new() { Text="CCK-MC  •  v0.3.2 DEV  •  Lokálny testovací režim", AutoSize=true, ForeColor=Color.FromArgb(220,232,241), Margin=Padding.Empty };
     readonly TableLayoutPanel tools = new() { Dock=DockStyle.Fill, AutoSize=true, AutoSizeMode=AutoSizeMode.GrowAndShrink, ColumnCount=1, RowCount=2, Padding=new Padding(12,6,12,6), Margin=Padding.Empty, BackColor=Color.FromArgb(239,244,248) };
     readonly FlowLayoutPanel bar = new() { Dock=DockStyle.Fill, AutoSize=true, AutoSizeMode=AutoSizeMode.GrowAndShrink, WrapContents=true, Margin=Padding.Empty, Padding=Padding.Empty };
     readonly FlowLayoutPanel filters = new() { Dock=DockStyle.Fill, AutoSize=true, AutoSizeMode=AutoSizeMode.GrowAndShrink, WrapContents=true, Margin=Padding.Empty, Padding=Padding.Empty };
@@ -66,7 +67,7 @@ internal sealed class MainWindow : Form
         SuspendLayout();
         AutoScaleDimensions=new SizeF(96,96);
         AutoScaleMode=AutoScaleMode.Dpi;
-        Text="VCK Metrology Center | CCK-MC 0.3.1 DEV";
+        Text="VCK Metrology Center | CCK-MC 0.3.2 DEV";
         ClientSize=new Size(1160,700);
         MinimumSize=new Size(640,450);
         StartPosition=FormStartPosition.CenterScreen;
@@ -212,15 +213,60 @@ internal sealed class MainWindow : Form
             db.Open();using var cmd=db.CreateCommand();
             cmd.CommandText="SELECT i.asset_id AS 'ID',i.name AS 'Meradlo',i.manufacturer AS 'Výrobca',i.serial AS 'Sériové číslo',d.name AS 'Oddelenie',i.last_calibration AS 'Posledná kalibrácia',i.interval_months AS 'Interval (mesiace)',i.metrological_state AS 'Stav',i.needs_review AS 'Kontrola' FROM instrument i JOIN department d ON d.id=i.department_id WHERE instr(lower(i.asset_id||' '||i.name||' '||coalesce(i.serial,'')),lower($q))>0 OR $q='' ORDER BY i.asset_id";
             cmd.Parameters.AddWithValue("$q",search.Text.Trim());
-            using var reader=cmd.ExecuteReader();var table=new DataTable();table.Load(reader);grid.DataSource=table;
+            using var reader=cmd.ExecuteReader();var table=new DataTable();table.Load(reader);
+            AddNextCalibration(table);
+            grid.DataSource=table;
+            var next=grid.Columns["Nasledujúca kalibrácia"];
+            if(next!=null){next.DefaultCellStyle.Format="dd.MM.yyyy";next.DefaultCellStyle.NullValue="Neurčená";next.SortMode=DataGridViewColumnSortMode.Automatic;}
             if(table.Rows.Count==0)ShowEmpty("Žiadne meradlá nezodpovedajú aktuálnemu vyhľadávaniu.");
             else{empty.Visible=false;grid.Visible=true;grid.BringToFront();}
             state.Text=$"Zobrazených meradiel: {table.Rows.Count} | iba testovacie údaje";
         }catch(Exception ex){ShowEmpty("Chyba pri načítaní databázy.");state.Text="Chyba databázy: "+ex.Message;}
     }
 
+    internal static void AddNextCalibration(DataTable table)
+    {
+        var next=table.Columns.Add("Nasledujúca kalibrácia",typeof(DateTime));
+        next.SetOrdinal(table.Columns["Interval (mesiace)"]!.Ordinal+1);
+        foreach(DataRow row in table.Rows)
+        {
+            var dateText=Convert.ToString(row["Posledná kalibrácia"],CultureInfo.InvariantCulture);
+            var monthsText=Convert.ToString(row["Interval (mesiace)"],CultureInfo.InvariantCulture);
+            if(!DateOnly.TryParseExact(dateText,"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out var last)
+                || !int.TryParse(monthsText,NumberStyles.Integer,CultureInfo.InvariantCulture,out var months)
+                || months<1 || months>1200) continue;
+            try
+            {
+                var due=CckMc.Program.NextCalibration(last,months);
+                if(due.HasValue)row[next]=due.Value.ToDateTime(TimeOnly.MinValue);
+            }
+            catch(ArgumentOutOfRangeException) { /* Unknown term for invalid dates. */ }
+        }
+    }
+
+    static void VerifyCalibrationColumn()
+    {
+        using var sample=new DataTable();
+        sample.Columns.Add("Posledná kalibrácia",typeof(string));
+        sample.Columns.Add("Interval (mesiace)",typeof(long));
+        sample.Columns.Add("Stav",typeof(string));
+        sample.Rows.Add("2026-05-21",12L,"unreviewed");
+        sample.Rows.Add("2024-01-31",1L,"unreviewed");
+        sample.Rows.Add(DBNull.Value,12L,"unreviewed");
+        sample.Rows.Add("2026-06-12",DBNull.Value,"unreviewed");
+        sample.Rows.Add("invalid",12L,"unreviewed");
+        AddNextCalibration(sample);
+        const string key="Nasledujúca kalibrácia";
+        if(sample.Columns[key]!.Ordinal!=2 ||
+           (DateTime)sample.Rows[0][key]!=new DateTime(2027,5,21) ||
+           (DateTime)sample.Rows[1][key]!=new DateTime(2024,2,29) ||
+           !sample.Rows[2].IsNull(key) || !sample.Rows[3].IsNull(key) || !sample.Rows[4].IsNull(key))
+            throw new InvalidOperationException("Next calibration column test failed.");
+    }
+
     internal void VerifyLayout()
     {
+        VerifyCalibrationColumn();
         foreach(var width in new[]{900,1160})
         foreach(var percent in new[]{80,100,125,150,200})
         {
