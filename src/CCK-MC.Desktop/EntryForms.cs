@@ -178,8 +178,8 @@ internal sealed partial class MainWindow
             labels.Add(caption);Put(fields,caption);
             input.Tag=label;input.AccessibleName=label;Put(fields,input);values.Add(key,input);
         }
-        public void TextField(string key,string label,string initial="")=>AddField(key,label,new TextBox{Text=initial,MaxLength=500,ReadOnly=readOnly});
-        public void ReadField(string key,string label,string value)=>AddField(key,label,new TextBox{Text=value,ReadOnly=true});
+        public void TextField(string key,string label,string initial="")=>AddField(key,label,new TextBox{Text=initial,MaxLength=500,ReadOnly=readOnly,BorderStyle=BorderStyle.FixedSingle});
+        public void ReadField(string key,string label,string value)=>AddField(key,label,new TextBox{Text=value,ReadOnly=true,BorderStyle=BorderStyle.FixedSingle,BackColor=Color.FromArgb(243,247,250)});
         public void CheckedChoices(string key,string label,IEnumerable<string> options)
         {
             var list=new CheckedListBox{CheckOnClick=true,IntegralHeight=false,Height=240,HorizontalScrollbar=true};

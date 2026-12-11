@@ -18,7 +18,11 @@ internal sealed partial class MainWindow
         FROM receipt_work w JOIN receipt r ON r.id=w.receipt_id JOIN instrument i ON i.id=w.instrument_id JOIN department d ON d.id=r.department_id ORDER BY r.received_on DESC,r.id DESC,i.asset_id
         """);
         var counts=all.AsEnumerable().GroupBy(r=>r.Field<string>("code")).ToDictionary(g=>g.Key!,g=>g.Count());
-        Put(stack,Note("V dielni: "+(counts.GetValueOrDefault("received")+counts.GetValueOrDefault("internal"))+"   |   Čaká na odoslanie: "+counts.GetValueOrDefault("waiting")+"   |   Externe: "+counts.GetValueOrDefault("external")+"   |   Na výdaj: "+counts.GetValueOrDefault("ready")));
+        var metrics=MetricGrid();
+        AddMetric(metrics,"V dielni",counts.GetValueOrDefault("received")+counts.GetValueOrDefault("internal"),Navy);
+        AddMetric(metrics,"Čaká na odoslanie",counts.GetValueOrDefault("waiting"),Navy);
+        AddMetric(metrics,"Externe",counts.GetValueOrDefault("external"),Navy);
+        AddMetric(metrics,"Na výdaj",counts.GetValueOrDefault("ready"),Color.FromArgb(33,107,71));Put(stack,metrics);
         using var orphan=Query("SELECT r.receipt_number AS 'Číslo príjmu',r.instrument_name AS 'Meradlo',r.quantity AS 'Počet',r.workflow_state AS 'Pôvodný stav' FROM receipt r WHERE r.quantity<>(SELECT COUNT(*) FROM receipt_instrument ri WHERE ri.receipt_id=r.id)");
         if(orphan.Rows.Count>0)Put(stack,Note("Pozor: "+orphan.Rows.Count+" importovaných príjmov má nesúlad počtu a väzieb. Vyžadujú ručné overenie."));
         var filter=new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList,Width=200};

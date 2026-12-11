@@ -8,7 +8,7 @@ internal sealed partial class MainWindow
 {
     readonly TableLayoutPanel shell=new(){Dock=DockStyle.Fill,ColumnCount=3,RowCount=1,Margin=Padding.Empty};
     readonly FlowLayoutPanel navigation=new(){Dock=DockStyle.Fill,FlowDirection=FlowDirection.TopDown,WrapContents=false,AutoScroll=true,BackColor=Color.FromArgb(230,237,243),Padding=new Padding(8)};
-    readonly Panel surface=new(){Dock=DockStyle.Fill,AutoScroll=true,BackColor=Color.White};
+    readonly Panel surface=new(){Dock=DockStyle.Fill,AutoScroll=true,BackColor=Workspace};
     readonly Dictionary<string,Button> navButtons=new();
     string page="Dashboard";
     readonly string[] pages=["Dashboard","Upozornenia","Meradlá","Kalibrácie","Certifikáty","Príjem / výdaj","Oddelenia","Nastavenia"];
@@ -37,9 +37,9 @@ internal sealed partial class MainWindow
         foreach(Control child in surface.Controls.Cast<Control>().ToArray()){surface.Controls.Remove(child);child.Dispose();}
         if(page=="Meradlá"){surface.Visible=false;LoadRows();return;}
         grid.Visible=false;empty.Visible=false;surface.Visible=true;surface.BringToFront();
-        var stack=new TableLayoutPanel{Dock=DockStyle.Top,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,ColumnCount=1,Padding=new Padding(16),Margin=Padding.Empty};
+        var stack=new TableLayoutPanel{Dock=DockStyle.Top,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,ColumnCount=1,Padding=new Padding(24,18,24,20),Margin=Padding.Empty,BackColor=Workspace};
         stack.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));surface.Controls.Add(stack);
-        Put(stack,Heading(page=="Dashboard"?"Prehľad meradiel":page));
+        Put(stack,new Label{Text=page=="Dashboard"?"Prehľad meradiel":page,Tag="page-heading",AutoSize=true,ForeColor=Navy,Margin=new Padding(0,0,0,14)});
         try{
             switch(page)
             {
@@ -52,6 +52,7 @@ internal sealed partial class MainWindow
                 case "Import / Export": Put(stack,ActionButton("Späť do nastavení",()=>{Navigate("Nastavenia");return Task.CompletedTask;}));ExcelPage(stack);break;
                 case "Upozornenia": AlertsPage(stack);break;
                 case "Nastavenia": SettingsPage(stack);break;
+                case "Nastavenia upozornení": AddAlertSettings(stack);Put(stack,ActionButton("Späť do nastavení",()=>{Navigate("Nastavenia");return Task.CompletedTask;}));break;
                 case "Editor dashboardu": DashboardEditor(stack);break;
                 case "Editor menu": MenuEditor(stack);break;
                 case "Admin zóna": AdminPage(stack);break;
@@ -64,22 +65,26 @@ internal sealed partial class MainWindow
     }
     void ApplyPageTypography(Control control,Font body)
     {
-        if(control is Label label&&label.Tag is string tag&&tag=="heading")control.Font=MakeFont(BodyPoints(uiZoom)*1.35f,FontStyle.Bold);
+        if(control is Label pageLabel&&Equals(pageLabel.Tag,"page-heading"))control.Font=MakeFont(BodyPoints(uiZoom)*1.75f,FontStyle.Bold);
+        else if(control is Label label&&label.Tag is string tag&&tag=="heading")control.Font=MakeFont(BodyPoints(uiZoom)*1.35f,FontStyle.Bold);
         else if(control is Label metric&&metric.Tag is string metricTag&&metricTag=="metric")control.Font=MakeFont(BodyPoints(uiZoom)*1.55f,FontStyle.Bold);
         else control.Font=body;
-        if(control is DataGridView view){view.DefaultCellStyle.Font=body;view.ColumnHeadersDefaultCellStyle.Font=MakeFont(BodyPoints(uiZoom),FontStyle.Bold);view.RowHeadersDefaultCellStyle.Font=body;}
+        if(control is DataGridView view)StyleGrid(view,body);
         foreach(Control child in control.Controls)ApplyPageTypography(child,body);
     }
     static void Put(TableLayoutPanel stack,Control control)
     {
         int row=stack.RowCount++;stack.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        control.Dock=DockStyle.Top;stack.Controls.Add(control,0,row);
+        control.Dock=control is Button?DockStyle.None:DockStyle.Top;
+        if(control is Button)control.Anchor=AnchorStyles.Left;
+        stack.Controls.Add(control,0,row);
     }
     Label Heading(string text)=>new(){Text=text,Tag="heading",AutoSize=true,Font=title.Font,ForeColor=Navy,Margin=new Padding(0,0,0,12)};
     Label Note(string text)=>new(){Text=text,AutoSize=true,ForeColor=Muted,MaximumSize=new Size(Math.Max(200,content.ClientSize.Width-65),0),Margin=new Padding(0,0,0,12)};
     Button ActionButton(string text,Func<Task> action)
     {
         var b=new Button{Text=text,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,Padding=new Padding(10,7,10,7),Margin=new Padding(0,0,8,8)};
+        StyleAction(b);
         b.Click+=async(s,e)=>{if(busy)return;try{await action();}catch(Exception ex){MessageBox.Show(this,ex.Message,"CCK-MC",MessageBoxButtons.OK,MessageBoxIcon.Error);}};
         return b;
     }
@@ -118,7 +123,7 @@ internal sealed partial class MainWindow
         if(profile.Alerts)DashboardAlerts(stack,data,profile.AlertList);
         if(profile.Summary)
         {
-            var cards=new FlowLayoutPanel{AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,WrapContents=true,Margin=new Padding(0,0,0,12)};
+            var cards=MetricGrid();
             var summary=new(string Label,int Count,Color Color)[]{
                 ("Celkom meradiel",data.Rows.Count,Navy),
                 ("V termíne",data.AsEnumerable().Count(r=>r.Field<string>("Stav termínu") is "Nad 60 dní" or "31–60 dní" or "Do 30 dní"),Color.FromArgb(28,110,66)),
@@ -126,10 +131,7 @@ internal sealed partial class MainWindow
                 ("Vyradené",data.AsEnumerable().Count(r=>r.Field<string>("Stav termínu")=="Vyradené"),Muted)};
             foreach(var item in summary)
             {
-                var card=new TableLayoutPanel{AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,ColumnCount=1,Padding=new Padding(12),Margin=new Padding(0,0,10,10),BackColor=Color.FromArgb(240,245,248),MinimumSize=new Size(145,0)};
-                Put(card,new Label{Text=item.Label,AutoSize=true,ForeColor=Muted});
-                Put(card,new Label{Text=item.Count.ToString(),Tag="metric",AutoSize=true,ForeColor=item.Color});
-                cards.Controls.Add(card);
+                AddMetric(cards,item.Label,item.Count,item.Color);
             }
             Put(stack,Heading("Základný prehľad"));Put(stack,cards);
         }
@@ -187,16 +189,14 @@ internal sealed partial class MainWindow
     }
     void SettingsPage(TableLayoutPanel stack)
     {
-        AddZoomSettings(stack);
-        AddAlertSettings(stack);
-        Put(stack,Heading("Správa systému"));
-        Put(stack,ActionButton("Editor bočného menu – viditeľnosť podľa rolí",()=>{Navigate("Editor menu");return Task.CompletedTask;}));
-        Put(stack,ActionButton("Databáza, zdroj údajov a reset",()=>{Navigate("Databáza");return Task.CompletedTask;}));
-        Put(stack,ActionButton("Editor dashboardu – viditeľnosť podľa rolí",()=>{Navigate("Editor dashboardu");return Task.CompletedTask;}));
-        Put(stack,ActionButton("Import / Export (Excel)",()=>{Navigate("Import / Export");return Task.CompletedTask;}));
-        Put(stack,ActionButton("Audit trail – história zmien",()=>{Navigate("Audit trail");return Task.CompletedTask;}));
-        Put(stack,Note("Databáza: "+Database));
-        Put(stack,Note("Webový modul pozastavený. Lokálny testovací režim bez produkčných oprávnení."));
+        Put(stack,Note("Prispôsobenie pracovného prostredia. Správa evidencie a systémové nástroje sú v Admin zóne."));
+        var appearance=WorkspaceCard();
+        AddZoomSettings(appearance);Put(stack,appearance);
+        var notifications=WorkspaceCard();
+        Put(notifications,Heading("Upozornenia"));
+        Put(notifications,Note("Termíny kalibrácií, počet týždňov a e-mailové upozornenia."));
+        Put(notifications,ActionButton("Nastaviť upozornenia a e-mail",()=>{Navigate("Nastavenia upozornení");return Task.CompletedTask;}));
+        Put(stack,notifications);
     }
     void ShowInstrument(string asset)
     {

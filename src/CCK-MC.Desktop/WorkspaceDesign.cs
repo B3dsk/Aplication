@@ -1,0 +1,72 @@
+using System.Data;
+namespace CckMc.Desktop;
+internal sealed partial class MainWindow
+{
+    static readonly Color Workspace=Color.FromArgb(244,247,250);
+    static readonly Color LineColor=Color.FromArgb(218,228,235);
+    static void StyleAction(Button b)
+    {
+        bool primary=b.Text.StartsWith("+")||b.Text.StartsWith("Vydať meradlo")||b.Text.StartsWith("Uložiť");
+        b.FlatStyle=FlatStyle.Flat;b.FlatAppearance.BorderSize=1;b.FlatAppearance.BorderColor=primary?Navy:LineColor;
+        b.BackColor=primary?Navy:Color.White;b.ForeColor=primary?Color.White:Ink;
+        b.UseVisualStyleBackColor=false;
+        b.FlatAppearance.MouseOverBackColor=primary?Color.FromArgb(43,83,111):Color.FromArgb(234,241,247);
+        b.TextAlign=ContentAlignment.MiddleCenter;
+    }
+    void StyleGrid(DataGridView view,Font body)
+    {
+        view.EnableHeadersVisualStyles=false;view.BackgroundColor=Color.White;
+        view.BorderStyle=BorderStyle.None;view.GridColor=LineColor;
+        view.CellBorderStyle=DataGridViewCellBorderStyle.SingleHorizontal;
+        view.ColumnHeadersBorderStyle=DataGridViewHeaderBorderStyle.None;
+        view.ColumnHeadersDefaultCellStyle.BackColor=Navy;view.ColumnHeadersDefaultCellStyle.ForeColor=Color.White;
+        view.ColumnHeadersDefaultCellStyle.Padding=new Padding(8,6,8,6);
+        view.ColumnHeadersDefaultCellStyle.WrapMode=DataGridViewTriState.True;
+        view.DefaultCellStyle.Font=body;view.ColumnHeadersDefaultCellStyle.Font=MakeFont(BodyPoints(uiZoom),FontStyle.Bold);view.RowHeadersDefaultCellStyle.Font=body;
+        view.DefaultCellStyle.ForeColor=Ink;view.DefaultCellStyle.BackColor=Color.White;
+        view.DefaultCellStyle.SelectionBackColor=Color.FromArgb(215,232,244);view.DefaultCellStyle.SelectionForeColor=Ink;
+        view.DefaultCellStyle.Padding=new Padding(8,5,8,5);
+        view.AlternatingRowsDefaultCellStyle.BackColor=Color.FromArgb(247,249,251);
+        view.RowHeadersVisible=false;view.SelectionMode=DataGridViewSelectionMode.FullRowSelect;
+    }
+    TableLayoutPanel WorkspaceCard()
+    {
+        var card=new TableLayoutPanel{ColumnCount=1,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,BackColor=Color.White,Padding=new Padding(16),Margin=new Padding(0,0,0,12),BorderStyle=BorderStyle.FixedSingle};
+        card.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));return card;
+    }
+    TableLayoutPanel SettingsTile(string name,string hint,params (string Label,string Page)[] entries)
+    {
+        var card=WorkspaceCard();Put(card,Heading(name));Put(card,Note(hint));
+        var row=new FlowLayoutPanel{AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,WrapContents=true,Margin=Padding.Empty};
+        foreach(var entry in entries)row.Controls.Add(ActionButton(entry.Label,()=>{Navigate(entry.Page);return Task.CompletedTask;}));
+        Put(card,row);return card;
+    }
+    TableLayoutPanel MetricGrid()
+    {
+        var grid=new TableLayoutPanel{ColumnCount=2,RowCount=0,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,Margin=new Padding(0,0,0,12)};
+        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));
+        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));return grid;
+    }
+    void AddMetric(TableLayoutPanel container,string label,int count,Color color,Action? open=null)
+    {
+        int index=container.Controls.Count,row=index/2;
+        if(container.RowCount<=row){container.RowCount=row+1;container.RowStyles.Add(new RowStyle(SizeType.AutoSize));}
+        var card=WorkspaceCard();card.Margin=new Padding(0,0,10,10);card.Dock=DockStyle.Fill;
+        Put(card,new Label{Text=label,AutoSize=true,ForeColor=Muted});
+        Put(card,new Label{Text=count.ToString(),Tag="metric",AutoSize=true,ForeColor=color,Margin=new Padding(0,5,0,5)});
+        if(open!=null)Put(card,ActionButton("Zobraziť",()=>{open();return Task.CompletedTask;}));
+        container.Controls.Add(card,index%2,row);
+    }
+    void VerifyWorkspaceDesign()
+    {
+        Navigate("Nastavenia");Application.DoEvents();
+        if(zoomSlider==null||zoomSlider.IsDisposed)throw new InvalidOperationException("Settings zoom missing.");
+        Navigate("Nastavenia upozornení");Application.DoEvents();
+        Navigate("Admin zóna");Application.DoEvents();
+        if(surface.BackColor!=Workspace)throw new InvalidOperationException("Workspace theme not applied.");
+        using var metrics=MetricGrid();AddMetric(metrics,"A",1,Navy);AddMetric(metrics,"B",2,AlertRed);AddMetric(metrics,"C",3,Navy);
+        if(metrics.RowCount!=2||metrics.ColumnCount!=2||metrics.Controls.Count!=3)throw new InvalidOperationException("Metric card layout regression.");
+        using var button=ActionButton("+ Test",()=>Task.CompletedTask);
+        if(button.BackColor!=Navy||button.ForeColor!=Color.White)throw new InvalidOperationException("Primary action style regression.");
+    }
+}

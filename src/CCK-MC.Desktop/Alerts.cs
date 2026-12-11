@@ -93,22 +93,21 @@ internal sealed partial class MainWindow
         var overdue=alerts.AsEnumerable().Count(r=>r.Field<string>("Upozornenie")=="Po termíne");
         var soon=alerts.AsEnumerable().Count(r=>r.Field<string>("Upozornenie")=="Končí kalibrácia");
         Put(stack,Heading("Dôležité upozornenia"));
-        var cards=new FlowLayoutPanel{AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,WrapContents=true};
-        foreach(var (label,count,filter) in new[]{("Po termíne",overdue,"Po termíne"),("Končí do "+alertWeeks+" týž.",soon,"Končí kalibrácia")})
-        {
-            var b=ActionButton(label+"  •  "+count,()=>{OpenAlerts(filter);return Task.CompletedTask;});
-            b.FlatStyle=FlatStyle.Flat;b.ForeColor=AlertRed;b.BackColor=AlertPale;b.UseVisualStyleBackColor=false;
-            cards.Controls.Add(b);
-        }
+        var cards=MetricGrid();
+        AddMetric(cards,"Po termíne",overdue,overdue>0?AlertRed:Muted,()=>OpenAlerts("Po termíne"));
+        AddMetric(cards,"Končí do "+alertWeeks+" týž.",soon,soon>0?AlertRed:Muted,()=>OpenAlerts("Končí kalibrácia"));
         Put(stack,cards);
-        foreach(var r in OrderedAlerts(alerts).Where(r=>!r.IsNull("Zostáva dní")).Take(showList?5:0))
-        {
-            var id=r.Field<string>("ID")!;
-            var b=ActionButton(id+"  |  "+r.Field<string>("Detail termínu"),()=>{ShowInstrument(id);return Task.CompletedTask;});
-            b.ForeColor=AlertRed;b.TextAlign=ContentAlignment.MiddleLeft;Put(stack,b);
+        if(showList){
+            var list=WorkspaceCard();
+            Put(list,Heading("Najbližšie termíny"));
+            foreach(var r in OrderedAlerts(alerts).Where(r=>!r.IsNull("Zostáva dní")).Take(5)){
+                var id=r.Field<string>("ID")!;
+                var button=ActionButton(id+"  |  "+r.Field<string>("Detail termínu"),()=>{ShowInstrument(id);return Task.CompletedTask;});
+                button.ForeColor=AlertRed;button.TextAlign=ContentAlignment.MiddleLeft;Put(list,button);
+            }
+            if(overdue+soon==0)Put(list,Note("Žiadne termínové upozornenia v nastavenom horizonte."));
+            Put(list,ActionButton("Všetky upozornenia",()=>{OpenAlerts("Všetky upozornenia");return Task.CompletedTask;}));Put(stack,list);
         }
-        if(overdue+soon==0)Put(stack,Note("Žiadne meradlá po termíne ani s končiacim termínom v nastavenom horizonte."));
-        Put(stack,ActionButton("Všetky upozornenia",()=>{OpenAlerts("Všetky upozornenia");return Task.CompletedTask;}));
     }
     void AlertsPage(TableLayoutPanel stack)
     {

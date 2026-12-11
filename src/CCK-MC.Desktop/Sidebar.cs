@@ -6,7 +6,7 @@ internal sealed partial class MainWindow
     // These profiles customize navigation, not authorization. Only local DEV admin is active.
     sealed record MenuProfile(string[] Modules,bool QuickSummary);
     static readonly string[] OptionalModules=["Upozornenia","Meradlá","Kalibrácie","Certifikáty","Príjem / výdaj","Oddelenia","Nastavenia"];
-    static readonly Color SideBackground=Color.FromArgb(230,237,243);
+    static readonly Color SideBackground=Color.FromArgb(234,241,247);
     readonly Dictionary<string,MenuProfile> menuProfiles=new(StringComparer.Ordinal);
     readonly System.Windows.Forms.Timer sidebarTimer=new(){Interval=60000};
     readonly Label workGroup=new(){Text="MODULY",AutoSize=true,ForeColor=Muted};
@@ -58,7 +58,7 @@ internal sealed partial class MainWindow
         Button Nav(string name)
         {
             var b=new Button{Text=name,AutoSize=false,TextAlign=ContentAlignment.MiddleLeft,FlatStyle=FlatStyle.Flat,ForeColor=Ink,BackColor=SideBackground,UseVisualStyleBackColor=false,TabStop=true};
-            b.FlatAppearance.BorderSize=0;
+            b.FlatAppearance.BorderSize=0;b.FlatAppearance.MouseOverBackColor=Color.FromArgb(211,226,239);
             b.Click+=(s,e)=>{if(!busy)Navigate(name);};
             navButtons[name]=b;navigation.Controls.Add(b);return b;
         }
@@ -106,14 +106,14 @@ internal sealed partial class MainWindow
                 b.Padding=new Padding(Math.Max(4,(int)(8*factor)),0,2,0);
                 b.Margin=new Padding(0,0,0,Math.Max(2,(int)(3*factor)));
                 b.Width=inner;b.AutoEllipsis=true;
-                b.Height=Math.Max(font.Height+Math.Max(10,(int)(12*factor)),(int)(30*factor));
+                b.Height=Math.Max(font.Height+Math.Max(12,(int)(16*factor)),(int)(36*factor));
                 sidebarTips.SetToolTip(b,b.Text);
             }
             var small=MakeFont(BodyPoints(uiZoom)*0.85f,FontStyle.Bold);
             foreach(var label in new[]{workGroup,adminGroup,quickTitle})
             {label.Font=small;label.MaximumSize=new Size(inner,0);label.Margin=new Padding(2,Math.Max(5,(int)(10*factor)),0,Math.Max(3,(int)(4*factor)));}
             quickPanel.Font=font;quickPanel.Padding=new Padding(Math.Max(4,(int)(7*factor)));
-            quickPanel.MinimumSize=Size.Empty;quickPanel.MaximumSize=new Size(inner,0);quickPanel.Width=inner;
+            quickPanel.MinimumSize=new Size(inner,0);quickPanel.MaximumSize=new Size(inner,0);quickPanel.Width=inner;
             var captionFont=MakeFont(BodyPoints(uiZoom)*0.9f);
             var countFont=MakeFont(BodyPoints(uiZoom)*1.12f,FontStyle.Bold);
             var valueWidth=Math.Min(Math.Max(TextRenderer.MeasureText("99999",countFont).Width+4,30),Math.Max(30,inner/2));
@@ -137,7 +137,9 @@ internal sealed partial class MainWindow
         {
             b.Visible=key is "Dashboard" or "Admin zóna"||profile.Modules.Contains(key);
             bool selected=key==page||(key=="Admin zóna"&&page is "Editor menu" or "Editor dashboardu" or "Databáza" or "Audit trail" or "Import / Export");
+            selected=selected||(key=="Nastavenia"&&page=="Nastavenia upozornení");
             b.BackColor=selected?Navy:SideBackground;b.ForeColor=selected?Color.White:Ink;
+            b.Font=selected?MakeFont(BodyPoints(uiZoom),FontStyle.Bold):BodyFont;
         }
         workGroup.Visible=profile.Modules.Any(x=>x is not ("Upozornenia" or "Nastavenia"));
         quickTitle.Visible=quickPanel.Visible=profile.QuickSummary;
@@ -174,11 +176,10 @@ internal sealed partial class MainWindow
     }
     void AdminPage(TableLayoutPanel stack)
     {
-        Put(stack,Note("Lokálna administrátorská zóna DEV. Táto položka zostáva dostupná aj po skrytí Nastavení, aby sa menu dalo obnoviť. Skutočné prihlasovanie a serverové oprávnenia zatiaľ nie sú zavedené."));
-        Put(stack,ActionButton("Viditeľnosť bočného menu",()=>{Navigate("Editor menu");return Task.CompletedTask;}));
-        Put(stack,ActionButton("Editor dashboardu",()=>{Navigate("Editor dashboardu");return Task.CompletedTask;}));
-        Put(stack,ActionButton("Všetky nastavenia",()=>{Navigate("Nastavenia");return Task.CompletedTask;}));
-        Put(stack,ActionButton("Databáza a import",()=>{Navigate("Databáza");return Task.CompletedTask;}));
+        Put(stack,Note("Správa aplikácie • Lokálny vývojový režim. Prihlasovanie a serverové oprávnenia zatiaľ nie sú zavedené."));
+        Put(stack,SettingsTile("Používateľské rozhranie","Nastavenie navigácie a úvodnej obrazovky.",("Viditeľnosť bočného menu","Editor menu"),("Editor dashboardu","Editor dashboardu")));
+        Put(stack,SettingsTile("Údaje a údržba","Databáza, import, export a záznamy zmien.",("Databáza a reset","Databáza"),("Import / Export","Import / Export"),("Audit trail","Audit trail")));
+        Put(stack,SettingsTile("Konfigurácia","Vzhľad, termíny a e-mailové upozornenia.",("Všetky nastavenia","Nastavenia"),("Upozornenia a e-mail","Nastavenia upozornení")));
     }
     void MenuEditor(TableLayoutPanel stack)
     {
