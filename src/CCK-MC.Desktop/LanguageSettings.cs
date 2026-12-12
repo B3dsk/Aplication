@@ -15,7 +15,8 @@ internal sealed partial class MainWindow
             var code=new[]{"sk","en","cs"}[languages.SelectedIndex];
             if(code==UiLanguage.Current)return;
             try{
-                UiLanguage.Change(code,!testMode);
+                if(!testMode)UiLanguage.SaveAccount(currentUser.Name,code);
+                UiLanguage.Change(code,false);
                 BeginInvoke(new Action(()=>{
                     if(IsDisposed)return;
                     subtitle.Text=SessionSubtitle();
