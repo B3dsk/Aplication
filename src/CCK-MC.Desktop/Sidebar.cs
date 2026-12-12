@@ -58,6 +58,7 @@ internal sealed partial class MainWindow
         Button Nav(string name)
         {
             var b=new Button{Text=name,AutoSize=false,TextAlign=ContentAlignment.MiddleLeft,FlatStyle=FlatStyle.Flat,ForeColor=Ink,BackColor=SideBackground,UseVisualStyleBackColor=false,TabStop=true};
+            b.Paint+=(s,e)=>DrawNavigationIcon(e.Graphics,b,name);
             b.FlatAppearance.BorderSize=0;b.FlatAppearance.MouseOverBackColor=Color.FromArgb(211,226,239);
             b.Click+=(s,e)=>{if(!busy)Navigate(name);};
             navButtons[name]=b;navigation.Controls.Add(b);return b;
@@ -79,6 +80,33 @@ internal sealed partial class MainWindow
         }
         navigation.Controls.Add(quickPanel);
     }
+    static void DrawNavigationIcon(Graphics g,Button b,string name)
+    {
+        var saved=g.Save();
+        try{
+            float size=Math.Min(b.Height-8,Math.Max(12,b.Font.Height));
+            g.TranslateTransform(6,(b.Height-size)/2);
+            g.ScaleTransform(size/24,size/24);
+            g.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            using var p=new Pen(b.ForeColor,1.7f){StartCap=System.Drawing.Drawing2D.LineCap.Round,EndCap=System.Drawing.Drawing2D.LineCap.Round,LineJoin=System.Drawing.Drawing2D.LineJoin.Round};
+            void L(float x,float y,float a,float z)=>g.DrawLine(p,x,y,a,z);
+            void R(float x,float y,float w,float h)=>g.DrawRectangle(p,x,y,w,h);
+            void E(float x,float y,float w,float h)=>g.DrawEllipse(p,x,y,w,h);
+            switch(name){
+                case "Dashboard": R(3,3,7,7);R(14,3,7,7);R(3,14,7,7);R(14,14,7,7);break;
+                case "Upozornenia": g.DrawArc(p,6,3,12,16,180,180);L(6,11,4,18);L(18,11,20,18);L(4,18,20,18);L(10,21,14,21);break;
+                case "Meradlá": R(2,7,20,10);for(int i=5;i<22;i+=4)L(i,7,i,i%8==5?13:10);break;
+                case "Kalibrácie": g.DrawArc(p,3,4,18,18,180,180);L(3,13,3,20);L(21,13,21,20);L(3,20,21,20);L(12,15,17,8);E(10,13,4,4);break;
+                case "Certifikáty": R(5,2,14,19);L(8,6,16,6);L(8,10,16,10);E(10,13,5,5);break;
+                case "Príjem / výdaj": L(3,7,21,7);L(17,3,21,7);L(17,11,21,7);L(21,17,3,17);L(7,13,3,17);L(7,21,3,17);break;
+                case "Oddelenia": R(5,3,14,19);for(int y=6;y<18;y+=5){R(8,y,2,2);R(14,y,2,2);}break;
+                case "Nastavenia": E(4,4,16,16);E(9,9,6,6);for(int i=0;i<8;i++){double a=i*Math.PI/4;L(12+8*(float)Math.Cos(a),12+8*(float)Math.Sin(a),12+11*(float)Math.Cos(a),12+11*(float)Math.Sin(a));}break;
+                case "Admin zóna": g.DrawPolygon(p,new Point[]{new(12,2),new(21,6),new(19,15),new(12,22),new(5,15),new(3,6)});L(8,12,11,15);L(11,15,16,9);break;
+                case "Používatelia": E(4,3,7,7);E(14,4,6,6);g.DrawArc(p,1,12,13,13,180,180);g.DrawArc(p,13,12,10,12,180,180);break;
+                default: E(3,3,18,18);E(9,6,6,6);g.DrawArc(p,6,13,12,10,180,180);break;
+            }
+        }finally{g.Restore(saved);}
+    }
     void ResizeSidebar(Font font,float factor)
     {
         if(resizingSidebar||shell.ColumnStyles.Count<3)return;
@@ -86,7 +114,7 @@ internal sealed partial class MainWindow
         try{
             var profile=MenuFor(CurrentRole);
             var shown=profile.Modules.Append("Dashboard").Append("Admin zóna").Append("Používatelia").Append("Môj účet").Select(UiLanguage.T);
-            int measured=shown.Select(x=>TextRenderer.MeasureText(x,font).Width+38).DefaultIfEmpty(130).Max();
+            int measured=shown.Select(x=>TextRenderer.MeasureText(x,font).Width+66).DefaultIfEmpty(130).Max();
             int dpi=Math.Max(96,DeviceDpi);
             int autoWidth=Math.Max((int)(220*factor*dpi/96f),measured+22);
             int available=Math.Max(320,ClientSize.Width);
@@ -103,7 +131,7 @@ internal sealed partial class MainWindow
             foreach(var b in navButtons.Values)
             {
                 b.Font=font;b.MinimumSize=Size.Empty;
-                b.Padding=new Padding(Math.Max(4,(int)(8*factor)),0,2,0);
+                b.Padding=new Padding(Math.Max(28,(int)(34*factor*dpi/96f)),0,2,0);
                 b.Margin=new Padding(0,0,0,Math.Max(2,(int)(3*factor)));
                 b.Width=inner;b.AutoEllipsis=true;
                 b.Height=Math.Max(font.Height+Math.Max(12,(int)(16*factor)),(int)(36*factor));
