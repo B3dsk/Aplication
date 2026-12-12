@@ -18,6 +18,17 @@ jobs:
           dotnet-version: '10.0.x'
       - run: dotnet run --project "src/VCK-METROLOGY CENTER.Import" --configuration Release -- self-test
       - run: dotnet publish "src/VCK-METROLOGY CENTER.Desktop/VCK-METROLOGY CENTER.Desktop.csproj" -c Release -r win-x64 --self-contained true -o publish
+      - name: Bundle server only in the desktop-dev package
+        run: dotnet publish "src/VCK-METROLOGY CENTER.DevServer" -c Release -r win-x64 --self-contained true -o publish/DEV-Server
+      - name: Test packaged DEV server and launcher syntax
+        shell: powershell
+        run: |
+          & './publish/DEV-Server/VCK-METROLOGY CENTER.DevServer.exe' --self-test
+          if ($LASTEXITCODE -ne 0) { throw 'DEV server self-test failed' }
+          $cmd = Get-Content -Raw -LiteralPath 'Spustit_VCK-METROLOGY CENTER_DEV.cmd'
+          $body = ($cmd -split '(?m)^# CCKMC-START\r?\n',2)[1]
+          if (!$body) { throw 'Launcher script missing' }
+          [void][scriptblock]::Create($body)
       - name: Desktop layout smoke test
         shell: pwsh
         run: |
@@ -29,7 +40,7 @@ jobs:
           if (!(Test-Path -LiteralPath "publish/VCK-METROLOGY CENTER.exe")) { throw 'Missing desktop application' }
           # Keep the existing desktop-dev asset and apphost alias for installed launchers.
           Copy-Item -LiteralPath "publish/VCK-METROLOGY CENTER.exe" -Destination publish/CCK-MC.exe
-          Copy-Item -LiteralPath "Spustit_VCK-METROLOGY CENTER.cmd" -Destination publish/
+          Copy-Item -LiteralPath "Spustit_VCK-METROLOGY CENTER_DEV.cmd" -Destination publish/
           Compress-Archive -Path publish/* -DestinationPath CCK-MC-win-x64.zip
           Get-FileHash CCK-MC-win-x64.zip -Algorithm SHA256
       - uses: actions/upload-artifact@v4
@@ -62,7 +73,7 @@ jobs:
           fi
           unzip -tq dist/CCK-MC-win-x64.zip
           sha256sum dist/CCK-MC-win-x64.zip
-          notes="Development build from commit $BUILD_SHA. Build and synthetic self-test passed. Not validated for production; anonymized test data only. Web module paused."
+          notes="Development only. Optional read-only LAN server uses unencrypted HTTP. Development build from commit $BUILD_SHA. Build and synthetic self-test passed. Not validated for production; anonymized test data only. Web module paused."
           if gh release view desktop-dev >/dev/null 2>&1; then
             test "$(gh release view desktop-dev --json isDraft,isPrerelease --jq '.isDraft == false and .isPrerelease == true')" = true
             gh release upload desktop-dev dist/CCK-MC-win-x64.zip --clobber

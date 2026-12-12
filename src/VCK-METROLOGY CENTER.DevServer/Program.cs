@@ -119,6 +119,19 @@ internal static class Program
     {
         try{
             if(args is ["--self-test"]){await Verify();return 0;}
+            using var desktop=args switch
+            {
+                [] => null,
+                ["--desktop-pid",var id] => System.Diagnostics.Process.GetProcessById(int.Parse(id)),
+                _ => throw new ArgumentException("Unknown DEV server arguments.")
+            };
+            // Also stop if the launcher console disappears while the desktop stays open.
+            if(desktop!=null)
+            {
+                desktop.Exited+=(_,_)=>Environment.Exit(0);
+                desktop.EnableRaisingEvents=true;
+                if(desktop.HasExited)return 0;
+            }
             var path=DefaultDb();
             Console.WriteLine("VCK-METROLOGY CENTER LOCAL DEV / READ ONLY / HTTP WITHOUT TLS");
             Console.WriteLine("Only anonymized test data, trusted private network. No production data.");

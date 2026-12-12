@@ -1,11 +1,19 @@
 # Desktop DEV – VCK-METROLOGY CENTER
 Webový modul je pozastavený. Aktívna verzia je natívna Windows Forms aplikácia.
 
-## Spúšťač
+## Spúšťač iba na vývoj
+
+- **1 alebo Enter** spustí iba aplikáciu. Pri prvom použití importujte anonymizované testovacie údaje.
+- **2** spustí aplikáciu a samostatné okno servera. Po ukončení aplikácie sa ukončí aj server spustený touto voľbou.
+- **3** spustí iba server. Ukončíte ho cez Ctrl+C.
+- **0** ukončí spúšťač bez sťahovania.
+
+Pred zapnutím servera skontrolujte cestu k databáze a potvrďte `DEV`. Klávesom Q ho zrušíte. Server číta údaje aj prílohy cez nešifrované HTTP na súkromnej adrese, port 8765. Pre mobil použite zobrazenú adresu a dočasný PIN. Nepoužívajte ostré dáta ani presmerovanie portov. Ak staršia offline kópia server neobsahuje, zvoľte 1 alebo sa pripojte na internet pre aktualizáciu.
+
 
 Nový spúšťač uprednostňuje `VCK-METROLOGY CENTER.exe`. Pre staršie overené vydania podporuje aj `CCK-MC.exe`. Názov aktualizačného archívu, priečinok údajov a názov databázy ostávajú pôvodné. Staršie spúšťače používajú kompatibilnú kópiu EXE v balíku.
 
-`Spustit_VCK-METROLOGY CENTER.cmd` je jediný štartovací súbor. Nevyžaduje kompiláciu, Visual Studio, .NET SDK ani administrátorské práva. Pri každom spustení skontroluje verejný vývojový prerelease desktop-dev, stiahne hotový Windows x64 ZIP len pri zmene SHA-256, overí digest a spustí EXE. Pri nedostupnom GitHube použije posledný overený lokálny archív. Prvý štart vyžaduje internet. Zdrojový kód sa na klientovi nezostavuje.
+`Spustit_VCK-METROLOGY CENTER_DEV.cmd` je jediný štartovací súbor. Nevyžaduje kompiláciu, Visual Studio, .NET SDK ani administrátorské práva. Pri každom spustení skontroluje verejný vývojový prerelease desktop-dev, stiahne hotový Windows x64 ZIP len pri zmene SHA-256, overí digest a spustí EXE. Pri nedostupnom GitHube použije posledný overený lokálny archív. Prvý štart vyžaduje internet. Zdrojový kód sa na klientovi nezostavuje.
 
 GitHub Actions pri úspešnej kompilácii a syntetickom self-teste najnovšieho main aktualizuje rovnaký vývojový kanál. Neúspešná kompilácia alebo testy nepublikujú nový balík. Release poznámky obsahujú skutočný commit zostavenia; desktop-dev je pevný názov distribučného kanála, nie nemenné vydanie. Pri výmene assetu môže byť krátko nedostupný; launcher použije cache. SHA-256 z GitHubu overuje integritu, nie nezávislý podpis vydavateľa.
 

@@ -1,4 +1,5 @@
 @echo off
+title VCK-METROLOGY CENTER - DEV SERVER - LEN NA VYVOJ
 setlocal
 set "CCKMC_DEV_LAUNCHER=%~f0"
 "%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -Command "try { $s=[IO.File]::ReadAllText($env:CCKMC_DEV_LAUNCHER); & ([ScriptBlock]::Create(($s -split '(?m)^# CCKMC-DEV-START\r?\n',2)[1])) } catch { Write-Host $_.Exception.Message; exit 1 }"

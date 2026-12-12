@@ -1,6 +1,6 @@
 @echo off
 setlocal
-title VCK-METROLOGY CENTER
+title VCK-METROLOGY CENTER - LEN NA VYVOJ (OFFLINE)
 pushd "%~dp0app" || goto missing
 if not exist "VCK-METROLOGY CENTER.exe" goto missing
 start "" /wait ".\VCK-METROLOGY CENTER.exe"

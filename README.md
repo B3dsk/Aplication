@@ -3,4 +3,8 @@ Vývojový projekt v0.6.5 DEV. Aktívny smer: natívna desktopová aplikácia Wi
 
 Žiadne reálne firemné údaje ani prihlasovacie údaje do repozitára. Projekt nie je validovaný na prevádzku. Spúšťač používa vývojový kanál desktop-dev; úspešné zostavenia main ho automaticky aktualizujú.
 
-[Spúšťač pre Windows](Spustit_VCK-METROLOGY%20CENTER.cmd)
+## Iba na vývoj a testovanie
+
+[Stiahnuť vývojový spúšťač pre Windows x64](https://raw.githubusercontent.com/B3dsk/Aplication/main/Spustit_VCK-METROLOGY%20CENTER_DEV.cmd)
+
+Stlačením Enter spustíte iba aplikáciu. Voľba **2** spustí aplikáciu spolu s lokálnym serverom pre mobilné testy, voľba **3** iba server. Server je súčasťou balíka `desktop-dev`, neinštaluje sa ako služba. Používa nešifrované HTTP. Používajte výhradne anonymizované údaje v dôveryhodnej súkromnej sieti.
