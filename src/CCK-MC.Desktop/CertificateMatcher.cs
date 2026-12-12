@@ -1,0 +1,98 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.IO.Compression;
+using System.Xml;
+using System.Xml.Linq;
+using UglyToad.PdfPig;
+using UglyToad.PdfPig.DocumentLayoutAnalysis.TextExtractor;
+namespace CckMc.Desktop;
+internal sealed record BatchAsset(string Id,string Serial,string State);
+internal sealed record BatchCandidate(string Path,string Hash,string Serial,string? Asset,string Status,string Detail,bool Automatic);
+internal static class CertificateMatcher
+{
+    internal const int MaximumFiles=100;
+    const int MaxText=1_000_000;
+    static readonly Regex SerialLabel=new(@"(?<![\p{L}\p{N}])(?:serial\s*(?:number|no\.?|nr\.?)|sériové\s*číslo|výrobné\s*číslo|výrobní\s*číslo|seriennummer|serien[- ]?nr\.?|s\s*/\s*n)\s*[:#=]?\s*([A-Z0-9][A-Z0-9._/\-]{0,99})(?![A-Z0-9._/\-])",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant,TimeSpan.FromSeconds(2));
+    static readonly Regex AssetLabel=new(@"(?<![\p{L}\p{N}])(?:asset\s*(?:id|number|no\.?)|maximo\s*(?:asset\s*)?(?:number|id)|id\s*meradla|id\s*měřidla)\s*[:#=]?\s*([A-Z0-9][A-Z0-9._/\-]{0,99})(?![A-Z0-9._/\-])",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant,TimeSpan.FromSeconds(2));
+    static string Key(string value)=>value.Trim().Normalize().ToUpperInvariant();
+    static string[] Values(Regex re,string text)=>re.Matches(text).Select(m=>Key(m.Groups[1].Value)).Distinct(StringComparer.Ordinal).ToArray();
+    internal static BatchCandidate Match(string path,string hash,string text,BatchAsset[] assets)
+    {
+        if(string.IsNullOrWhiteSpace(text))return new(path,hash,"",null,"Vyžaduje OCR","Dokument nemá čitateľnú textovú vrstvu.",false);
+        var serials=Values(SerialLabel,text);var assetIds=Values(AssetLabel,text);var serial=string.Join(", ",serials);
+        if(serials.Length!=1||assetIds.Length>1)return new(path,hash,serial,null,"Ručná kontrola",serials.Length==0?"Sériové číslo sa nenašlo.":"Viac identifikátorov v dokumente.",false);
+        var matches=assets.Where(a=>!string.IsNullOrWhiteSpace(a.Serial)&&Key(a.Serial)==serials[0]).ToArray();
+        if(matches.Length!=1)return new(path,hash,serial,null,"Ručná kontrola",matches.Length==0?"Sériové číslo nie je v evidencii.":"Sériové číslo nie je jednoznačné.",false);
+        var a=matches[0];
+        if(a.State=="retired")return new(path,hash,serial,null,"Ručná kontrola","Meradlo je vyradené.",false);
+        if(assetIds.Length==1&&Key(a.Id)!=assetIds[0])return new(path,hash,serial,null,"Ručná kontrola","Asset ID nesúhlasí so sériovým číslom.",false);
+        if(serials[0].Length<3)return new(path,hash,serial,a.Id,"Ručná kontrola","Krátke sériové číslo – potvrďte ručne.",false);
+        return new(path,hash,serial,a.Id,"Jednoznačná zhoda","Presná zhoda označeného sériového čísla.",true);
+    }
+    internal static byte[] ReadBytes(string path)
+    {
+        using var f=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read);
+        if(f.Length<1||f.Length>LocalRecords.MaxAttachment)throw new InvalidDataException("Súbor musí mať 1 B až 20 MB.");
+        var bytes=new byte[(int)f.Length];f.ReadExactly(bytes);return bytes;
+    }
+    internal static string Hash(byte[] bytes)=>Convert.ToHexString(SHA256.HashData(bytes));
+    internal static string Extract(string path,byte[] bytes,CancellationToken cancel)
+    {
+        var ext=Path.GetExtension(path).ToLowerInvariant();
+        if(ext==".pdf"){
+            using var doc=PdfDocument.Open(bytes);
+            if(doc.NumberOfPages>200)throw new InvalidDataException("PDF má viac ako 200 strán.");
+            var text=new StringBuilder();
+            foreach(var page in doc.GetPages()){
+                cancel.ThrowIfCancellationRequested();text.AppendLine(ContentOrderTextExtractor.GetText(page));
+                if(text.Length>MaxText)throw new InvalidDataException("Dokument prekračuje limit textu.");
+            }
+            return text.ToString();
+        }
+        if(ext==".txt"){
+            using var reader=new StreamReader(new MemoryStream(bytes),Encoding.UTF8,true);
+            var buffer=new char[MaxText+1];int n=reader.ReadBlock(buffer,0,buffer.Length);
+            if(n>MaxText)throw new InvalidDataException("Dokument prekračuje limit textu.");
+            return new string(buffer,0,n);
+        }
+        if(ext==".docx"){
+            using var zip=new ZipArchive(new MemoryStream(bytes),ZipArchiveMode.Read);
+            var entry=zip.GetEntry("word/document.xml")??throw new InvalidDataException("Dokument nemá čitateľnú textovú vrstvu.");
+            if(entry.Length>16_000_000)throw new InvalidDataException("Dokument prekračuje limit textu.");
+            using var stream=entry.Open();using var reader=XmlReader.Create(stream,new XmlReaderSettings{DtdProcessing=DtdProcessing.Prohibit,XmlResolver=null,MaxCharactersInDocument=16_000_000});
+            var doc=XDocument.Load(reader);var text=new StringBuilder();
+            foreach(var paragraph in doc.Descendants().Where(x=>x.Name.LocalName=="p")){
+                cancel.ThrowIfCancellationRequested();text.AppendLine(string.Concat(paragraph.Descendants().Where(x=>x.Name.LocalName=="t").Select(x=>x.Value)));
+                if(text.Length>MaxText)throw new InvalidDataException("Dokument prekračuje limit textu.");
+            }
+            return text.ToString();
+        }
+        return "";
+    }
+    internal static BatchCandidate Inspect(string path,BatchAsset[] assets,HashSet<string> hashes,CancellationToken cancel)
+    {
+        string hash="";
+        try{
+            cancel.ThrowIfCancellationRequested();var bytes=ReadBytes(path);hash=Hash(bytes);
+            if(!hashes.Add(hash))return new(path,hash,"",null,"Duplicita","Rovnaký obsah už existuje alebo je vo výbere.",false);
+            if(Path.GetExtension(path).Equals(".xlsx",StringComparison.OrdinalIgnoreCase))return new(path,hash,"",null,"Ručná kontrola","Excel vyžaduje ručné potvrdenie.",false);
+            return Match(path,hash,Extract(path,bytes,cancel),assets);
+        }catch(OperationCanceledException){throw;}
+        catch(Exception ex){return new(path,hash,"",null,"Chyba čítania",ex.Message,false);}
+    }
+    internal static void Verify()
+    {
+        var assets=new[]{new BatchAsset("A-1","SN-123","valid"),new BatchAsset("A-2","SN-1234","valid"),new BatchAsset("A-3","456","retired")};
+        BatchCandidate M(string text)=>Match("demo.pdf","HASH",text,assets);
+        if(!M("Serial number: SN-123\nAsset ID: A-1").Automatic||M("Serial number: SN-1234").Asset!="A-2")throw new Exception("Exact serial match failed");
+        if(M("Serial number: SN-123\nAsset ID: A-2").Automatic||M("Serial number: SN-123\nS/N: SN-1234").Automatic||M("Serial number: 456").Automatic||M("Certificate SN-123").Automatic||M("").Automatic)throw new Exception("Unsafe match accepted");
+        if(M("Sériové číslo: SN-123").Asset!="A-1"||M("Seriennummer: SN-123").Asset!="A-1")throw new Exception("Multilingual match failed");
+        if(Match("demo.pdf","HASH","S/N: SN-123",assets.Append(new BatchAsset("A-4","SN-123","valid")).ToArray()).Automatic)throw new Exception("Duplicate serial accepted");
+        var builder=new UglyToad.PdfPig.Writer.PdfDocumentBuilder();
+        var page=builder.AddPage(UglyToad.PdfPig.Content.PageSize.A4);
+        var font=builder.AddStandard14Font(UglyToad.PdfPig.Fonts.Standard14Fonts.Standard14Font.Helvetica);
+        page.AddText("Serial number: SN-123",12,new UglyToad.PdfPig.Core.PdfPoint(50,700),font);
+        if(!M(Extract("test.pdf",builder.Build(),CancellationToken.None)).Automatic)throw new Exception("PDF extraction/matching failed");
+    }
+}

@@ -1,0 +1,37 @@
+using Microsoft.Data.Sqlite;
+namespace CckMc.Desktop;
+internal static partial class LocalRecords
+{
+    internal static BatchAsset[] BatchAssets(string path)
+    {
+        using var db=Open(path);using var cmd=Cmd(db,null,"SELECT asset_id,coalesce(serial,''),metrological_state FROM instrument ORDER BY asset_id");
+        using var r=cmd.ExecuteReader();var list=new List<BatchAsset>();
+        while(r.Read())list.Add(new(r.GetString(0),r.GetString(1),r.GetString(2)));return list.ToArray();
+    }
+    internal static HashSet<string> BatchHashes(string path)
+    {
+        Ensure(path);using var db=Open(path);using var cmd=Cmd(db,null,"SELECT sha256 FROM local_attachment");
+        using var r=cmd.ExecuteReader();var hashes=new HashSet<string>(StringComparer.OrdinalIgnoreCase);while(r.Read())hashes.Add(r.GetString(0));return hashes;
+    }
+    internal static void AttachBatch(string path,string asset,BatchCandidate item,byte[] bytes,bool automatic)
+    {
+        var hash=CertificateMatcher.Hash(bytes);if(hash!=item.Hash||bytes.Length<1||bytes.Length>MaxAttachment)throw new InvalidDataException("Súbor sa zmenil.");
+        var name=Path.GetFileName(item.Path);var ext=Path.GetExtension(name);
+        if(!Allowed.Contains(ext))throw new InvalidDataException("Nepodporovaný typ súboru.");
+        var kind=ext.Equals(".pdf",StringComparison.OrdinalIgnoreCase)?"certificate":"attachment";
+        if(kind=="certificate"&&!bytes.AsSpan().StartsWith("%PDF-"u8))throw new InvalidDataException("Súbor nemá platnú PDF hlavičku.");
+        Ensure(path);using var db=Open(path);using var tx=db.BeginTransaction();
+        using var find=Cmd(db,tx,"SELECT id,coalesce(serial,''),metrological_state FROM instrument WHERE asset_id=$asset",("$asset",asset));
+        long id;
+        using(var r=find.ExecuteReader()){
+            if(!r.Read()||r.GetString(2)=="retired")throw new InvalidDataException("Meradlo neexistuje alebo je vyradené.");
+            id=r.GetInt64(0);
+            if(automatic&&!string.Equals(r.GetString(1).Trim().Normalize(),item.Serial,StringComparison.OrdinalIgnoreCase))throw new InvalidDataException("Sériové číslo sa zmenilo.");
+        }
+        using(var check=Cmd(db,tx,"SELECT COUNT(*) FROM local_attachment WHERE sha256=$hash",("$hash",hash)))
+            if(Convert.ToInt64(check.ExecuteScalar())>0)throw new InvalidDataException("Rovnaký obsah už existuje alebo je vo výbere.");
+        Exec(db,tx,"INSERT INTO local_attachment(instrument_id,calibration_id,kind,filename,description,uploaded_at,actor,sha256,content) VALUES($id,NULL,$kind,$name,$desc,$time,$actor,$hash,$data)",("$id",id),("$kind",kind),("$name",name),("$desc","Batch import"),("$time",DateTimeOffset.UtcNow.ToString("O")),("$actor",SessionActor),("$hash",hash),("$data",bytes));
+        Audit(db,tx,"attachment",asset,"batch_upload",null,new{kind,name,hash,automatic,detectedSerial=item.Serial,size=bytes.Length});
+        tx.Commit();
+    }
+}
