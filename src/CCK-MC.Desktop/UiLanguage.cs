@@ -17,6 +17,18 @@ internal static class UiLanguage
     {
         try{if(File.Exists(PathName)){var code=File.ReadAllText(PathName).Trim();if(code is "sk" or "en" or "cs")Current=code;}}catch(IOException){}catch(UnauthorizedAccessException){}
     }
+    static string AccountPath(string user)=>Path.Combine(Path.GetDirectoryName(PathName)!,"languages",Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(user.Trim().Normalize().ToUpperInvariant())))+".txt");
+    internal static void LoadAccount(string user)
+    {
+        try{var file=AccountPath(user);if(File.Exists(file)){var code=File.ReadAllText(file).Trim();if(code is "sk" or "en" or "cs")Current=code;}}catch(IOException){}catch(UnauthorizedAccessException){}
+    }
+    internal static void SaveAccount(string user,string code)
+    {
+        if(code is not ("sk" or "en" or "cs"))throw new InvalidDataException("Invalid language.");
+        var file=AccountPath(user);Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        var temp=file+"."+Guid.NewGuid().ToString("N")+".tmp";
+        try{File.WriteAllText(temp,code);File.Move(temp,file,true);}finally{if(File.Exists(temp))File.Delete(temp);}
+    }
     internal static void Save(string code)
     {
         if(code is not ("sk" or "en" or "cs"))throw new InvalidDataException("Invalid language.");
