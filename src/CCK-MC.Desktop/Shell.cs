@@ -116,7 +116,7 @@ internal sealed partial class MainWindow
     }
     void Dashboard(TableLayoutPanel stack)
     {
-        // Until account authentication is implemented this is the local administrator DEV profile only.
+        // Dashboard uses the authenticated account and its restricted role profile.
         if(CurrentRole=="quality"){Put(stack,Note("Správa používateľských účtov."));Put(stack,ActionButton("Používatelia",()=>{Navigate("Používatelia");return Task.CompletedTask;}));return;}
         var profile=DashboardProfileFor(CurrentRole);
         if(testMode||!File.Exists(Database))
@@ -127,7 +127,7 @@ internal sealed partial class MainWindow
             return;
         }
         using var data=Terms();
-        if(profile.Alerts)DashboardAlerts(stack,data,profile.AlertList);
+
         if(profile.Summary)
         {
             var cards=MetricGrid();
@@ -142,13 +142,14 @@ internal sealed partial class MainWindow
             }
             Put(stack,Heading("Základný prehľad"));Put(stack,cards);
         }
+        if(profile.Alerts){var alertsCard=WorkspaceCard();DashboardAlerts(alertsCard,data,profile.AlertList);Put(stack,alertsCard);}
         if(profile.Actions)
         {
-            Put(stack,Heading("Rýchle akcie"));
+            var actionCard=WorkspaceCard();Put(actionCard,Heading("Rýchle akcie"));
             var actions=new FlowLayoutPanel{AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,WrapContents=true};
             actions.Controls.Add(ActionButton("+ Nové meradlo",NewInstrument));
             actions.Controls.Add(ActionButton("+ Nová kalibrácia",()=>NewCalibration()));
-            actions.Controls.Add(ActionButton("+ Priložiť certifikát",()=>UploadAttachment()));Put(stack,actions);
+            actions.Controls.Add(ActionButton("+ Priložiť certifikát",()=>UploadAttachment()));Put(actionCard,actions);Put(stack,actionCard);
         }
         if(profile.Departments)
         {
