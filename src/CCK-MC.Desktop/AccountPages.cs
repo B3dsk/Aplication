@@ -31,6 +31,7 @@ internal sealed partial class MainWindow
             catch(Exception ex){UiLanguage.Message("Účty sa nepodarilo načítať: "+ex.Message,"CCK-MC",MessageBoxButtons.OK,MessageBoxIcon.Error);return null;}
         }
         using var login=new EntryDialog("Prihlásenie do CCK-MC",100);
+        login.BrandLogin();
         login.SubmitText("Prihlásiť");login.TextField("name","Používateľské meno *","admin");login.PasswordField("password","Heslo *");
         int attempts=0;
         while(login.ShowDialog()==DialogResult.OK){
