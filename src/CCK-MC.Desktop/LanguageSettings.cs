@@ -6,15 +6,27 @@ internal sealed partial class MainWindow
         var card=WorkspaceCard();
         Put(card,Heading("Jazyk aplikácie"));
         Put(card,Note("Zvolený jazyk platí pre celé rozhranie tohto počítača. Údaje meradiel a dokumenty sa neprekladajú."));
+        Put(card,Note("Jazyk sa mení okamžite a ukladá automaticky."));
         var languages=new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList};
         languages.Items.AddRange(["Slovenčina (SK)","English (EN)","Čeština (CZ)"]);
         languages.SelectedIndex=UiLanguage.Current switch{"en"=>1,"cs"=>2,_=>0};
-        Put(card,languages);
-        Put(card,ActionButton("Uložiť jazyk",()=>{
-            if(!testMode)UiLanguage.Save(new[]{"sk","en","cs"}[Math.Max(0,languages.SelectedIndex)]);
-            UiLanguage.Message(this,"Jazyk uložený. Zmena sa prejaví po novom spustení aplikácie.","CCK-MC",MessageBoxButtons.OK,MessageBoxIcon.Information);
-            return Task.CompletedTask;
-        }));
-        Put(stack,card);
+        languages.SelectedIndexChanged+=(s,e)=>{
+            if(busy||languages.SelectedIndex<0)return;
+            var code=new[]{"sk","en","cs"}[languages.SelectedIndex];
+            if(code==UiLanguage.Current)return;
+            try{
+                UiLanguage.Change(code,!testMode);
+                BeginInvoke(new Action(()=>{
+                    if(IsDisposed)return;
+                    subtitle.Text=SessionSubtitle();
+                    UiLanguage.Apply(this);
+                    Navigate("Nastavenia");
+                    ApplyZoom(uiZoom);
+                    state.Text="Jazyk uložený.";
+                }));
+            }catch(Exception ex){UiLanguage.Message(this,ex.Message,"CCK-MC",MessageBoxButtons.OK,MessageBoxIcon.Error);}
+        };
+        Put(card,languages);Put(stack,card);
     }
+    string SessionSubtitle()=>"CCK-MC • 0.6.4 DEV • "+currentUser.Name+" • "+UiLanguage.T(RoleName(CurrentRole));
 }

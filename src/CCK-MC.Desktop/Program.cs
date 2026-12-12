@@ -70,7 +70,7 @@ internal sealed partial class MainWindow : Form
     {
         this.testMode=testMode;
         currentUser=testMode?new AppUser("DemoAdmin","admin","",true):user??throw new UnauthorizedAccessException("Prihlásenie je povinné.");
-        subtitle.Text="CCK-MC • 0.6.4 DEV • "+currentUser.Name+" • "+UiLanguage.T(RoleName(CurrentRole));
+        subtitle.Text=SessionSubtitle();
         SuspendLayout();
         AutoScaleMode=AutoScaleMode.None;
         Text="VCK Metrology Center | CCK-MC 0.6.4 DEV";
