@@ -81,7 +81,7 @@ struct RootView: View {
                     VStack(alignment: .leading, spacing: 18) {
                         VStack(alignment: .leading, spacing: 5) {
                             Text("VCK Metrology Center (Mobile Edition)").font(.title2.bold())
-                            Text("CCK-MC Mobile · 0.2.0 DEV").font(.subheadline)
+                            Text("CCK-MC Mobile · 0.2.1 DEV").font(.subheadline)
                         }
                         .foregroundStyle(.white)
                         .padding(20)
@@ -145,12 +145,12 @@ struct RootView: View {
                 List {
                     Section(l.t("Zdroj údajov – lokálny DEV server", "Data source – local DEV server", "Zdroj dat – místní DEV server")) {
                         TextField("http://192.168.1.20:8765", text: $serverAddress).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled().disabled(source.busy)
-                        SecureField(l.t("DEV prístupový kód", "DEV access code", "DEV přístupový kód"), text: $accessCode).textInputAutocapitalization(.never).autocorrectionDisabled().disabled(source.busy)
+                        SecureField(l.t("4-miestny DEV PIN", "4-digit DEV PIN", "4místný DEV PIN"), text: $accessCode).keyboardType(.numberPad).textInputAutocapitalization(.never).autocorrectionDisabled().onChange(of: accessCode) { _, value in accessCode = String(value.filter { $0.isASCII && $0.isNumber }.prefix(4)) }.disabled(source.busy)
                         Button(l.t("Pripojiť / test spojenia", "Connect / test connection", "Připojit / test spojení")) {
                             let address = serverAddress, code = accessCode
                             accessCode = ""
                             Task { await source.connect(address: address, token: code) }
-                        }.disabled(source.busy)
+                        }.disabled(source.busy || accessCode.count != 4)
                         Button(l.t("Synchronizovať", "Synchronize", "Synchronizovat")) { Task { await source.refresh() } }.disabled(source.busy || !source.serverMode || source.client == nil)
                         if source.busy { ProgressView() }
                         LabeledContent(l.t("Stav spojenia", "Connection status", "Stav spojení"), value: source.online ? "ONLINE" : "OFFLINE")
@@ -169,7 +169,7 @@ struct RootView: View {
                         Stepper(l.t("Týždne: ", "Weeks: ", "Týdny: ") + String(warningWeeks), value: $warningWeeks, in: 1...52)
                     }
                     Section(l.t("Informácie", "About", "Informace")) {
-                        LabeledContent("Version", value: "0.2.0 DEV")
+                        LabeledContent("Version", value: "0.2.1 DEV")
                         Text(l.t("DEV prototyp, pripojenie iba na čítanie. Produkčné účty a zápis zatiaľ nie sú povolené.", "DEV prototype, read-only connection. Production accounts and writes are not enabled.", "DEV prototyp, pouze čtení. Produkční účty a zápis nejsou povoleny."))
                         Button(l.t("Obnoviť testovacie dáta", "Refresh sample data", "Obnovit testovací data")) {
                             source.demo()

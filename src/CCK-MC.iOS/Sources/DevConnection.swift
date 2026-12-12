@@ -34,7 +34,8 @@ enum DevError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .address: "Use a private IPv4 address, e.g. http://192.168.1.20:8765."
-        case .code: "Enter the 32-character DEV access code shown on the PC."
+        case .code: "Enter the four-digit DEV PIN shown on the PC."
+        case .http(429): "Too many incorrect PIN attempts. Restart the DEV server."
         case .http(let code): "Server HTTP \(code)"
         case .invalidResponse: "Invalid CCK-MC DEV server response."
         }
@@ -58,13 +59,23 @@ struct DevClient {
         guard let url = URL(string: "http://\(host):8765") else { throw DevError.address }
         return url
     }
-    init(address: String, token: String) throws {
+    private init(base: URL, token: String) { self.base = base; self.token = token }
+    static func pair(address: String, code: String) async throws -> DevClient {
+        let base = try validate(address)
+        let pin = code.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard pin.utf8.count == 4, pin.utf8.allSatisfy({ (48...57).contains($0) }) else { throw DevError.code }
+        let provisional = DevClient(base: base, token: pin)
+        struct PairResponse: Decodable { let token: String }
+        let paired = try JSONDecoder().decode(PairResponse.self, from: await provisional.get("/v1/pair", method: "POST"))
+        return try DevClient(address: address, token: paired.token)
+    }
+    private init(address: String, token: String) throws {
         base = try Self.validate(address)
         let clean = token.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         guard clean.count == 32, clean.utf8.allSatisfy({ (48...57).contains($0) || (65...70).contains($0) }) else { throw DevError.code }
         self.token = clean
     }
-    func get(_ path: String, query: [URLQueryItem] = []) async throws -> Data {
+    func get(_ path: String, query: [URLQueryItem] = [], method: String = "GET") async throws -> Data {
         guard var c = URLComponents(url: base, resolvingAgainstBaseURL: false) else { throw DevError.address }
         c.path = path
         c.queryItems = query.isEmpty ? nil : query
@@ -77,6 +88,7 @@ struct DevClient {
         let session = URLSession(configuration: config, delegate: NoRedirect(), delegateQueue: nil)
         defer { session.finishTasksAndInvalidate() }
         var request = URLRequest(url: url)
+        request.httpMethod = method
         request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
         let (data, response) = try await session.data(for: request)
         guard let r = response as? HTTPURLResponse else { throw DevError.invalidResponse }
@@ -119,9 +131,11 @@ struct DevClient {
         error = ""
         client = nil
         do {
-            client = try DevClient(address: address, token: token)
+            busy = true
+            client = try await DevClient.pair(address: address, code: token)
+            busy = false
             await refresh()
-        } catch { self.error = error.localizedDescription }
+        } catch { busy = false; self.error = error.localizedDescription }
     }
     func refresh() async {
         guard serverMode, !busy, let current = client else { return }
@@ -232,7 +246,7 @@ struct UpdateSection: View {
     private var installed: Int { Int(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "0") ?? 0 }
     var body: some View {
         Section(l.t("Aktualizácie aplikácie", "App updates", "Aktualizace aplikace")) {
-            LabeledContent(l.t("Nainštalovaná verzia", "Installed version", "Nainstalovaná verze"), value: (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.2.0") + " (\(installed))")
+            LabeledContent(l.t("Nainštalovaná verzia", "Installed version", "Nainstalovaná verze"), value: (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.2.1") + " (\(installed))")
             Button(l.t("Skontrolovať aktualizácie", "Check for updates", "Zkontrolovat aktualizace")) { Task { await check() } }.disabled(busy)
             if busy { ProgressView() }
             if let release, let url = release.ipa {

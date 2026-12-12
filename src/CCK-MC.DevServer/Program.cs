@@ -38,20 +38,32 @@ internal static class Program
         var value=ctx.Request.Headers.Authorization.ToString();
         return value.Length==7+token.Length&&value.StartsWith("Bearer ",StringComparison.Ordinal)&&CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(value[7..]),Encoding.UTF8.GetBytes(token));
     }
-    static WebApplication Create(string path,IPAddress ip,int port,string token,bool loopback=false)
+    static WebApplication Create(string path,IPAddress ip,int port,string token,string pin,bool loopback=false)
     {
         var builder=WebApplication.CreateSlimBuilder();
         builder.Logging.ClearProviders();
         builder.WebHost.ConfigureKestrel(o=>{o.Listen(ip,port);o.Limits.MaxRequestBodySize=1024;o.Limits.MaxConcurrentConnections=16;o.Limits.RequestHeadersTimeout=TimeSpan.FromSeconds(10);});
         var app=builder.Build();
+        var pairLock=new object();int failedPairs=0;
         app.Use(async(ctx,next)=>{
             ctx.Response.Headers.CacheControl="no-store";
             ctx.Response.Headers["X-Content-Type-Options"]="nosniff";
             var remote=ctx.Connection.RemoteIpAddress;
             if(remote==null||!(Private(remote)||(loopback&&IPAddress.IsLoopback(remote)))){ctx.Response.StatusCode=403;return;}
+            if(ctx.Request.Path=="/v1/pair"&&ctx.Request.Method=="POST"){await next();return;}
             if(ctx.Request.Method!="GET"){ctx.Response.StatusCode=405;return;}
             if(!Authorized(ctx,token)){ctx.Response.StatusCode=401;return;}
             try{await next();}catch(SqliteException){if(!ctx.Response.HasStarted)ctx.Response.StatusCode=503;}catch(Exception){if(!ctx.Response.HasStarted)ctx.Response.StatusCode=500;}
+        });
+        app.MapPost("/v1/pair",IResult (HttpContext ctx)=>{
+            lock(pairLock){
+                if(failedPairs>=5)return Results.StatusCode(429);
+                if(!Authorized(ctx,pin)){
+                    failedPairs++;
+                    return Results.StatusCode(401);
+                }
+                return Results.Json(new{token});
+            }
         });
         app.MapGet("/v1/health",()=>Results.Json(new{service="cckmc-local-dev",version=1,readOnly=true}));
         app.MapGet("/v1/instruments",IResult ()=>{
@@ -119,10 +131,11 @@ internal static class Program
                 Console.WriteLine("Invalid interface number. Try again.");
             }
             var ip=addresses[n-1].Address;var token=Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
-            await using var app=Create(path,ip,Port,token);
+            var pin=RandomNumberGenerator.GetInt32(10000).ToString("D4",System.Globalization.CultureInfo.InvariantCulture);
+            await using var app=Create(path,ip,Port,token,pin);
             Console.WriteLine($"Starting server on {ip}:{Port}...");
             await app.StartAsync();
-            Console.WriteLine($"\nServer URL: http://{ip}:{Port}\nDEV access code: {token}\nKeep this window open. Ctrl+C stops the server. No router port forwarding.");
+            Console.WriteLine($"\nServer URL: http://{ip}:{Port}\nDEV pairing PIN (4 digits): {pin}\nKeep this window open. Ctrl+C stops the server. No router port forwarding.");
             await app.WaitForShutdownAsync();return 0;
         }catch(Exception ex){Console.Error.WriteLine("DEV server error: "+ex.Message);Console.Error.WriteLine("Check the selected private network, database path and whether port 8765 is already in use.");return 1;}
     }
@@ -134,16 +147,29 @@ internal static class Program
         try{
             using(var db=new SqliteConnection(new SqliteConnectionStringBuilder{DataSource=path,Pooling=false}.ToString())){db.Open();using var c=db.CreateCommand();
                 c.CommandText="CREATE TABLE department(id INTEGER,name TEXT); INSERT INTO department VALUES(1,'DEMO'); CREATE TABLE instrument(id INTEGER,asset_id TEXT,name TEXT,department_id INTEGER,serial TEXT,last_calibration TEXT,interval_months INTEGER,metrological_state TEXT); INSERT INTO instrument VALUES(1,'DEMO-1','Gauge',1,'SN1','2026-01-31',1,'valid'); CREATE TABLE local_attachment(id INTEGER,instrument_id INTEGER,kind TEXT,filename TEXT,uploaded_at TEXT,sha256 TEXT,content BLOB); INSERT INTO local_attachment VALUES(1,1,'certificate','demo.pdf','2026-01-01',$hash,$bytes);";c.Parameters.AddWithValue("$hash",Convert.ToHexString(SHA256.HashData(bytes)));c.Parameters.AddWithValue("$bytes",bytes);c.ExecuteNonQuery();}
-            const string token="TEST_ONLY";
-            await using var app=Create(path,IPAddress.Loopback,0,token,true);await app.StartAsync();
+            const string token="TEST_ONLY";const string pin="0427";
+            await using var app=Create(path,IPAddress.Loopback,0,token,pin,true);await app.StartAsync();
             using var http=new HttpClient{BaseAddress=new Uri(app.Urls.Single())};
             if((await http.GetAsync("/v1/health")).StatusCode!=HttpStatusCode.Unauthorized)throw new Exception("Auth regression");
+            http.DefaultRequestHeaders.Authorization=new("Bearer",pin);
+            if((await http.GetAsync("/v1/health")).StatusCode!=HttpStatusCode.Unauthorized)throw new Exception("PIN accepted as API token");
+            using(var pair=await http.PostAsync("/v1/pair",null)){
+                if(!pair.IsSuccessStatusCode)throw new Exception("Pairing failed");
+                using var json=JsonDocument.Parse(await pair.Content.ReadAsStringAsync());
+                if(json.RootElement.GetProperty("token").GetString()!=token)throw new Exception("Pairing token regression");
+            }
             http.DefaultRequestHeaders.Authorization=new("Bearer",token);
             if(!(await http.GetStringAsync("/v1/health")).Contains("cckmc-local-dev"))throw new Exception("Health regression");
             if(!(await http.GetStringAsync("/v1/instruments")).Contains("2026-02-28"))throw new Exception("Date regression");
             if(!(await http.GetStringAsync("/v1/certificates?asset=DEMO-1")).Contains("demo.pdf"))throw new Exception("Certificate list regression");
             if(!(await http.GetByteArrayAsync("/v1/certificates/1")).SequenceEqual(bytes))throw new Exception("Certificate bytes regression");
             if((await http.PostAsync("/v1/instruments",null)).StatusCode!=HttpStatusCode.MethodNotAllowed)throw new Exception("Write allowed");
+            http.DefaultRequestHeaders.Authorization=new("Bearer","9999");
+            for(int i=0;i<5;i++)if((await http.PostAsync("/v1/pair",null)).StatusCode!=HttpStatusCode.Unauthorized)throw new Exception("Invalid PIN accepted");
+            http.DefaultRequestHeaders.Authorization=new("Bearer",pin);
+            if((await http.PostAsync("/v1/pair",null)).StatusCode!=(HttpStatusCode)429)throw new Exception("PIN retry limit failed");
+            http.DefaultRequestHeaders.Authorization=new("Bearer",token);
+            if(!(await http.GetAsync("/v1/health")).IsSuccessStatusCode)throw new Exception("Existing session blocked");
             await app.StopAsync();Console.WriteLine("DEV API self-test passed.");
         }finally{File.Delete(path);}
     }
