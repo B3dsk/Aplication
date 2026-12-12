@@ -36,7 +36,7 @@ internal sealed partial class MainWindow
         // Zoom controls belong to the settings page and are disposed with it.
         zoomSlider=null;zoomValue=null;
         foreach(Control child in surface.Controls.Cast<Control>().ToArray()){surface.Controls.Remove(child);child.Dispose();}
-        if(page=="Meradlá"){surface.Visible=false;LoadRows();return;}
+        if(page=="Meradlá"){surface.Visible=false;LoadRows();ApplyCurrentTheme();return;}
         grid.Visible=false;empty.Visible=false;surface.Visible=true;surface.BringToFront();
         var stack=new TableLayoutPanel{Dock=DockStyle.Top,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,ColumnCount=1,Padding=new Padding(24,18,24,20),Margin=Padding.Empty,BackColor=Workspace};
         stack.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));surface.Controls.Add(stack);
@@ -66,6 +66,7 @@ internal sealed partial class MainWindow
         ApplyPageTypography(surface,BodyFont);
         state.Text="Lokálny vývojový režim – "+page;
         surface.AutoScrollPosition=Point.Empty;
+        ApplyCurrentTheme();
     }
     void ApplyPageTypography(Control control,Font body)
     {
@@ -198,6 +199,7 @@ internal sealed partial class MainWindow
         Put(stack,Note("Prispôsobenie pracovného prostredia. Správa evidencie a systémové nástroje sú v Admin zóne."));
         var appearance=WorkspaceCard();
         AddZoomSettings(appearance);Put(stack,appearance);
+        AddThemeSettings(stack);
         AddLanguageSettings(stack);
         if(!IsAdmin)return;
         var notifications=WorkspaceCard();

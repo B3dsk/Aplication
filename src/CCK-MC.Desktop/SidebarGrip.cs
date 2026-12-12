@@ -49,7 +49,7 @@ internal sealed partial class MainWindow
         {
             if(!draggingSidebar)return;
             draggingSidebar=false;sidebarGrip.Capture=false;
-            sidebarGrip.BackColor=Color.FromArgb(218,228,235);SaveSidebarWidth();
+            sidebarGrip.BackColor=DesktopThemes.Back(Color.FromArgb(218,228,235));SaveSidebarWidth();
         }
         sidebarGrip.MouseUp+=(s,e)=>FinishDrag();
         sidebarGrip.MouseCaptureChanged+=(s,e)=>{if(!sidebarGrip.Capture)FinishDrag();};

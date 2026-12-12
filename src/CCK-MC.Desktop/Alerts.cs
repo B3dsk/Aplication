@@ -139,7 +139,7 @@ internal sealed partial class MainWindow
         view.DataBindingComplete+=(s,e)=>FormatDateColumn();
         view.CellFormatting+=(s,e)=>{
             if(e.RowIndex<0||view.Rows[e.RowIndex].Cells["Upozornenie"].Value is not string value)return;
-            if(value is "Po termíne" or "Končí kalibrácia"){e.CellStyle!.ForeColor=AlertRed;e.CellStyle.BackColor=AlertPale;e.CellStyle.SelectionForeColor=AlertRed;e.CellStyle.SelectionBackColor=Color.FromArgb(248,216,216);}
+            if(value is "Po termíne" or "Končí kalibrácia"){e.CellStyle!.ForeColor=DesktopThemes.Fore(AlertRed);e.CellStyle.BackColor=DesktopThemes.Back(AlertPale);e.CellStyle.SelectionForeColor=DesktopThemes.Fore(AlertRed);e.CellStyle.SelectionBackColor=DesktopThemes.Back(Color.FromArgb(248,216,216));}
         };
         view.CellDoubleClick+=(s,e)=>{if(e.RowIndex>=0&&view.Rows[e.RowIndex].Cells["ID"].Value is string id)ShowInstrument(id);};
         view.Disposed+=(s,e)=>selected.Dispose();Put(stack,view);FormatDateColumn();

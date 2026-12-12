@@ -28,5 +28,5 @@ internal sealed partial class MainWindow
         };
         Put(card,languages);Put(stack,card);
     }
-    string SessionSubtitle()=>"CCK-MC • 0.6.4 DEV • "+currentUser.Name+" • "+UiLanguage.T(RoleName(CurrentRole));
+    string SessionSubtitle()=>"CCK-MC • 0.6.5 DEV • "+currentUser.Name+" • "+UiLanguage.T(RoleName(CurrentRole));
 }

@@ -138,7 +138,8 @@ internal sealed partial class MainWindow
             b.Visible=CanOpen(key)&&(key is "Dashboard" or "Admin zóna" or "Používatelia" or "Môj účet"||profile.Modules.Contains(key));
             bool selected=key==page||(key=="Admin zóna"&&page is "Editor menu" or "Editor dashboardu" or "Databáza" or "Audit trail" or "Import / Export");
             selected=selected||(key=="Nastavenia"&&page=="Nastavenia upozornení");
-            b.BackColor=selected?Navy:SideBackground;b.ForeColor=selected?Color.White:Ink;
+            b.BackColor=selected?DesktopThemes.Current.Accent:DesktopThemes.Back(SideBackground);b.ForeColor=selected?Color.White:DesktopThemes.Fore(Ink);
+            b.FlatAppearance.MouseOverBackColor=DesktopThemes.IsClassic?Color.FromArgb(211,226,239):DesktopThemes.Current.Selection;
             b.Font=selected?MakeFont(BodyPoints(uiZoom),FontStyle.Bold):BodyFont;
         }
         workGroup.Visible=profile.Modules.Any(x=>x is not ("Upozornenia" or "Nastavenia"));
@@ -170,9 +171,9 @@ internal sealed partial class MainWindow
         quickSoon.Text="Do "+alertWeeks+" týž.";
         quickUnknown.Text="Bez termínu";
         quickValues[0].Text=N(total);quickValues[1].Text=N(overdue);quickValues[2].Text=N(soon);quickValues[3].Text=N(unknown);
-        quickOverdue.ForeColor=quickValues[1].ForeColor=overdue>0?AlertRed:Muted;
-        quickSoon.ForeColor=quickValues[2].ForeColor=soon>0?AlertRed:Muted;
-        quickValues[0].ForeColor=Navy;quickValues[3].ForeColor=Muted;
+        quickOverdue.ForeColor=quickValues[1].ForeColor=overdue>0?DesktopThemes.Fore(AlertRed):DesktopThemes.Fore(Muted);
+        quickSoon.ForeColor=quickValues[2].ForeColor=soon>0?DesktopThemes.Fore(AlertRed):DesktopThemes.Fore(Muted);
+        quickValues[0].ForeColor=DesktopThemes.Fore(Navy);quickValues[3].ForeColor=DesktopThemes.Fore(Muted);
     }
     void AdminPage(TableLayoutPanel stack)
     {

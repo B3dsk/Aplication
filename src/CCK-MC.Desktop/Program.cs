@@ -31,6 +31,7 @@ internal static class DesktopProgram
         UiLanguage.Load();
         var user=MainWindow.SignIn();
         if(user==null)return 0;
+        DesktopThemes.Load(user.Name);
         LocalRecords.SessionActor=user.Name;
         Application.Run(new MainWindow(user:user));
         return 0;
@@ -46,7 +47,7 @@ internal sealed partial class MainWindow : Form
     readonly TableLayoutPanel layout = new() { Dock=DockStyle.Fill, ColumnCount=1, RowCount=4, Margin=Padding.Empty, Padding=Padding.Empty };
     readonly TableLayoutPanel header = new() { Dock=DockStyle.Fill, AutoSize=true, AutoSizeMode=AutoSizeMode.GrowAndShrink, ColumnCount=1, RowCount=2, BackColor=Navy, Padding=new Padding(16,12,16,12), Margin=Padding.Empty };
     readonly Label title = new() { Text="VCK Metrology Center", AutoSize=true, ForeColor=Color.White, Margin=new Padding(0,0,0,3) };
-    readonly Label subtitle = new() { Text="CCK-MC  •  v0.6.4 DEV  •  Lokálny testovací režim", AutoSize=true, ForeColor=Color.FromArgb(220,232,241), Margin=Padding.Empty };
+    readonly Label subtitle = new() { Text="CCK-MC  •  v0.6.5 DEV  •  Lokálny testovací režim", AutoSize=true, ForeColor=Color.FromArgb(220,232,241), Margin=Padding.Empty };
     readonly TableLayoutPanel tools = new() { Dock=DockStyle.Fill, AutoSize=true, AutoSizeMode=AutoSizeMode.GrowAndShrink, ColumnCount=1, RowCount=2, Padding=new Padding(12,6,12,6), Margin=Padding.Empty, BackColor=Color.FromArgb(239,244,248) };
     readonly FlowLayoutPanel bar = new() { Dock=DockStyle.Fill, AutoSize=true, AutoSizeMode=AutoSizeMode.GrowAndShrink, WrapContents=true, Margin=Padding.Empty, Padding=Padding.Empty };
     readonly FlowLayoutPanel filters = new() { Dock=DockStyle.Fill, AutoSize=true, AutoSizeMode=AutoSizeMode.GrowAndShrink, WrapContents=true, Margin=Padding.Empty, Padding=Padding.Empty };
@@ -73,8 +74,8 @@ internal sealed partial class MainWindow : Form
         subtitle.Text=SessionSubtitle();
         SuspendLayout();
         AutoScaleMode=AutoScaleMode.None;
-        Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);
-        Text="VCK Metrology Center | CCK-MC 0.6.4 DEV";
+        Icon=System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+        Text="VCK Metrology Center | CCK-MC 0.6.5 DEV";
         ClientSize=new Size(1160,700);
         MinimumSize=new Size(640,450);
         StartPosition=FormStartPosition.CenterScreen;
@@ -125,6 +126,7 @@ internal sealed partial class MainWindow : Form
         if(!testMode){Directory.CreateDirectory(root);LoadDataSettings();LoadAlertSettings();LoadMailSettings();LoadDashboardProfiles();LoadMenuProfiles();LoadSidebarWidth();LoadZoom();if(CanWrite)StartMirrorTimer();if(IsAdmin)StartMailTimer();StartSidebarTimer();}
         Navigate("Dashboard");
         UiLanguage.Apply(this);
+        ApplyCurrentTheme();
     }
 
     Font MakeFont(float points,FontStyle style=FontStyle.Regular)
@@ -163,6 +165,7 @@ internal sealed partial class MainWindow : Form
         UpdateTextWidths();
         layout.ResumeLayout(true);
         PerformLayout();
+        ApplyCurrentTheme();
         // Font cache is released when the main window closes.
     }
 
@@ -277,6 +280,7 @@ internal sealed partial class MainWindow : Form
         VerifySidebar();
         VerifySidebarSizing();
         VerifyWorkspaceDesign();
+        DesktopThemes.Verify();
         AccountStore.Verify();
         UiLanguage.Verify();
         CertificateMatcher.Verify();

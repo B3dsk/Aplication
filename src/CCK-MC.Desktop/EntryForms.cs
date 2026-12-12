@@ -83,7 +83,7 @@ internal sealed partial class MainWindow
             Section("Základné údaje");
             ApplyMetrics(96);
             ResumeLayout(true);
-            Shown+=(s,e)=>{UiLanguage.Apply(this);ApplyMetrics(DeviceDpi);FitToScreen(true);RefreshSelectedFonts();};
+            Shown+=(s,e)=>{UiLanguage.Apply(this);ApplyMetrics(DeviceDpi);FitToScreen(true);RefreshSelectedFonts();DesktopThemes.Apply(this);Icon=System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath);};
             sections.SelectedIndexChanged+=(s,e)=>{if(IsHandleCreated&&!applyingMetrics)BeginInvoke(new Action(()=>{if(!IsDisposed)RefreshSelectedFonts();}));};
             DpiChanged+=(s,e)=>BeginInvoke(new Action(()=>{if(!IsDisposed){ApplyMetrics(DeviceDpi);FitToScreen(false);}}));
             FormClosing+=(s,e)=>{
