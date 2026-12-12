@@ -114,8 +114,8 @@ internal sealed partial class MainWindow
             }
             SaveDataOptions(folder,sharePointLink);Navigate("Databáza");return Task.CompletedTask;
         }));
-        Put(stack,ActionButton("Vybrať existujúcu databázu CCK-MC.db",()=>{
-            CheckDataIdle();using var picker=new OpenFileDialog{Filter=UiLanguage.T("Databáza VCK-METROLOGY CENTER (CCK-MC.db)")+"|CCK-MC.db",CheckFileExists=true};
+        Put(stack,ActionButton("Vybrať existujúcu databázu",()=>{
+            CheckDataIdle();using var picker=new OpenFileDialog{Filter=UiLanguage.T("Databáza VCK-METROLOGY CENTER (*.db)")+"|CCK-MC.db",CheckFileExists=true};
             if(picker.ShowDialog(this)!=DialogResult.OK)return Task.CompletedTask;
             CheckDataIdle();var folder=ValidateLocalDirectory(Path.GetDirectoryName(picker.FileName)!);
             using(var db=new SqliteConnection(new SqliteConnectionStringBuilder{DataSource=picker.FileName,Mode=SqliteOpenMode.ReadOnly,Pooling=false}.ToString())){db.Open();using var cmd=db.CreateCommand();cmd.CommandText="SELECT COUNT(*) FROM instrument";cmd.ExecuteScalar();}

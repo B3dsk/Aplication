@@ -29,5 +29,5 @@ internal sealed partial class MainWindow
         };
         Put(card,languages);Put(stack,card);
     }
-    string SessionSubtitle()=>"VCK-METROLOGY CENTER • 0.6.5 DEV • "+currentUser.Name+" • "+UiLanguage.T(RoleName(CurrentRole));
+    string SessionSubtitle()=>"v0.6.5 DEV • "+currentUser.Name+" • "+UiLanguage.T(RoleName(CurrentRole));
 }
