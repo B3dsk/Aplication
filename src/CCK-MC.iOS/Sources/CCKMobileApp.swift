@@ -85,7 +85,7 @@ struct RootView: View {
                     VStack(alignment: .leading, spacing: 18) {
                         VStack(alignment: .leading, spacing: 5) {
                             Text("VCK Metrology Center (Mobile Edition)").font(.title2.bold())
-                            Text("CCK-MC Mobile · 0.2.2 DEV").font(.subheadline)
+                            Text("CCK-MC Mobile · 0.2.3 DEV").font(.subheadline)
                         }
                         .foregroundStyle(.white)
                         .padding(20)
@@ -147,6 +147,18 @@ struct RootView: View {
 
             NavigationStack {
                 List {
+                    if source.online, let client = source.client {
+                        CertificateList(asset: nil, language: l, client: client)
+                    } else {
+                        Text(l.t("Pripoj sa k DEV serveru.", "Connect to the DEV server.", "Připoj se k DEV serveru."))
+                    }
+                }
+                .navigationTitle(l.t("Certifikáty a PDF", "Certificates and PDFs", "Certifikáty a PDF"))
+            }
+            .tabItem { Label(l.t("Certifikáty", "Certificates", "Certifikáty"), systemImage: "doc.text") }.tag(3)
+
+            NavigationStack {
+                List {
                     Section(l.t("Zdroj údajov – lokálny DEV server", "Data source – local DEV server", "Zdroj dat – místní DEV server")) {
                         HStack(spacing: 0) {
                             Text("http://").foregroundStyle(.secondary)
@@ -181,7 +193,7 @@ struct RootView: View {
                         Stepper(l.t("Týždne: ", "Weeks: ", "Týdny: ") + String(warningWeeks), value: $warningWeeks, in: 1...52)
                     }
                     Section(l.t("Informácie", "About", "Informace")) {
-                        LabeledContent("Version", value: "0.2.2 DEV")
+                        LabeledContent("Version", value: "0.2.3 DEV")
                         Text(l.t("DEV prototyp, pripojenie iba na čítanie. Produkčné účty a zápis zatiaľ nie sú povolené.", "DEV prototype, read-only connection. Production accounts and writes are not enabled.", "DEV prototyp, pouze čtení. Produkční účty a zápis nejsou povoleny."))
                         Button(l.t("Obnoviť testovacie dáta", "Refresh sample data", "Obnovit testovací data")) {
                             source.demo()
@@ -271,7 +283,10 @@ struct InstrumentDetail: View {
                     else { Text("—") }
                 }
             }
-            Section {
+            if source.online, let client = source.client {
+                MetadataSections(asset: item.id, language: language, client: client)
+            }
+            Section(language.t("Certifikáty a PDF", "Certificates and PDFs", "Certifikáty a PDF")) {
                 if source.online, let client = source.client {
                     CertificateList(asset: item.id, language: language, client: client)
                 } else {

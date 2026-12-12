@@ -23,6 +23,21 @@ struct ServerCertificate: Decodable, Identifiable {
     let filename: String
     let uploadedAt: String
     let size: Int64
+    let assetId: String?
+    let instrumentName: String?
+    let kind: String?
+}
+struct CalibrationEntry: Decodable, Identifiable {
+    let id: Int64
+    let date: String
+    let performer: String
+    let result: String
+    let certificateNumber: String
+    let source: String
+}
+struct InstrumentMetadata: Decodable {
+    let fields: [String: String]
+    let calibrations: [CalibrationEntry]
 }
 struct Health: Decodable {
     let service: String
@@ -108,8 +123,12 @@ struct DevClient {
     func instruments() async throws -> [DemoInstrument] {
         try JSONDecoder().decode([ServerInstrument].self, from: await get("/v1/instruments")).map { $0.model() }
     }
-    func certificates(asset: String) async throws -> [ServerCertificate] {
-        try JSONDecoder().decode([ServerCertificate].self, from: await get("/v1/certificates", query: [.init(name: "asset", value: asset)]))
+    func certificates(asset: String? = nil) async throws -> [ServerCertificate] {
+        let query: [URLQueryItem] = asset.map { [.init(name: "asset", value: $0)] } ?? []
+        return try JSONDecoder().decode([ServerCertificate].self, from: await get("/v1/certificates", query: query))
+    }
+    func detail(asset: String) async throws -> InstrumentMetadata {
+        try JSONDecoder().decode(InstrumentMetadata.self, from: await get("/v1/detail", query: [.init(name: "asset", value: asset)]))
     }
     func pdf(id: Int64) async throws -> Data {
         let data = try await get("/v1/certificates/\(id)")
@@ -180,43 +199,154 @@ struct PDFPreview: UIViewRepresentable {
     func updateUIView(_ view: PDFView, context: Context) { view.document = PDFDocument(data: data) }
 }
 
+struct OpenPDF: Identifiable {
+    let id = UUID()
+    let filename: String
+    let data: Data
+}
+
 struct CertificateList: View {
-    let asset: String
+    let asset: String?
     let language: AppLanguage
     let client: DevClient
     @State private var records: [ServerCertificate] = []
     @State private var loading = true
     @State private var downloading = false
     @State private var error = ""
-    @State private var pdf: Data?
-    @State private var showing = false
+    @State private var pdf: OpenPDF?
+    @State private var query = ""
+    private var filtered: [ServerCertificate] {
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        return records.filter { term.isEmpty || [$0.filename, $0.assetId ?? "", $0.instrumentName ?? ""].contains { $0.localizedCaseInsensitiveContains(term) } }
+    }
     var body: some View {
         Group {
+            Button { Task { await load() } } label: {
+                Label(language.t("Obnoviť dokumenty", "Refresh documents", "Obnovit dokumenty"), systemImage: "arrow.clockwise")
+            }.disabled(loading || downloading)
+            if asset == nil {
+                TextField(language.t("Hľadať súbor alebo Asset ID", "Find file or Asset ID", "Hledat soubor nebo Asset ID"), text: $query)
+            }
             if loading { ProgressView() }
-            else if records.isEmpty { Text(language.t("Žiadne PDF certifikáty", "No PDF certificates", "Žádné PDF certifikáty")).foregroundStyle(.secondary) }
-            ForEach(records) { record in
+            else if error.isEmpty {
+                Text(language.t("Počet PDF: ", "PDF count: ", "Počet PDF: ") + String(records.count)).font(.caption).foregroundStyle(.secondary)
+                if filtered.isEmpty { Text(language.t("Žiadne zodpovedajúce PDF", "No matching PDFs", "Žádné odpovídající PDF")).foregroundStyle(.secondary) }
+            }
+            ForEach(filtered) { record in
                 Button {
                     Task {
                         downloading = true
                         defer { downloading = false }
-                        do { pdf = try await client.pdf(id: record.id); showing = true; error = "" }
-                        catch { self.error = error.localizedDescription }
+                        do {
+                            let data = try await client.pdf(id: record.id)
+                            guard PDFDocument(data: data) != nil else { throw DevError.invalidResponse }
+                            pdf = OpenPDF(filename: record.filename, data: data)
+                            error = ""
+                        } catch { self.error = error.localizedDescription }
                     }
-                } label: { Label(record.filename, systemImage: "doc.richtext") }.disabled(downloading)
+                } label: {
+                    HStack {
+                        Image(systemName: "doc.richtext")
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(record.filename).foregroundStyle(.primary)
+                            if let id = record.assetId { Text(id + " · " + (record.instrumentName ?? "")).font(.caption).foregroundStyle(.secondary) }
+                            Text(record.kind == "attachment" ? language.t("PDF príloha", "PDF attachment", "PDF příloha") : language.t("Certifikát", "Certificate", "Certifikát")).font(.caption)
+                        }
+                        Spacer()
+                        Image(systemName: "chevron.right").font(.caption)
+                    }
+                }.disabled(downloading || loading)
             }
             if downloading { ProgressView() }
             if !error.isEmpty { Text(error).font(.footnote).foregroundStyle(.red) }
         }
-        .task {
-            do { records = try await client.certificates(asset: asset) }
-            catch { self.error = error.localizedDescription }
-            loading = false
-        }
-        .sheet(isPresented: $showing, onDismiss: { pdf = nil }) {
+        .task(id: client.token) { await load() }
+        .sheet(item: $pdf) { document in
             NavigationStack {
-                if let pdf { PDFPreview(data: pdf).toolbar { ToolbarItem(placement: .cancellationAction) { Button(language.t("Zavrieť", "Close", "Zavřít")) { showing = false } } } }
+                PDFPreview(data: document.data)
+                    .navigationTitle(document.filename)
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar { ToolbarItem(placement: .cancellationAction) { Button(language.t("Zavrieť", "Close", "Zavřít")) { pdf = nil } } }
             }
         }
+    }
+    @MainActor private func load() async {
+        loading = true; error = ""; records = []
+        defer { loading = false }
+        do { records = try await client.certificates(asset: asset) }
+        catch { self.error = error.localizedDescription }
+    }
+}
+
+struct MetadataSections: View {
+    let asset: String
+    let language: AppLanguage
+    let client: DevClient
+    @State private var data: InstrumentMetadata?
+    @State private var loading = true
+    @State private var error = ""
+    private var labels: [(String,String,String,String)] { [
+        ("manufacturer","Výrobca","Manufacturer","Výrobce"), ("model","Model / typ","Model / type","Model / typ"),
+        ("measurement_range","Merací rozsah","Measuring range","Měřicí rozsah"), ("purpose","Účel","Purpose","Účel"),
+        ("responsible_person","Zodpovedná osoba","Responsible person","Odpovědná osoba"), ("category","Kategória","Category","Kategorie"),
+        ("usage_state","Stav používania","Usage state","Stav používání"), ("calibration_mode","Typ kalibrácie","Calibration mode","Typ kalibrace"),
+        ("last_calibration","Posledná kalibrácia","Last calibration","Poslední kalibrace"), ("interval_months","Interval (mesiace)","Interval (months)","Interval (měsíce)"),
+        ("operational_check_months","Prevádzková kontrola (mes.)","Operational check (months)","Provozní kontrola (měs.)"),
+        ("intermediate_check_months","Medzikontrola (mes.)","Intermediate check (months)","Mezikontrola (měs.)"),
+        ("source_result","Výsledok","Result","Výsledek"), ("certificate_number","Číslo certifikátu","Certificate number","Číslo certifikátu"),
+        ("label_present","Štítok","Label present","Štítek"), ("label_type","Typ štítku","Label type","Typ štítku"),
+        ("line","Linka","Line","Linka"), ("station","Stanica","Station","Stanice"), ("tool_id","ID nástroja","Tool ID","ID nástroje"),
+        ("needs_review","Vyžaduje kontrolu","Needs review","Vyžaduje kontrolu"), ("notes","Poznámky","Notes","Poznámky")
+    ] }
+    private func display(_ key: String, _ value: String) -> String {
+        switch (key,value) {
+        case ("needs_review","1"): language.t("Áno","Yes","Ano")
+        case ("needs_review","0"): language.t("Nie","No","Ne")
+        case ("usage_state","active"): language.t("Aktívne","Active","Aktivní")
+        case ("usage_state","stored"): language.t("Uskladnené","Stored","Uskladněné")
+        case ("calibration_mode","internal"): language.t("Interná","Internal","Interní")
+        case ("calibration_mode","external"): language.t("Externá","External","Externí")
+        case ("calibration_mode","none"): language.t("Bez kalibrácie","None","Bez kalibrace")
+        default: value
+        }
+    }
+    var body: some View {
+        Section(language.t("Rozšírené údaje", "Extended details", "Rozšířené údaje")) {
+            Button { Task { await load() } } label: { Label(language.t("Obnoviť údaje", "Refresh details", "Obnovit údaje"), systemImage: "arrow.clockwise") }.disabled(loading)
+            if loading { ProgressView() }
+            if !error.isEmpty { Text(error).font(.footnote).foregroundStyle(.red) }
+            if let data {
+                ForEach(labels.indices, id: \.self) { i in
+                    let row = labels[i]
+                    if let value = data.fields[row.0], !value.isEmpty {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(language.t(row.1,row.2,row.3)).font(.caption).foregroundStyle(.secondary)
+                            Text(display(row.0,value))
+                        }
+                    }
+                }
+            }
+        }
+        Section(language.t("História kalibrácií", "Calibration history", "Historie kalibrací")) {
+            if let data {
+                if data.calibrations.isEmpty { Text(language.t("Žiadne kalibračné záznamy", "No calibration records", "Žádné kalibrační záznamy")).foregroundStyle(.secondary) }
+                ForEach(data.calibrations) { entry in
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(entry.date).font(.headline)
+                        if !entry.result.isEmpty { Text(entry.result) }
+                        if !entry.performer.isEmpty { Text(entry.performer).font(.subheadline) }
+                        if !entry.certificateNumber.isEmpty { Text(language.t("Certifikát: ", "Certificate: ", "Certifikát: ") + entry.certificateNumber).font(.caption) }
+                    }
+                }
+            } else if loading { ProgressView() }
+        }
+        .task(id: client.token) { await load() }
+    }
+    @MainActor private func load() async {
+        loading = true; error = ""; data = nil
+        defer { loading = false }
+        do { data = try await client.detail(asset: asset) }
+        catch { self.error = error.localizedDescription }
     }
 }
 
@@ -251,7 +381,7 @@ struct UpdateSection: View {
     private var installed: Int { Int(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "0") ?? 0 }
     var body: some View {
         Section(l.t("Aktualizácie aplikácie", "App updates", "Aktualizace aplikace")) {
-            LabeledContent(l.t("Nainštalovaná verzia", "Installed version", "Nainstalovaná verze"), value: (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.2.2") + " (\(installed))")
+            LabeledContent(l.t("Nainštalovaná verzia", "Installed version", "Nainstalovaná verze"), value: (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.2.3") + " (\(installed))")
             Button(l.t("Skontrolovať aktualizácie", "Check for updates", "Zkontrolovat aktualizace")) { Task { await check() } }.disabled(busy)
             if busy { ProgressView() }
             if let release, let url = release.ipa {
