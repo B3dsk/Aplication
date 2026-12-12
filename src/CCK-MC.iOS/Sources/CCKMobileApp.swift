@@ -70,6 +70,10 @@ struct RootView: View {
     @StateObject private var source = MobileSource()
     @AppStorage("mobile.serverAddress") private var serverAddress = ""
     @State private var accessCode = ""
+    private var serverHost: Binding<String> {
+        Binding(get: { DevClient.hostAndPort(serverAddress) },
+                set: { serverAddress = DevClient.hostAndPort($0) })
+    }
     private var items: [DemoInstrument] { source.items }
     private var l: AppLanguage { AppLanguage(rawValue: language) ?? .sk }
     private var days: Int { min(52, max(1, warningWeeks)) * 7 }
@@ -81,7 +85,7 @@ struct RootView: View {
                     VStack(alignment: .leading, spacing: 18) {
                         VStack(alignment: .leading, spacing: 5) {
                             Text("VCK Metrology Center (Mobile Edition)").font(.title2.bold())
-                            Text("CCK-MC Mobile · 0.2.1 DEV").font(.subheadline)
+                            Text("CCK-MC Mobile · 0.2.2 DEV").font(.subheadline)
                         }
                         .foregroundStyle(.white)
                         .padding(20)
@@ -144,10 +148,18 @@ struct RootView: View {
             NavigationStack {
                 List {
                     Section(l.t("Zdroj údajov – lokálny DEV server", "Data source – local DEV server", "Zdroj dat – místní DEV server")) {
-                        TextField("http://192.168.1.20:8765", text: $serverAddress).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled().disabled(source.busy)
+                        HStack(spacing: 0) {
+                            Text("http://").foregroundStyle(.secondary)
+                            TextField("192.168.1.158:8765", text: serverHost)
+                                .keyboardType(.URL)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                                .accessibilityLabel(l.t("IP adresa a port servera", "Server IP address and port", "IP adresa a port serveru"))
+                        }.disabled(source.busy)
+                        Text(l.t("Zadaj iba IP adresu a port, napr. 192.168.1.158:8765.", "Enter only the IP address and port, e.g. 192.168.1.158:8765.", "Zadej pouze IP adresu a port, např. 192.168.1.158:8765.")).font(.caption).foregroundStyle(.secondary)
                         SecureField(l.t("4-miestny DEV PIN", "4-digit DEV PIN", "4místný DEV PIN"), text: $accessCode).keyboardType(.numberPad).textInputAutocapitalization(.never).autocorrectionDisabled().onChange(of: accessCode) { _, value in accessCode = String(value.filter { $0.isASCII && $0.isNumber }.prefix(4)) }.disabled(source.busy)
                         Button(l.t("Pripojiť / test spojenia", "Connect / test connection", "Připojit / test spojení")) {
-                            let address = serverAddress, code = accessCode
+                            let address = "http://" + DevClient.hostAndPort(serverAddress), code = accessCode
                             accessCode = ""
                             Task { await source.connect(address: address, token: code) }
                         }.disabled(source.busy || accessCode.count != 4)
@@ -169,7 +181,7 @@ struct RootView: View {
                         Stepper(l.t("Týždne: ", "Weeks: ", "Týdny: ") + String(warningWeeks), value: $warningWeeks, in: 1...52)
                     }
                     Section(l.t("Informácie", "About", "Informace")) {
-                        LabeledContent("Version", value: "0.2.1 DEV")
+                        LabeledContent("Version", value: "0.2.2 DEV")
                         Text(l.t("DEV prototyp, pripojenie iba na čítanie. Produkčné účty a zápis zatiaľ nie sú povolené.", "DEV prototype, read-only connection. Production accounts and writes are not enabled.", "DEV prototyp, pouze čtení. Produkční účty a zápis nejsou povoleny."))
                         Button(l.t("Obnoviť testovacie dáta", "Refresh sample data", "Obnovit testovací data")) {
                             source.demo()

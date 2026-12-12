@@ -77,7 +77,7 @@ jobs:
           set -euo pipefail
           (cd dist && sha256sum -c CCK-MC.ipa.sha256 && unzip -tq CCK-MC.ipa)
           tag="ios-dev-${GITHUB_SHA:0:12}"
-          title="CCK-MC iPhone DEV v0.2.1 build $GITHUB_RUN_NUMBER"
+          title="CCK-MC iPhone DEV v0.2.2 build $GITHUB_RUN_NUMBER"
           if ! gh release view "$tag" >/dev/null 2>&1; then
             gh release create "$tag" --target "$GITHUB_SHA" --prerelease --title "$title" --notes "Unsigned ARM64 physical iPhone IPA, iOS 17+. Personal signing required. Synthetic data only. Build commit: $GITHUB_SHA" dist/CCK-MC.ipa dist/CCK-MC.ipa.sha256
           else

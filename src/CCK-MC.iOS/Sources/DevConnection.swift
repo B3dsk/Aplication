@@ -33,7 +33,7 @@ enum DevError: LocalizedError {
     case address, code, http(Int), invalidResponse
     var errorDescription: String? {
         switch self {
-        case .address: "Use a private IPv4 address, e.g. http://192.168.1.20:8765."
+        case .address: "Enter a private IPv4 address and port, e.g. 192.168.1.158:8765."
         case .code: "Enter the four-digit DEV PIN shown on the PC."
         case .http(429): "Too many incorrect PIN attempts. Restart the DEV server."
         case .http(let code): "Server HTTP \(code)"
@@ -47,8 +47,13 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
 struct DevClient {
     let base: URL
     let token: String
+    static func hostAndPort(_ address: String) -> String {
+        let clean = address.trimmingCharacters(in: .whitespacesAndNewlines)
+        if clean.lowercased().hasPrefix("http://") { return String(clean.dropFirst(7)) }
+        return clean
+    }
     static func validate(_ address: String) throws -> URL {
-        guard let c = URLComponents(string: address.trimmingCharacters(in: .whitespacesAndNewlines)),
+        guard let c = URLComponents(string: "http://" + hostAndPort(address)),
               c.scheme == "http", let host = c.host, c.port == 8765,
               c.user == nil, c.password == nil, c.query == nil, c.fragment == nil,
               c.path.isEmpty || c.path == "/" else { throw DevError.address }
@@ -246,7 +251,7 @@ struct UpdateSection: View {
     private var installed: Int { Int(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "0") ?? 0 }
     var body: some View {
         Section(l.t("Aktualizácie aplikácie", "App updates", "Aktualizace aplikace")) {
-            LabeledContent(l.t("Nainštalovaná verzia", "Installed version", "Nainstalovaná verze"), value: (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.2.1") + " (\(installed))")
+            LabeledContent(l.t("Nainštalovaná verzia", "Installed version", "Nainstalovaná verze"), value: (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.2.2") + " (\(installed))")
             Button(l.t("Skontrolovať aktualizácie", "Check for updates", "Zkontrolovat aktualizace")) { Task { await check() } }.disabled(busy)
             if busy { ProgressView() }
             if let release, let url = release.ipa {
