@@ -26,6 +26,11 @@ enum AppLanguage: String, CaseIterable, Identifiable {
         case .overdue: t("Po termíne", "Overdue", "Po termínu")
         case .unknown: t("Bez termínu", "No due date", "Bez termínu")
         case .failed: t("NEPOUŽÍVAŤ", "DO NOT USE", "NEPOUŽÍVAT")
+        case .invalid: t("Neplatné", "Invalid", "Neplatné")
+        case .restricted: t("Obmedzené použitie", "Restricted", "Omezené použití")
+        case .retired: t("Vyradené", "Retired", "Vyřazené")
+        case .inCalibration: t("V kalibrácii", "In calibration", "V kalibraci")
+        case .unreviewed: t("Neoverené", "Unverified", "Neověřené")
         }
     }
 }
@@ -37,7 +42,9 @@ extension DemoStatus {
         switch self {
         case .valid: .green
         case .soon: .orange
-        case .overdue, .failed: .red
+        case .overdue, .failed, .invalid: .red
+        case .restricted, .inCalibration: .orange
+        case .retired, .unreviewed: .secondary
         case .unknown: .secondary
         }
     }
@@ -47,7 +54,9 @@ extension DemoStatus {
         case .soon: "clock"
         case .overdue: "exclamationmark.triangle"
         case .unknown: "questionmark.circle"
-        case .failed: "xmark.octagon"
+        case .failed, .invalid: "xmark.octagon"
+        case .restricted, .inCalibration: "exclamationmark.circle"
+        case .retired, .unreviewed: "questionmark.circle"
         }
     }
 }
@@ -58,7 +67,10 @@ struct RootView: View {
     @State private var tab = 0
     @State private var filter: DemoStatus?
     @State private var query = ""
-    @State private var items = DemoCatalog.sample()
+    @StateObject private var source = MobileSource()
+    @AppStorage("mobile.serverAddress") private var serverAddress = ""
+    @State private var accessCode = ""
+    private var items: [DemoInstrument] { source.items }
     private var l: AppLanguage { AppLanguage(rawValue: language) ?? .sk }
     private var days: Int { min(52, max(1, warningWeeks)) * 7 }
 
@@ -68,15 +80,17 @@ struct RootView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 18) {
                         VStack(alignment: .leading, spacing: 5) {
-                            Text("VCK Metrology Center").font(.title2.bold())
-                            Text("CCK-MC Mobile · 0.1.0 DEV").font(.subheadline)
+                            Text("VCK Metrology Center (Mobile Edition)").font(.title2.bold())
+                            Text("CCK-MC Mobile · 0.2.0 DEV").font(.subheadline)
                         }
                         .foregroundStyle(.white)
                         .padding(20)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .background(navy, in: RoundedRectangle(cornerRadius: 18))
-                        Label(l.t("Iba fiktívne údaje • bez pripojenia", "Sample data only • offline", "Pouze fiktivní data • offline"), systemImage: "testtube.2")
-                            .font(.footnote.weight(.medium)).foregroundStyle(.secondary)
+                        Label(source.serverMode ? (source.online ? "ONLINE · LOCAL DEV" : "OFFLINE · LOCAL DEV") : l.t("Iba fiktívne údaje • bez pripojenia", "Sample data only • offline", "Pouze fiktivní data • offline"), systemImage: source.online ? "wifi" : "wifi.slash")
+                            .font(.footnote.weight(.medium)).foregroundStyle(source.online ? Color.green : Color.secondary)
+                        if let last = source.lastSync { Text(l.t("Posledná synchronizácia: ", "Last sync: ", "Poslední synchronizace: ") + last.formatted()).font(.caption) }
+                        if source.serverMode && !source.online { Text(l.t("Údaje nie sú dostupné. Skontroluj pripojenie.", "Data unavailable. Check connection.", "Data nejsou dostupná. Zkontroluj připojení.")).foregroundStyle(.orange).font(.footnote) }
                         Text(l.t("Prehľad meradiel", "Instrument overview", "Přehled měřidel")).font(.headline)
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: 145), spacing: 12)], spacing: 12) {
                             metric(l.t("Všetky meradlá", "All instruments", "Všechna měřidla"), items.count, "ruler", navy, nil)
@@ -87,16 +101,17 @@ struct RootView: View {
                         Text(l.t("Dôležité upozornenia", "Important alerts", "Důležitá upozornění")).font(.headline)
                         ForEach(items.filter {
                             let s = $0.status(on: Date(), warningDays: days)
-                            return s == .overdue || s == .soon || s == .failed
+                            return [.overdue, .soon, .failed, .invalid, .restricted, .unreviewed].contains(s)
                         }) { item in
                             NavigationLink {
-                                InstrumentDetail(item: item, language: l, warningDays: days)
+                                InstrumentDetail(item: item, language: l, warningDays: days, source: source)
                             } label: { InstrumentRow(item: item, language: l, warningDays: days) }
                             .buttonStyle(.plain)
                         }
                     }.padding()
                 }
                 .background(Color(uiColor: .systemGroupedBackground))
+                .refreshable { await source.refresh() }
                 .navigationTitle(l.t("Dashboard", "Dashboard", "Přehled"))
                 .navigationBarTitleDisplayMode(.inline)
             }
@@ -115,11 +130,12 @@ struct RootView: View {
                         if found.isEmpty { Text(l.t("Žiadne výsledky", "No results", "Žádné výsledky")).foregroundStyle(.secondary) }
                         ForEach(found) { item in
                             NavigationLink {
-                                InstrumentDetail(item: item, language: l, warningDays: days)
+                                InstrumentDetail(item: item, language: l, warningDays: days, source: source)
                             } label: { InstrumentRow(item: item, language: l, warningDays: days) }
                         }
                     }
                 }
+                .refreshable { await source.refresh() }
                 .navigationTitle(l.t("Meradlá", "Instruments", "Měřidla"))
                 .searchable(text: $query, prompt: Text(l.t("ID, názov, oddelenie", "ID, name, department", "ID, název, oddělení")))
             }
@@ -127,6 +143,23 @@ struct RootView: View {
 
             NavigationStack {
                 List {
+                    Section(l.t("Zdroj údajov – lokálny DEV server", "Data source – local DEV server", "Zdroj dat – místní DEV server")) {
+                        TextField("http://192.168.1.20:8765", text: $serverAddress).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled().disabled(source.busy)
+                        SecureField(l.t("DEV prístupový kód", "DEV access code", "DEV přístupový kód"), text: $accessCode).textInputAutocapitalization(.never).autocorrectionDisabled().disabled(source.busy)
+                        Button(l.t("Pripojiť / test spojenia", "Connect / test connection", "Připojit / test spojení")) {
+                            let address = serverAddress, code = accessCode
+                            accessCode = ""
+                            Task { await source.connect(address: address, token: code) }
+                        }.disabled(source.busy)
+                        Button(l.t("Synchronizovať", "Synchronize", "Synchronizovat")) { Task { await source.refresh() } }.disabled(source.busy || !source.serverMode || source.client == nil)
+                        if source.busy { ProgressView() }
+                        LabeledContent(l.t("Stav spojenia", "Connection status", "Stav spojení"), value: source.online ? "ONLINE" : "OFFLINE")
+                        if let last = source.lastSync { LabeledContent(l.t("Posledná synchronizácia", "Last sync", "Poslední synchronizace"), value: last.formatted()) }
+                        if !source.error.isEmpty { Text(source.error).foregroundStyle(.red).font(.footnote) }
+                        Button(l.t("Odpojiť / fiktívne údaje", "Disconnect / sample data", "Odpojit / fiktivní data")) { source.demo(); accessCode = ""; filter = nil; query = "" }.disabled(source.busy)
+                        Text(l.t("Iba anonymizované testovacie dáta, domáca sieť, HTTP bez šifrovania. Kód platí do vypnutia servera.", "Anonymized test data only, trusted home LAN, unencrypted HTTP. Code valid until server stops.", "Pouze anonymizovaná testovací data, domácí síť, nešifrované HTTP. Kód platí do vypnutí serveru.")).font(.footnote).foregroundStyle(.secondary)
+                    }
+                    UpdateSection(l: l)
                     Section(l.t("Jazyk aplikácie", "Application language", "Jazyk aplikace")) {
                         Picker(l.t("Jazyk", "Language", "Jazyk"), selection: $language) {
                             ForEach(AppLanguage.allCases) { lang in Text(lang.name).tag(lang.rawValue) }
@@ -136,10 +169,10 @@ struct RootView: View {
                         Stepper(l.t("Týždne: ", "Weeks: ", "Týdny: ") + String(warningWeeks), value: $warningWeeks, in: 1...52)
                     }
                     Section(l.t("Informácie", "About", "Informace")) {
-                        LabeledContent("Version", value: "0.1.0 DEV")
-                        Text(l.t("Testovací prototyp. Žiadne firemné údaje, účty, certifikáty ani spojenie s Windows databázou.", "Test prototype. No company data, accounts, certificates or connection to the Windows database.", "Testovací prototyp. Žádná firemní data, účty, certifikáty ani spojení s Windows databází."))
+                        LabeledContent("Version", value: "0.2.0 DEV")
+                        Text(l.t("DEV prototyp, pripojenie iba na čítanie. Produkčné účty a zápis zatiaľ nie sú povolené.", "DEV prototype, read-only connection. Production accounts and writes are not enabled.", "DEV prototyp, pouze čtení. Produkční účty a zápis nejsou povoleny."))
                         Button(l.t("Obnoviť testovacie dáta", "Refresh sample data", "Obnovit testovací data")) {
-                            items = DemoCatalog.sample()
+                            source.demo()
                             filter = nil
                             query = ""
                         }
@@ -148,6 +181,13 @@ struct RootView: View {
                 .navigationTitle(l.t("Nastavenia", "Settings", "Nastavení"))
             }
             .tabItem { Label(l.t("Nastavenia", "Settings", "Nastavení"), systemImage: "gearshape") }.tag(2)
+        }
+        .task {
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(30))
+                if Task.isCancelled { break }
+                await source.refresh()
+            }
         }
         .tint(navy)
         .environment(\.locale, l.locale)
@@ -197,6 +237,7 @@ struct InstrumentDetail: View {
     let item: DemoInstrument
     let language: AppLanguage
     let warningDays: Int
+    @ObservedObject var source: MobileSource
     var body: some View {
         let status = item.status(on: Date(), warningDays: warningDays)
         Form {
@@ -219,7 +260,11 @@ struct InstrumentDetail: View {
                 }
             }
             Section {
-                Text(language.t("Certifikáty, príjem/výdaj a živá synchronizácia budú dostupné až po pripojení schváleného API.", "Certificates, intake/release and live synchronization require the approved API.", "Certifikáty, příjem/výdej a živá synchronizace vyžadují schválené API.")).font(.footnote).foregroundStyle(.secondary)
+                if source.online, let client = source.client {
+                    CertificateList(asset: item.id, language: language, client: client)
+                } else {
+                    Text(language.t("Certifikáty vyžadujú pripojenie k DEV serveru.", "Certificates require a DEV server connection.", "Certifikáty vyžadují připojení k DEV serveru.")).font(.footnote).foregroundStyle(.secondary)
+                }
             }
         }
         .navigationTitle(item.id)

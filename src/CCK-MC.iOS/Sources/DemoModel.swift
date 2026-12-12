@@ -1,7 +1,7 @@
 import Foundation
 
 enum DemoStatus: String, CaseIterable {
-    case valid, soon, overdue, unknown, failed
+    case valid, soon, overdue, unknown, failed, invalid, restricted, retired, inCalibration, unreviewed
 }
 
 struct DemoInstrument: Identifiable {
@@ -11,9 +11,19 @@ struct DemoInstrument: Identifiable {
     let serial: String
     let due: Date?
     let failed: Bool
+    var state: String? = nil
 
     func status(on today: Date, warningDays: Int = 21, calendar: Calendar = .current) -> DemoStatus {
         if failed { return .failed }
+        switch state {
+        case "invalid": return .invalid
+        case "restricted": return .restricted
+        case "retired": return .retired
+        case "in_calibration": return .inCalibration
+        case "unreviewed": return .unreviewed
+        case "valid", nil: break
+        default: return .unreviewed
+        }
         guard let due else { return .unknown }
         let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: today), to: calendar.startOfDay(for: due)).day ?? 0
         if days < 0 { return .overdue }

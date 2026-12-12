@@ -34,7 +34,7 @@ jobs:
         working-directory: src/CCK-MC.iOS
         run: |
           set -euo pipefail
-          xcodebuild -project CCKMobile.xcodeproj -scheme CCKMobile -configuration Release -destination 'generic/platform=iOS' -sdk iphoneos -derivedDataPath "$RUNNER_TEMP/cckmc-device" ARCHS=arm64 CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
+          xcodebuild -project CCKMobile.xcodeproj -scheme CCKMobile -configuration Release -destination 'generic/platform=iOS' -sdk iphoneos -derivedDataPath "$RUNNER_TEMP/cckmc-device" ARCHS=arm64 CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" build
           app="$RUNNER_TEMP/cckmc-device/Build/Products/Release-iphoneos/CCKMobile.app"
           test -f "$app/CCKMobile"
           xcrun lipo "$app/CCKMobile" -verify_arch arm64
@@ -66,6 +66,6 @@ jobs:
           set -euo pipefail
           tag="ios-dev-${GITHUB_SHA:0:12}"
           if ! gh release view "$tag" >/dev/null 2>&1; then
-            gh release create "$tag" --target "$GITHUB_SHA" --prerelease --title "CCK-MC iPhone DEV ${GITHUB_SHA:0:12}" --notes "Unsigned ARM64 physical iPhone IPA, iOS 17+. Requires personal signing with Sideloadly or equivalent. Synthetic data only. Build commit: $GITHUB_SHA"
+            gh release create "$tag" --target "$GITHUB_SHA" --prerelease --title "CCK-MC iPhone DEV v0.2.0 build $GITHUB_RUN_NUMBER" --notes "Unsigned ARM64 physical iPhone IPA, iOS 17+. Requires personal signing with Sideloadly or equivalent. Synthetic data only. Build commit: $GITHUB_SHA"
           fi
           gh release upload "$tag" "$RUNNER_TEMP/CCK-MC.ipa" "$RUNNER_TEMP/CCK-MC.ipa.sha256" --clobber
