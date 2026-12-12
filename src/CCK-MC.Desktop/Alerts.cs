@@ -96,6 +96,7 @@ internal sealed partial class MainWindow
         var cards=MetricGrid();
         AddMetric(cards,"Po termíne",overdue,overdue>0?AlertRed:Muted,()=>OpenAlerts("Po termíne"));
         AddMetric(cards,"Končí do "+alertWeeks+" týž.",soon,soon>0?AlertRed:Muted,()=>OpenAlerts("Končí kalibrácia"));
+        FitDashboardMetrics(cards);
         Put(stack,cards);
         if(showList){
             var list=WorkspaceCard();
@@ -103,7 +104,10 @@ internal sealed partial class MainWindow
             foreach(var r in OrderedAlerts(alerts).Where(r=>!r.IsNull("Zostáva dní")).Take(5)){
                 var id=r.Field<string>("ID")!;
                 var button=ActionButton(id+"  |  "+r.Field<string>("Detail termínu"),()=>{ShowInstrument(id);return Task.CompletedTask;});
-                button.ForeColor=AlertRed;button.TextAlign=ContentAlignment.MiddleLeft;Put(list,button);
+                button.ForeColor=AlertRed;
+                button.TextAlign=ContentAlignment.MiddleLeft;
+                Put(list,button);
+                button.Dock=DockStyle.Top;
             }
             if(overdue+soon==0)Put(list,Note("Žiadne termínové upozornenia v nastavenom horizonte."));
             Put(list,ActionButton("Všetky upozornenia",()=>{OpenAlerts("Všetky upozornenia");return Task.CompletedTask;}));Put(stack,list);

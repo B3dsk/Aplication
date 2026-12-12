@@ -140,9 +140,10 @@ internal sealed partial class MainWindow
             {
                 AddMetric(cards,item.Label,item.Count,item.Color);
             }
+            FitDashboardMetrics(cards);
             Put(stack,Heading("Základný prehľad"));Put(stack,cards);
         }
-        if(profile.Alerts){var alertsCard=WorkspaceCard();DashboardAlerts(alertsCard,data,profile.AlertList);Put(stack,alertsCard);}
+        if(profile.Alerts)DashboardAlerts(stack,data,profile.AlertList);
         if(profile.Actions)
         {
             var actionCard=WorkspaceCard();Put(actionCard,Heading("Rýchle akcie"));

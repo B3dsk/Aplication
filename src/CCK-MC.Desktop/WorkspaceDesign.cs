@@ -58,6 +58,34 @@ internal sealed partial class MainWindow
         if(open!=null)Put(card,ActionButton("Zobraziť",()=>{open();return Task.CompletedTask;}));
         container.Controls.Add(card,index%2,row);
     }
+    static void FitDashboardMetrics(TableLayoutPanel grid)
+    {
+        void Reflow()
+        {
+            int width=grid.ClientSize.Width;
+            if(width<=0)return;
+            int minimum=Math.Max(grid.LogicalToDeviceUnits(190),grid.Font.Height*10);
+            int columns=grid.Controls.Count>=4 && width>=4*minimum ? 4 : width>=2*minimum ? 2 : 1;
+            if(columns==grid.ColumnCount)return;
+            grid.SuspendLayout();
+            try
+            {
+                grid.ColumnStyles.Clear();
+                grid.RowStyles.Clear();
+                grid.ColumnCount=columns;
+                grid.RowCount=(grid.Controls.Count+columns-1)/columns;
+                for(int i=0;i<columns;i++)grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100f/columns));
+                for(int i=0;i<grid.RowCount;i++)grid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+                for(int i=0;i<grid.Controls.Count;i++)
+                    grid.SetCellPosition(grid.Controls[i],new TableLayoutPanelCellPosition(i%columns,i/columns));
+            }
+            finally{grid.ResumeLayout();}
+        }
+        grid.SizeChanged+=(_,_)=>Reflow();
+        grid.FontChanged+=(_,_)=>Reflow();
+        grid.DpiChangedAfterParent+=(_,_)=>Reflow();
+        Reflow();
+    }
     void VerifyWorkspaceDesign()
     {
         Navigate("Nastavenia");Application.DoEvents();
@@ -67,6 +95,16 @@ internal sealed partial class MainWindow
         if(surface.BackColor!=Workspace)throw new InvalidOperationException("Workspace theme not applied.");
         using var metrics=MetricGrid();AddMetric(metrics,"A",1,Navy);AddMetric(metrics,"B",2,AlertRed);AddMetric(metrics,"C",3,Navy);
         if(metrics.RowCount!=2||metrics.ColumnCount!=2||metrics.Controls.Count!=3)throw new InvalidOperationException("Metric card layout regression.");
+        AddMetric(metrics,"D",4,Navy);
+        metrics.AutoSize=false;
+        FitDashboardMetrics(metrics);
+        foreach(int columns in new[]{4,1,2,4})
+        {
+            metrics.Width=columns*Math.Max(metrics.LogicalToDeviceUnits(190),metrics.Font.Height*10);
+            if(metrics.ColumnCount!=columns||metrics.RowCount!=4/columns||
+                metrics.GetControlFromPosition(columns-1,4/columns-1)!=metrics.Controls[3])
+                throw new InvalidOperationException("Dashboard reflow regression.");
+        }
         using var button=ActionButton("+ Test",()=>Task.CompletedTask);
         if(button.BackColor!=Navy||button.ForeColor!=Color.White)throw new InvalidOperationException("Primary action style regression.");
     }
