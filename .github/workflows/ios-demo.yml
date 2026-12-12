@@ -7,7 +7,7 @@ on:
       - '.github/workflows/ios-demo.yml'
   workflow_dispatch:
 permissions:
-  contents: write
+  contents: read
 jobs:
   ios:
     runs-on: macos-15
@@ -58,14 +58,29 @@ jobs:
             ${{ runner.temp }}/CCK-MC.ipa
             ${{ runner.temp }}/CCK-MC.ipa.sha256
           if-no-files-found: error
+  release:
+    needs: ios
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: CCK-MC-iPhone-unsigned
+          path: dist
       - name: Publish iOS DEV package
-        if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
+          (cd dist && sha256sum -c CCK-MC.ipa.sha256 && unzip -tq CCK-MC.ipa)
           tag="ios-dev-${GITHUB_SHA:0:12}"
+          title="CCK-MC iPhone DEV v0.2.0 build $GITHUB_RUN_NUMBER"
           if ! gh release view "$tag" >/dev/null 2>&1; then
-            gh release create "$tag" --target "$GITHUB_SHA" --prerelease --title "CCK-MC iPhone DEV v0.2.0 build $GITHUB_RUN_NUMBER" --notes "Unsigned ARM64 physical iPhone IPA, iOS 17+. Requires personal signing with Sideloadly or equivalent. Synthetic data only. Build commit: $GITHUB_SHA"
+            gh release create "$tag" --target "$GITHUB_SHA" --prerelease --title "$title" --notes "Unsigned ARM64 physical iPhone IPA, iOS 17+. Personal signing required. Synthetic data only. Build commit: $GITHUB_SHA" dist/CCK-MC.ipa dist/CCK-MC.ipa.sha256
+          else
+            gh release upload "$tag" dist/CCK-MC.ipa dist/CCK-MC.ipa.sha256 --clobber
+            gh release edit "$tag" --title "$title" --prerelease
           fi
-          gh release upload "$tag" "$RUNNER_TEMP/CCK-MC.ipa" "$RUNNER_TEMP/CCK-MC.ipa.sha256" --clobber
