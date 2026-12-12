@@ -10,7 +10,7 @@ Native SwiftUI prototype for iPhone, iOS 17+. Only synthetic records. No company
 - iPhone layout, accessibility text sizes and light/dark appearance require physical validation.
 
 ## Free physical-device test with a Mac
-1. Clone the repository, open src/CCK-MC.iOS/CCKMobile.xcodeproj in Xcode.
+1. Clone the repository, open src/VCK-METROLOGY CENTER.iOS/CCKMobile.xcodeproj in Xcode.
 2. Add your Apple Account in Xcode Settings → Accounts. Select CCKMobile target → Signing & Capabilities → your Personal Team. If bundle identifier conflicts, choose an unused identifier.
 3. Connect iPhone, trust the Mac and enable Developer Mode if prompted. Select iPhone as run destination and press Run.
 4. Xcode signs the app using your team. Free personal signing has limitations and may require periodic reinstallation. Do not share passwords or private signing keys.

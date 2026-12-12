@@ -3,7 +3,7 @@ on:
   push:
     branches: [main]
     paths:
-      - 'src/CCK-MC.iOS/**'
+      - 'src/VCK-METROLOGY CENTER.iOS/**'
       - '.github/workflows/ios-demo.yml'
   workflow_dispatch:
 permissions:
@@ -16,15 +16,15 @@ jobs:
       - uses: actions/checkout@v4
       - run: xcodebuild -version
       - name: Generate VCK Metrology app icon
-        working-directory: src/CCK-MC.iOS
+        working-directory: src/VCK-METROLOGY CENTER.iOS
         run: swift Tools/GenerateIcon.swift
       - name: Model tests
-        working-directory: src/CCK-MC.iOS
+        working-directory: src/VCK-METROLOGY CENTER.iOS
         run: |
           swiftc Sources/DemoModel.swift Tests/main.swift -o "$RUNNER_TEMP/cckmc-model-tests"
           "$RUNNER_TEMP/cckmc-model-tests"
       - name: Build unsigned iPhone simulator app
-        working-directory: src/CCK-MC.iOS
+        working-directory: src/VCK-METROLOGY CENTER.iOS
         run: |
           xcodebuild -project CCKMobile.xcodeproj -scheme CCKMobile -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/cckmc-ios" CODE_SIGNING_ALLOWED=NO build
           ditto -c -k --keepParent "$RUNNER_TEMP/cckmc-ios/Build/Products/Debug-iphonesimulator/CCKMobile.app" "$RUNNER_TEMP/CCKMobile-simulator.zip"
@@ -34,7 +34,7 @@ jobs:
           path: ${{ runner.temp }}/CCKMobile-simulator.zip
           if-no-files-found: error
       - name: Build unsigned physical iPhone ARM64 app
-        working-directory: src/CCK-MC.iOS
+        working-directory: src/VCK-METROLOGY CENTER.iOS
         run: |
           set -euo pipefail
           xcodebuild -project CCKMobile.xcodeproj -scheme CCKMobile -configuration Release -destination 'generic/platform=iOS' -sdk iphoneos -derivedDataPath "$RUNNER_TEMP/cckmc-device" ARCHS=arm64 CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" build

@@ -4,7 +4,7 @@ Databáza ostáva jediným autoritatívnym zdrojom. Importovaný originál sa ne
 
 ## Pripravený prototyp
 Príkaz na vyžiadanie nového výstupu:
-    dotnet run --project src/CCK-MC.Import -- excel-mirror "C:\data\CCK-MC.db" "C:\data\offline-evidencia"
+    dotnet run --project "src/VCK-METROLOGY CENTER.Import" -- excel-mirror "C:\data\CCK-MC.db" "C:\data\offline-evidencia"
 
 Výstup používa konzistentný čítací snapshot SQLite; najprv vytvorí a znovu otvorí dočasný XLSX, až potom nahradí posledný výstup. Pri ďalšom úspešnom nahradení ponechá predchádzajúcu verziu. Ak Excel drží súbor zamknutý a výmena zlyhá, príkaz oznámi chybu, databázu nemení. Používať iba vyhradený adresár na lokálnom disku servera, nie vstupný súbor ani synchronizovaný cloud. Formát výstupu nie je totožný s importnou šablónou.
 

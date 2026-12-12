@@ -63,7 +63,8 @@ try {
     $run=Join-Path $base ('run-'+[Guid]::NewGuid().ToString('N'))
     try {
         Expand-Archive -LiteralPath $archive -DestinationPath $run
-        $exe=Join-Path $run 'CCK-MC.DevServer.exe'
+        $exe=Join-Path $run 'VCK-METROLOGY CENTER.DevServer.exe'
+        if (!(Test-Path -LiteralPath $exe -PathType Leaf)) { $exe=Join-Path $run 'CCK-MC.DevServer.exe' }
         if (!(Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'DEV server EXE missing.' }
         Write-Host 'VCK-METROLOGY CENTER: Starting local DEV server...'
         # Cache only an archive with a valid executable layout.

@@ -16,8 +16,8 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
-      - run: dotnet run --project src/CCK-MC.Import --configuration Release -- self-test
-      - run: dotnet publish src/CCK-MC.Desktop/CCK-MC.Desktop.csproj -c Release -r win-x64 --self-contained true -o publish
+      - run: dotnet run --project "src/VCK-METROLOGY CENTER.Import" --configuration Release -- self-test
+      - run: dotnet publish "src/VCK-METROLOGY CENTER.Desktop/VCK-METROLOGY CENTER.Desktop.csproj" -c Release -r win-x64 --self-contained true -o publish
       - name: Desktop layout smoke test
         shell: pwsh
         run: |
