@@ -1,0 +1,66 @@
+name: Android DEV APK
+on:
+  push:
+    branches: [main]
+    paths: ['src/VCK-METROLOGY CENTER.Android/**', '.github/workflows/android.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+    defaults:
+      run:
+        working-directory: src/VCK-METROLOGY CENTER.Android
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Build, test and sign Android DEV
+        run: |
+          sdkmanager 'platforms;android-35' 'build-tools;35.0.0' > /dev/null
+          bash build.sh "$RUNNER_TEMP/apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Android-DEV
+          path: |
+            ${{ runner.temp }}/apk/*.apk
+            ${{ runner.temp }}/apk/*.apk.sha256
+      - name: Install and exercise demo on Android 15
+        run: |
+          sudo chmod 666 /dev/kvm
+          img='system-images;android-35;google_apis;x86_64'
+          sdkmanager "emulator" "$img" > /dev/null
+          echo no | avdmanager create avd --name vck -k "$img" --device pixel_6
+          "$ANDROID_HOME/emulator/emulator" -avd vck -no-window -no-snapshot -no-boot-anim -no-audio -gpu swiftshader_indirect > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" || true; tail -30 "$RUNNER_TEMP/emulator.log"' EXIT
+          timeout 240 bash -c 'until adb shell getprop sys.boot_completed 2>/dev/null | grep -q 1; do sleep 3; done'
+          adb shell input keyevent 82
+          python3 tests/smoke.py "$RUNNER_TEMP/apk/VCK-METROLOGY-CENTER-DEV.apk"
+      - id: version
+        run: echo "tag=android-dev-${GITHUB_SHA:0:12}" >> "$GITHUB_OUTPUT"
+  release:
+    needs: apk
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Android-DEV
+          path: dist
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.apk.outputs.tag }}
+        run: |
+          cd dist
+          sha256sum -c *.sha256
+          gh release create "$TAG" *.apk *.sha256 --target "$GITHUB_SHA" --prerelease --title "VCK-METROLOGY CENTER Android DEV 0.1.0" --notes "Android 8+. Vývojová verzia iba na čítanie. Používajte anonymizované údaje v dôveryhodnej Wi-Fi. HTTP bez šifrovania. Každé zostavenie má vlastný testovací podpis, pred aktualizáciou odinštalujte starú verziu."

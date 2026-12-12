@@ -14,3 +14,7 @@
 appsettings.Local.json
 data/
 backups/
+*.jks
+*.keystore
+*.apk
+*.idsig
