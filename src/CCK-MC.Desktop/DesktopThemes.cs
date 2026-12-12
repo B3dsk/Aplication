@@ -99,6 +99,11 @@ internal static class DesktopThemes
         if(c is Button b&&b.FlatStyle==FlatStyle.Flat){
             if(!IsClassic){b.FlatAppearance.BorderColor=p.Border;b.FlatAppearance.MouseOverBackColor=p.Selection;b.FlatAppearance.MouseDownBackColor=p.Selection;}
             else{b.FlatAppearance.BorderColor=Color.FromArgb(218,228,235);b.FlatAppearance.MouseOverBackColor=Color.FromArgb(234,241,247);}
+            if(b.BackColor==p.Accent)
+            {
+                b.FlatAppearance.MouseOverBackColor=ControlPaint.Dark(p.Accent,0.12f);
+                b.FlatAppearance.MouseDownBackColor=ControlPaint.Dark(p.Accent,0.25f);
+            }
         }
         foreach(Control child in c.Controls)Apply(child);
     }

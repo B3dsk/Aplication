@@ -28,6 +28,8 @@ internal sealed partial class MainWindow
         view.DefaultCellStyle.Padding=new Padding(8,5,8,5);
         view.AlternatingRowsDefaultCellStyle.BackColor=Color.FromArgb(247,249,251);
         view.RowHeadersVisible=false;view.SelectionMode=DataGridViewSelectionMode.FullRowSelect;
+        view.CellFormatting-=RegisterCell;
+        view.CellFormatting+=RegisterCell;
         DesktopThemes.Grid(view);
     }
     TableLayoutPanel WorkspaceCard()

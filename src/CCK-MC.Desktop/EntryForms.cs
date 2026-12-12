@@ -103,6 +103,9 @@ internal sealed partial class MainWindow
             banner.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
             banner.RowStyles.Add(new RowStyle(SizeType.AutoSize));banner.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             banner.Controls.Add(heading,0,0);banner.Controls.Add(hint,0,1);
+            StyleAction(save);StyleAction(cancel);
+            save.Paint+=(_,e)=>DrawNavigationIcon(e.Graphics,save,"confirm");
+            cancel.Paint+=(_,e)=>DrawNavigationIcon(e.Graphics,cancel,"dismiss");
             buttons.Controls.Add(save);buttons.Controls.Add(cancel);
             actionButtons.Add(save);actionButtons.Add(cancel);
             frame.Controls.Add(banner,0,0);frame.Controls.Add(sections,0,1);frame.Controls.Add(buttons,0,2);
@@ -175,7 +178,7 @@ internal sealed partial class MainWindow
                 else input.MinimumSize=new Size(0,minHeight);
             }
             foreach(var button in actionButtons)
-            {button.Font=labelFont;button.Padding=new Padding(Px(12),Px(6),Px(12),Px(6));button.MinimumSize=new Size(Px(96),Px(32));button.Margin=new Padding(Px(4));}
+            {button.Font=labelFont;button.Padding=new Padding(button==save||button==cancel?labelFont!.Height+Px(18):Px(12),Px(6),Px(12),Px(6));button.MinimumSize=new Size(Px(104),Px(36));button.Margin=new Padding(Px(4));}
             frame.ResumeLayout(true);PerformLayout();frame.PerformLayout();
             applyingMetrics=false;
         }
@@ -205,6 +208,9 @@ internal sealed partial class MainWindow
         void AddField(string key,string label,Control input)
         {
             var caption=new Label{Text=label,AutoSize=true,ForeColor=DialogInk};
+            if(input is TextBox box)box.BorderStyle=BorderStyle.FixedSingle;
+            input.Enter+=(_,_)=>caption.ForeColor=DesktopThemes.Current.Heading;
+            input.Leave+=(_,_)=>caption.ForeColor=DesktopThemes.Current.Text;
             labels.Add(caption);Put(fields,caption);
             input.Tag=label;input.AccessibleName=label;Put(fields,input);values.Add(key,input);
         }
@@ -224,7 +230,7 @@ internal sealed partial class MainWindow
         public void AddAction(string text,Action action)
         {
             var button=new Button{Text=text,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink};
-            button.Click+=(s,e)=>action();actionButtons.Add(button);Put(fields,button);
+            button.Click+=(s,e)=>action();StyleAction(button);actionButtons.Add(button);Put(fields,button);
         }
         public ComboBox Choice(string key,string label,IEnumerable<string> options,string? initial=null,bool editable=false)
         {
@@ -241,7 +247,7 @@ internal sealed partial class MainWindow
             var t=new TextBox{ReadOnly=true};AddField(key,label,t);
             var b=new Button{Text="Vybrať súbor...",AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink};
             b.Click+=(s,e)=>{using var f=new OpenFileDialog{CheckFileExists=true,Filter=UiLanguage.T("Podporované súbory")+"|*.pdf;*.png;*.jpg;*.jpeg;*.txt;*.xlsx;*.docx"};if(f.ShowDialog(this)==DialogResult.OK)t.Text=f.FileName;};
-            actionButtons.Add(b);Put(fields,b);
+            StyleAction(b);actionButtons.Add(b);Put(fields,b);
         }
         public void SubmitText(string caption)=>save.Text=caption;
         public void PasswordField(string key,string label)=>AddField(key,label,new TextBox{UseSystemPasswordChar=true,MaxLength=label.Contains("6–29",StringComparison.Ordinal)?29:256});

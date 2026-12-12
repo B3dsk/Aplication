@@ -230,7 +230,9 @@ internal sealed partial class MainWindow : Form
             cmd.Parameters.AddWithValue("$q",search.Text.Trim());BindScope(cmd);
             using var reader=cmd.ExecuteReader();var table=new DataTable();table.Load(reader);
             AddNextCalibration(table);
+            AddDueStatus(table,"Stav");
             grid.DataSource=table;UiLanguage.Apply(grid);
+            ArrangeRegister(grid);
             var next=grid.Columns["Nasledujúca kalibrácia"];
             if(next!=null){next.DefaultCellStyle.Format="dd.MM.yyyy";next.DefaultCellStyle.NullValue="Neurčená";next.SortMode=DataGridViewColumnSortMode.Automatic;}
             if(table.Rows.Count==0)ShowEmpty("Žiadne meradlá nezodpovedajú aktuálnemu vyhľadávaniu.");
@@ -293,6 +295,7 @@ internal sealed partial class MainWindow : Form
         VerifySidebar();
         VerifySidebarSizing();
         VerifyWorkspaceDesign();
+        VerifyRegisterDesign();
         DesktopThemes.Verify();
         AccountStore.Verify();
         UiLanguage.Verify();

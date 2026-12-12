@@ -106,13 +106,18 @@ internal sealed partial class MainWindow
     {
         var table=Query("SELECT i.asset_id AS 'ID',i.name AS 'Meradlo',d.name AS 'Oddelenie',i.last_calibration AS 'Posledná kalibrácia',i.interval_months AS 'Interval (mesiace)',i.metrological_state AS 'Metrologický stav' FROM instrument i JOIN department d ON d.id=i.department_id WHERE "+Scope+" ORDER BY i.asset_id");
         AddNextCalibration(table);
+        AddDueStatus(table,"Metrologický stav");
+        return table;
+    }
+    static void AddDueStatus(DataTable table,string stateColumn)
+    {
+        var today=DateOnly.FromDateTime(DateTime.Today);
         table.Columns.Add("Stav termínu",typeof(string));
         foreach(DataRow row in table.Rows)
         {
             DateOnly? due=row["Nasledujúca kalibrácia"] is DateTime dt?DateOnly.FromDateTime(dt):null;
-            row["Stav termínu"]=Convert.ToString(row["Metrologický stav"])=="retired"?"Vyradené":CckMc.Program.DueState(due,DateOnly.FromDateTime(DateTime.Today)) switch{"overdue"=>"Po termíne","due30"=>"Do 30 dní","due60"=>"31–60 dní","in_date"=>"Nad 60 dní",_=>"Neurčený"};
+            row["Stav termínu"]=Convert.ToString(row[stateColumn])=="retired"?"Vyradené":CckMc.Program.DueState(due,today) switch{"overdue"=>"Po termíne","due30"=>"Do 30 dní","due60"=>"31–60 dní","in_date"=>"Nad 60 dní",_=>"Neurčený"};
         }
-        return table;
     }
     void Dashboard(TableLayoutPanel stack)
     {
@@ -176,8 +181,9 @@ internal sealed partial class MainWindow
     {
         var view=new DataGridView{ReadOnly=true,AllowUserToAddRows=false,AllowUserToDeleteRows=false,RowHeadersVisible=false,AutoSizeColumnsMode=DataGridViewAutoSizeColumnsMode.DisplayedCells,AutoSizeRowsMode=DataGridViewAutoSizeRowsMode.AllCells,ColumnHeadersHeightSizeMode=DataGridViewColumnHeadersHeightSizeMode.AutoSize,BackgroundColor=Color.White,BorderStyle=BorderStyle.None,Height=Math.Max(230,content.ClientSize.Height-140),DataSource=data};
         view.DefaultCellStyle.Padding=new Padding(5,3,5,3);view.AlternatingRowsDefaultCellStyle.BackColor=Color.FromArgb(240,245,248);
-        if(view.Columns["Nasledujúca kalibrácia"] is DataGridViewColumn c){c.DefaultCellStyle.Format="dd.MM.yyyy";c.DefaultCellStyle.NullValue="Neurčená";}
+        view.DataBindingComplete+=(_,_)=>ArrangeRegister(view);
         view.Disposed+=(s,e)=>data.Dispose();Put(stack,view);
+        ArrangeRegister(view);
     }
     void CalibrationPage(TableLayoutPanel stack)
     {

@@ -85,7 +85,12 @@ internal sealed partial class MainWindow
         var saved=g.Save();
         try{
             float size=Math.Min(b.Height-8,Math.Max(12,b.Font.Height));
-            g.TranslateTransform(6,(b.Height-size)/2);
+            if(name!="confirm"&&b.BackColor==DesktopThemes.Current.Accent)
+            {
+                using var marker=new SolidBrush(b.ForeColor);
+                g.FillRectangle(marker,0,b.Height/5,b.LogicalToDeviceUnits(3),b.Height*3/5);
+            }
+            g.TranslateTransform(Math.Max(5,(b.Padding.Left-size)/2),(b.Height-size)/2);
             g.ScaleTransform(size/24,size/24);
             g.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
             using var p=new Pen(b.ForeColor,1.7f){StartCap=System.Drawing.Drawing2D.LineCap.Round,EndCap=System.Drawing.Drawing2D.LineCap.Round,LineJoin=System.Drawing.Drawing2D.LineJoin.Round};
@@ -93,6 +98,8 @@ internal sealed partial class MainWindow
             void R(float x,float y,float w,float h)=>g.DrawRectangle(p,x,y,w,h);
             void E(float x,float y,float w,float h)=>g.DrawEllipse(p,x,y,w,h);
             switch(name){
+                case "confirm": L(4,12,10,18);L(10,18,21,6);break;
+                case "dismiss": L(5,5,19,19);L(5,19,19,5);break;
                 case "Dashboard": R(3,3,7,7);R(14,3,7,7);R(3,14,7,7);R(14,14,7,7);break;
                 case "Upozornenia": g.DrawArc(p,6,3,12,16,180,180);L(6,11,4,18);L(18,11,20,18);L(4,18,20,18);L(10,21,14,21);break;
                 case "Meradlá": R(2,7,20,10);for(int i=5;i<22;i+=4)L(i,7,i,i%8==5?13:10);break;
@@ -130,8 +137,8 @@ internal sealed partial class MainWindow
             navigation.SuspendLayout();
             foreach(var b in navButtons.Values)
             {
-                b.Font=font;b.MinimumSize=Size.Empty;
-                b.Padding=new Padding(Math.Max(28,(int)(34*factor*dpi/96f)),0,2,0);
+                b.Font=b.BackColor==DesktopThemes.Current.Accent?MakeFont(BodyPoints(uiZoom),FontStyle.Bold):font;b.MinimumSize=Size.Empty;
+                b.Padding=new Padding(Math.Max(b.Font.Height+b.LogicalToDeviceUnits(18),(int)(38*factor*dpi/96f)),0,2,0);
                 b.Margin=new Padding(0,0,0,Math.Max(2,(int)(3*factor)));
                 b.Width=inner;b.AutoEllipsis=true;
                 b.Height=Math.Max(font.Height+Math.Max(12,(int)(16*factor)),(int)(36*factor));
@@ -167,8 +174,8 @@ internal sealed partial class MainWindow
             bool selected=key==page||(key=="Admin zóna"&&page is "Editor menu" or "Editor dashboardu" or "Databáza" or "Audit trail" or "Import / Export");
             selected=selected||(key=="Nastavenia"&&page=="Nastavenia upozornení");
             b.BackColor=selected?DesktopThemes.Current.Accent:DesktopThemes.Back(SideBackground);b.ForeColor=selected?Color.White:DesktopThemes.Fore(Ink);
-            b.FlatAppearance.MouseOverBackColor=DesktopThemes.IsClassic?Color.FromArgb(211,226,239):DesktopThemes.Current.Selection;
-            b.Font=selected?MakeFont(BodyPoints(uiZoom),FontStyle.Bold):BodyFont;
+            b.FlatAppearance.MouseOverBackColor=selected?b.BackColor:DesktopThemes.IsClassic?Color.FromArgb(211,226,239):DesktopThemes.Current.Selection;
+            b.FlatAppearance.MouseDownBackColor=b.FlatAppearance.MouseOverBackColor;
         }
         workGroup.Visible=profile.Modules.Any(x=>x is not ("Upozornenia" or "Nastavenia"));
         quickTitle.Visible=quickPanel.Visible=profile.QuickSummary;
