@@ -1,0 +1,2 @@
+# Appearance
+Windows: 15 locally stored per-account themes, selected live from Settings. Color accents and surfaces are separate from safety states. Native Windows dialogs and controls may retain OS styling. iOS: seven choices, including automatic, light and dark plus four adaptive accents, stored on device. iOS supports system light/dark modes; other options are app tint themes. VCK master icon stays unchanged regardless of theme, shared Windows/iOS/future Android. Android not yet implemented. Physical-device visual testing pending.

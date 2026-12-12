@@ -35,7 +35,45 @@ enum AppLanguage: String, CaseIterable, Identifiable {
     }
 }
 
-private let navy = Color(red: 0.095, green: 0.23, blue: 0.34)
+enum MobileTheme: String, CaseIterable, Identifiable {
+    case system, light, dark, ocean, forest, violet, amber
+    var id: String { rawValue }
+    func name(_ l: AppLanguage) -> String {
+        switch self {
+        case .system: l.t("Podľa systému","System","Podle systému")
+        case .light: l.t("VCK svetlá","VCK Light","VCK světlá")
+        case .dark: l.t("VCK tmavá","VCK Dark","VCK tmavá")
+        case .ocean: l.t("Oceán","Ocean","Oceán")
+        case .forest: l.t("Lesná","Forest","Lesní")
+        case .violet: l.t("Fialová","Violet","Fialová")
+        case .amber: l.t("Jantárová","Amber","Jantarová")
+        }
+    }
+    var scheme: ColorScheme? {
+        switch self {
+        case .light: .light
+        case .dark: .dark
+        default: nil
+        }
+    }
+    private var colors: (UIColor,UIColor) {
+        switch self {
+        case .ocean: (UIColor(red:0.06,green:0.36,blue:0.40,alpha:1),UIColor(red:0.35,green:0.80,blue:0.85,alpha:1))
+        case .forest: (UIColor(red:0.15,green:0.34,blue:0.21,alpha:1),UIColor(red:0.53,green:0.85,blue:0.61,alpha:1))
+        case .violet: (UIColor(red:0.36,green:0.21,blue:0.55,alpha:1),UIColor(red:0.80,green:0.65,blue:0.97,alpha:1))
+        case .amber: (UIColor(red:0.47,green:0.29,blue:0.08,alpha:1),UIColor(red:0.97,green:0.75,blue:0.38,alpha:1))
+        default: (UIColor(red:0.095,green:0.23,blue:0.34,alpha:1),UIColor(red:0.48,green:0.75,blue:0.97,alpha:1))
+        }
+    }
+    var header: Color { Color(uiColor: colors.0) }
+    var tint: Color {
+        let pair = colors
+        return Color(uiColor: UIColor { traits in
+            traits.userInterfaceStyle == .dark ? pair.1 : pair.0
+        })
+    }
+}
+
 
 extension DemoStatus {
     var tint: Color {
@@ -63,6 +101,8 @@ extension DemoStatus {
 
 struct RootView: View {
     @AppStorage("mobile.language") private var language = "sk"
+    @AppStorage("mobile.theme") private var themeID = MobileTheme.system.rawValue
+    private var theme: MobileTheme { MobileTheme(rawValue: themeID) ?? .system }
     @AppStorage("mobile.warningWeeks") private var warningWeeks = 3
     @State private var tab = 0
     @State private var filter: DemoStatus?
@@ -85,19 +125,19 @@ struct RootView: View {
                     VStack(alignment: .leading, spacing: 18) {
                         VStack(alignment: .leading, spacing: 5) {
                             Text("VCK Metrology Center (Mobile Edition)").font(.title2.bold())
-                            Text("CCK-MC Mobile · 0.2.5 DEV").font(.subheadline)
+                            Text("CCK-MC Mobile · 0.2.6 DEV").font(.subheadline)
                         }
                         .foregroundStyle(.white)
                         .padding(20)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(navy, in: RoundedRectangle(cornerRadius: 18))
+                        .background(theme.header, in: RoundedRectangle(cornerRadius: 18))
                         Label(source.serverMode ? (source.online ? "ONLINE · LOCAL DEV" : "OFFLINE · LOCAL DEV") : l.t("Iba fiktívne údaje • bez pripojenia", "Sample data only • offline", "Pouze fiktivní data • offline"), systemImage: source.online ? "wifi" : "wifi.slash")
                             .font(.footnote.weight(.medium)).foregroundStyle(source.online ? Color.green : Color.secondary)
                         if let last = source.lastSync { Text(l.t("Posledná synchronizácia: ", "Last sync: ", "Poslední synchronizace: ") + last.formatted()).font(.caption) }
                         if source.serverMode && !source.online { Text(l.t("Údaje nie sú dostupné. Skontroluj pripojenie.", "Data unavailable. Check connection.", "Data nejsou dostupná. Zkontroluj připojení.")).foregroundStyle(.orange).font(.footnote) }
                         Text(l.t("Prehľad meradiel", "Instrument overview", "Přehled měřidel")).font(.headline)
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: 145), spacing: 12)], spacing: 12) {
-                            metric(l.t("Všetky meradlá", "All instruments", "Všechna měřidla"), items.count, "ruler", navy, nil)
+                            metric(l.t("Všetky meradlá", "All instruments", "Všechna měřidla"), items.count, "ruler", theme.tint, nil)
                             ForEach(DemoStatus.allCases, id: \.self) { state in
                                 metric(l.title(state), items.filter { $0.status(on: Date(), warningDays: days) == state }.count, state.symbol, state.tint, state)
                             }
@@ -184,6 +224,15 @@ struct RootView: View {
                         Text(l.t("Iba anonymizované testovacie dáta, domáca sieť, HTTP bez šifrovania. Kód platí do vypnutia servera.", "Anonymized test data only, trusted home LAN, unencrypted HTTP. Code valid until server stops.", "Pouze anonymizovaná testovací data, domácí síť, nešifrované HTTP. Kód platí do vypnutí serveru.")).font(.footnote).foregroundStyle(.secondary)
                     }
                     UpdateSection(l: l)
+                    Section(l.t("Vzhľad aplikácie", "Appearance", "Vzhled aplikace")) {
+                        Picker(l.t("Farebná téma", "Color theme", "Barevný motiv"), selection: $themeID) {
+                            ForEach(MobileTheme.allCases) { option in
+                                HStack { Circle().fill(option.header).frame(width: 14,height: 14); Text(option.name(l)) }
+                                    .tag(option.rawValue)
+                            }
+                        }
+                        Text(l.t("Téma sa mení okamžite a ukladá v tomto iPhone.", "Theme changes immediately and is saved on this iPhone.", "Motiv se mění okamžitě a ukládá v tomto iPhonu.")).font(.footnote).foregroundStyle(.secondary)
+                    }
                     Section(l.t("Jazyk aplikácie", "Application language", "Jazyk aplikace")) {
                         Picker(l.t("Jazyk", "Language", "Jazyk"), selection: $language) {
                             ForEach(AppLanguage.allCases) { lang in Text(lang.name).tag(lang.rawValue) }
@@ -193,7 +242,7 @@ struct RootView: View {
                         Stepper(l.t("Týždne: ", "Weeks: ", "Týdny: ") + String(warningWeeks), value: $warningWeeks, in: 1...52)
                     }
                     Section(l.t("Informácie", "About", "Informace")) {
-                        LabeledContent("Version", value: "0.2.5 DEV")
+                        LabeledContent("Version", value: "0.2.6 DEV")
                         Text(l.t("DEV prototyp, pripojenie iba na čítanie. Produkčné účty a zápis zatiaľ nie sú povolené.", "DEV prototype, read-only connection. Production accounts and writes are not enabled.", "DEV prototyp, pouze čtení. Produkční účty a zápis nejsou povoleny."))
                         Button(l.t("Obnoviť testovacie dáta", "Refresh sample data", "Obnovit testovací data")) {
                             source.demo()
@@ -213,7 +262,8 @@ struct RootView: View {
                 await source.refresh()
             }
         }
-        .tint(navy)
+        .tint(theme.tint)
+        .preferredColorScheme(theme.scheme)
         .environment(\.locale, l.locale)
     }
 
