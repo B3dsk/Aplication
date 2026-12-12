@@ -8,6 +8,9 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: cckmc-local-dev-release
+  cancel-in-progress: false
 jobs:
   build:
     runs-on: windows-latest
@@ -30,6 +33,7 @@ jobs:
           if-no-files-found: error
   release:
     needs: build
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -43,8 +47,19 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
+          archive="dist/CCK-MC-DEV-Server-win-x64.zip"
+          unzip -tq "$archive"
+          sha256sum "$archive"
           tag="local-dev-${GITHUB_SHA:0:12}"
-          if ! gh release view "$tag" >/dev/null 2>&1; then
-            gh release create "$tag" --target "$GITHUB_SHA" --prerelease --title "CCK-MC Local DEV Server" --notes "Read-only HTTP LAN server. Synthetic data only. No production authentication or TLS. No port forwarding."
+          notes="Read-only HTTP LAN server. Synthetic data only. No production authentication or TLS. No port forwarding. Build commit: $GITHUB_SHA"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" "$archive" --clobber
+          else
+            head="$(gh api "repos/$GH_REPO/git/ref/heads/main" --jq .object.sha)"
+            if [ "$head" != "$GITHUB_SHA" ]; then
+              echo "::error::This build is no longer the main HEAD. Run Local DEV server build on current main; the Actions token may not create tags for older commits with different workflows."
+              exit 1
+            fi
+            gh release create "$tag" --target "$GITHUB_SHA" --prerelease --title "CCK-MC Local DEV Server" --notes "$notes" "$archive"
           fi
-          gh release upload "$tag" dist/CCK-MC-DEV-Server-win-x64.zip --clobber
+          gh release view "$tag" --json assets --jq '.assets[].name' | grep -Fx CCK-MC-DEV-Server-win-x64.zip
