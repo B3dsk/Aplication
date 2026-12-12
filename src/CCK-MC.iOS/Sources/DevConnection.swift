@@ -210,7 +210,8 @@ struct CertificateList: View {
     let language: AppLanguage
     let client: DevClient
     @State private var records: [ServerCertificate] = []
-    @State private var loading = true
+    @State private var loading = false
+    @State private var loadedKey: String?
     @State private var downloading = false
     @State private var error = ""
     @State private var pdf: OpenPDF?
@@ -220,7 +221,7 @@ struct CertificateList: View {
         return records.filter { term.isEmpty || [$0.filename, $0.assetId ?? "", $0.instrumentName ?? ""].contains { $0.localizedCaseInsensitiveContains(term) } }
     }
     var body: some View {
-        Group {
+        VStack(alignment: .leading, spacing: 12) {
             Button { Task { await load() } } label: {
                 Label(language.t("Obnoviť dokumenty", "Refresh documents", "Obnovit dokumenty"), systemImage: "arrow.clockwise")
             }.disabled(loading || downloading)
@@ -260,7 +261,10 @@ struct CertificateList: View {
             if downloading { ProgressView() }
             if !error.isEmpty { Text(error).font(.footnote).foregroundStyle(.red) }
         }
-        .task(id: client.token) { await load() }
+        .task(id: client.token) {
+            guard loadedKey != client.token else { return }
+            await load()
+        }
         .sheet(item: $pdf) { document in
             NavigationStack {
                 PDFPreview(data: document.data)
@@ -271,10 +275,14 @@ struct CertificateList: View {
         }
     }
     @MainActor private func load() async {
-        loading = true; error = ""; records = []
+        guard !loading else { return }
+        loading = true; error = ""
         defer { loading = false }
-        do { records = try await client.certificates(asset: asset) }
-        catch { self.error = error.localizedDescription }
+        do {
+            let result = try await client.certificates(asset: asset)
+            try Task.checkCancellation()
+            records = result; loadedKey = client.token
+        } catch is CancellationError {} catch { if !Task.isCancelled { self.error = error.localizedDescription } }
     }
 }
 
@@ -283,7 +291,8 @@ struct MetadataSections: View {
     let language: AppLanguage
     let client: DevClient
     @State private var data: InstrumentMetadata?
-    @State private var loading = true
+    @State private var loading = false
+    @State private var loadedKey: String?
     @State private var error = ""
     private var labels: [(String,String,String,String)] { [
         ("manufacturer","Výrobca","Manufacturer","Výrobce"), ("model","Model / typ","Model / type","Model / typ"),
@@ -311,6 +320,7 @@ struct MetadataSections: View {
         }
     }
     var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
         Section(language.t("Rozšírené údaje", "Extended details", "Rozšířené údaje")) {
             Button { Task { await load() } } label: { Label(language.t("Obnoviť údaje", "Refresh details", "Obnovit údaje"), systemImage: "arrow.clockwise") }.disabled(loading)
             if loading { ProgressView() }
@@ -340,13 +350,21 @@ struct MetadataSections: View {
                 }
             } else if loading { ProgressView() }
         }
-        .task(id: client.token) { await load() }
+        }
+        .task(id: client.token) {
+            guard loadedKey != client.token else { return }
+            await load()
+        }
     }
     @MainActor private func load() async {
-        loading = true; error = ""; data = nil
+        guard !loading else { return }
+        loading = true; error = ""
         defer { loading = false }
-        do { data = try await client.detail(asset: asset) }
-        catch { self.error = error.localizedDescription }
+        do {
+            let result = try await client.detail(asset: asset)
+            try Task.checkCancellation()
+            data = result; loadedKey = client.token
+        } catch is CancellationError {} catch { if !Task.isCancelled { self.error = error.localizedDescription } }
     }
 }
 
@@ -381,7 +399,7 @@ struct UpdateSection: View {
     private var installed: Int { Int(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "0") ?? 0 }
     var body: some View {
         Section(l.t("Aktualizácie aplikácie", "App updates", "Aktualizace aplikace")) {
-            LabeledContent(l.t("Nainštalovaná verzia", "Installed version", "Nainstalovaná verze"), value: (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.2.3") + " (\(installed))")
+            LabeledContent(l.t("Nainštalovaná verzia", "Installed version", "Nainstalovaná verze"), value: (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.2.4") + " (\(installed))")
             Button(l.t("Skontrolovať aktualizácie", "Check for updates", "Zkontrolovat aktualizace")) { Task { await check() } }.disabled(busy)
             if busy { ProgressView() }
             if let release, let url = release.ipa {

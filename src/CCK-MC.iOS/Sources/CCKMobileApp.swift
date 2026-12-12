@@ -85,7 +85,7 @@ struct RootView: View {
                     VStack(alignment: .leading, spacing: 18) {
                         VStack(alignment: .leading, spacing: 5) {
                             Text("VCK Metrology Center (Mobile Edition)").font(.title2.bold())
-                            Text("CCK-MC Mobile · 0.2.3 DEV").font(.subheadline)
+                            Text("CCK-MC Mobile · 0.2.4 DEV").font(.subheadline)
                         }
                         .foregroundStyle(.white)
                         .padding(20)
@@ -193,7 +193,7 @@ struct RootView: View {
                         Stepper(l.t("Týždne: ", "Weeks: ", "Týdny: ") + String(warningWeeks), value: $warningWeeks, in: 1...52)
                     }
                     Section(l.t("Informácie", "About", "Informace")) {
-                        LabeledContent("Version", value: "0.2.3 DEV")
+                        LabeledContent("Version", value: "0.2.4 DEV")
                         Text(l.t("DEV prototyp, pripojenie iba na čítanie. Produkčné účty a zápis zatiaľ nie sú povolené.", "DEV prototype, read-only connection. Production accounts and writes are not enabled.", "DEV prototyp, pouze čtení. Produkční účty a zápis nejsou povoleny."))
                         Button(l.t("Obnoviť testovacie dáta", "Refresh sample data", "Obnovit testovací data")) {
                             source.demo()
@@ -264,7 +264,8 @@ struct InstrumentDetail: View {
     @ObservedObject var source: MobileSource
     var body: some View {
         let status = item.status(on: Date(), warningDays: warningDays)
-        Form {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
             Section {
                 Label(language.title(status), systemImage: status.symbol).font(.headline).foregroundStyle(status.tint)
                 if status == .failed {
@@ -293,6 +294,9 @@ struct InstrumentDetail: View {
                     Text(language.t("Certifikáty vyžadujú pripojenie k DEV serveru.", "Certificates require a DEV server connection.", "Certifikáty vyžadují připojení k DEV serveru.")).font(.footnote).foregroundStyle(.secondary)
                 }
             }
+            }
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .navigationTitle(item.id)
         .navigationBarTitleDisplayMode(.inline)
