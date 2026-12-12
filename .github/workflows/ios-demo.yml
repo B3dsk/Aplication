@@ -15,6 +15,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: xcodebuild -version
+      - name: Generate VCK Metrology app icon
+        working-directory: src/CCK-MC.iOS
+        run: swift Tools/GenerateIcon.swift
       - name: Model tests
         working-directory: src/CCK-MC.iOS
         run: |
@@ -37,6 +40,8 @@ jobs:
           xcodebuild -project CCKMobile.xcodeproj -scheme CCKMobile -configuration Release -destination 'generic/platform=iOS' -sdk iphoneos -derivedDataPath "$RUNNER_TEMP/cckmc-device" ARCHS=arm64 CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" build
           app="$RUNNER_TEMP/cckmc-device/Build/Products/Release-iphoneos/CCKMobile.app"
           test -f "$app/CCKMobile"
+          test -f "$app/Assets.car"
+          /usr/libexec/PlistBuddy -c "Print :CFBundleIcons:CFBundlePrimaryIcon" "$app/Info.plist"
           xcrun lipo "$app/CCKMobile" -verify_arch arm64
           test "$(xcrun lipo -archs "$app/CCKMobile")" = arm64
           xcrun vtool -show-build "$app/CCKMobile" | tee "$RUNNER_TEMP/platform.txt"
@@ -77,7 +82,7 @@ jobs:
           set -euo pipefail
           (cd dist && sha256sum -c CCK-MC.ipa.sha256 && unzip -tq CCK-MC.ipa)
           tag="ios-dev-${GITHUB_SHA:0:12}"
-          title="CCK-MC iPhone DEV v0.2.4 build $GITHUB_RUN_NUMBER"
+          title="CCK-MC iPhone DEV v0.2.5 build $GITHUB_RUN_NUMBER"
           if ! gh release view "$tag" >/dev/null 2>&1; then
             gh release create "$tag" --target "$GITHUB_SHA" --prerelease --title "$title" --notes "Unsigned ARM64 physical iPhone IPA, iOS 17+. Personal signing required. Synthetic data only. Build commit: $GITHUB_SHA" dist/CCK-MC.ipa dist/CCK-MC.ipa.sha256
           else
