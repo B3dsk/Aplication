@@ -8,6 +8,7 @@
     <AssemblyName>CCK-MC</AssemblyName>
     <Product>VCK Metrology Center</Product>
     <Version>0.6.4</Version>
+    <ApplicationIcon>obj\VckMetrology.ico</ApplicationIcon>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <ApplicationDefaultFont>Segoe UI, 10.5pt</ApplicationDefaultFont>
   </PropertyGroup>
@@ -17,4 +18,7 @@
     <ProjectReference Include="../CCK-MC.Import/CCK-MC.Import.csproj" />
     <None Include="../CCK-MC.Import/schema.sql" Link="schema.sql" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
+  <Target Name="GenerateVckIcon" BeforeTargets="CoreCompile" Inputs="$(MSBuildProjectDirectory)\..\..\branding\vck-metrology.svg;$(MSBuildProjectDirectory)\..\..\branding\GenerateWindowsIcon.ps1" Outputs="$(MSBuildProjectDirectory)\$(ApplicationIcon)">
+    <Exec Command="powershell.exe -NoProfile -NonInteractive -File &quot;$(MSBuildProjectDirectory)\..\..\branding\GenerateWindowsIcon.ps1&quot; -Output &quot;$(MSBuildProjectDirectory)\$(ApplicationIcon)&quot;" />
+  </Target>
 </Project>

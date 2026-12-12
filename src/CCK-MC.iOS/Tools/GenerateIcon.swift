@@ -1,32 +1,32 @@
-import AppKit
+import Foundation
 import CoreGraphics
 import ImageIO
 import UniformTypeIdentifiers
+let svg = try String(contentsOfFile: "../../branding/vck-metrology.svg", encoding: .utf8)
 let size = 1024
-let ctx = CGContext(data: nil, width: size, height: size, bitsPerComponent: 8, bytesPerRow: size*4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
-func color(_ r: CGFloat,_ g: CGFloat,_ b: CGFloat) -> CGColor { CGColor(red:r,green:g,blue:b,alpha:1) }
-let navy = color(0.095,0.23,0.34), white = color(0.96,0.98,1), cyan = color(0.35,0.76,0.87)
-ctx.setFillColor(navy); ctx.fill(CGRect(x:0,y:0,width:1024,height:1024))
-func line(_ points: [CGPoint], _ width: CGFloat, _ ink: CGColor) {
-    ctx.setStrokeColor(ink); ctx.setLineWidth(width); ctx.setLineCap(.round); ctx.setLineJoin(.round)
-    ctx.beginPath(); ctx.addLines(between:points); ctx.strokePath()
+let ctx = CGContext(data:nil,width:size,height:size,bitsPerComponent:8,bytesPerRow:size*4,space:CGColorSpace(name:CGColorSpace.sRGB)!,bitmapInfo:CGImageAlphaInfo.noneSkipLast.rawValue)!
+func color(_ hex:String)->CGColor {
+    let v=UInt32(hex,radix:16)!
+    return CGColor(red:CGFloat((v>>16)&255)/255,green:CGFloat((v>>8)&255)/255,blue:CGFloat(v&255)/255,alpha:1)
 }
-// Stylized caliper: fixed jaw, measuring beam and sliding jaw.
-line([CGPoint(x:215,y:820),CGPoint(x:215,y:505),CGPoint(x:305,y:505)],46,white)
-line([CGPoint(x:215,y:735),CGPoint(x:805,y:735)],42,white)
-line([CGPoint(x:570,y:820),CGPoint(x:570,y:505),CGPoint(x:480,y:505)],46,cyan)
-for i in 0..<8 { let x = CGFloat(290+i*62); line([CGPoint(x:x,y:713),CGPoint(x:x,y:i%2 == 0 ? 655 : 680)],12,white) }
-let graphics = NSGraphicsContext(cgContext:ctx, flipped:false)
-NSGraphicsContext.saveGraphicsState(); NSGraphicsContext.current = graphics
-func title(_ value:String, _ y:CGFloat, _ font:NSFont, _ ink:NSColor) {
-    let a:[NSAttributedString.Key:Any] = [.font:font,.foregroundColor:ink]
-    let s = value.size(withAttributes:a)
-    value.draw(at:CGPoint(x:(1024-s.width)/2,y:y),withAttributes:a)
+ctx.setFillColor(color("04143D"));ctx.fill(CGRect(x:0,y:0,width:1024,height:1024))
+let re=try NSRegularExpression(pattern:##"<path fill="#([A-Fa-f0-9]{6})" fill-rule="evenodd" d="([^"]+)""##)
+let ns=svg as NSString
+let matches=re.matches(in:svg,range:NSRange(location:0,length:ns.length))
+precondition(matches.count==2)
+for m in matches {
+    let path=CGMutablePath()
+    for part in ns.substring(with:m.range(at:2)).split(separator:"Z") {
+        let coords=part.dropFirst().split(separator:" ").map { $0.split(separator:",").map { Double($0)! } }
+        for (i,p) in coords.enumerated() {
+            let pt=CGPoint(x:p[0],y:1024-p[1])
+            if i==0 { path.move(to:pt) } else { path.addLine(to:pt) }
+        }
+        path.closeSubpath()
+    }
+    ctx.addPath(path);ctx.setFillColor(color(ns.substring(with:m.range(at:1))));ctx.fillPath(using:.evenOdd)
 }
-title("VCK",270,NSFont.systemFont(ofSize:190,weight:.heavy),.white)
-title("METROLOGY",180,NSFont.systemFont(ofSize:65,weight:.semibold),NSColor(cgColor:cyan)!)
-NSGraphicsContext.restoreGraphicsState()
-let url = URL(fileURLWithPath:"Assets.xcassets/AppIcon.appiconset/AppIcon.png")
-let dest = CGImageDestinationCreateWithURL(url as CFURL, UTType.png.identifier as CFString, 1,nil)!
+let url=URL(fileURLWithPath:"Assets.xcassets/AppIcon.appiconset/AppIcon.png")
+let dest=CGImageDestinationCreateWithURL(url as CFURL,UTType.png.identifier as CFString,1,nil)!
 CGImageDestinationAddImage(dest,ctx.makeImage()!,nil)
-guard CGImageDestinationFinalize(dest) else { fatalError("Icon PNG failed") }
+guard CGImageDestinationFinalize(dest) else { fatalError("PNG failed") }

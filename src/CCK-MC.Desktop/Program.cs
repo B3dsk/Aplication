@@ -73,6 +73,7 @@ internal sealed partial class MainWindow : Form
         subtitle.Text=SessionSubtitle();
         SuspendLayout();
         AutoScaleMode=AutoScaleMode.None;
+        Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         Text="VCK Metrology Center | CCK-MC 0.6.4 DEV";
         ClientSize=new Size(1160,700);
         MinimumSize=new Size(640,450);
