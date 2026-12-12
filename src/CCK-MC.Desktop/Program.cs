@@ -28,7 +28,19 @@ internal static class DesktopProgram
                 return 1;
             }
         }
-        UiLanguage.Load();
+        using(var splash=new Form{Text="VCK Metrology Center",StartPosition=FormStartPosition.CenterScreen,FormBorderStyle=FormBorderStyle.None,ClientSize=new Size(440,230),BackColor=Color.FromArgb(4,20,61),ShowInTaskbar=false})
+        {
+            using var logo=System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+            using var image=logo?.ToBitmap();
+            using var font=new Font("Segoe UI",18,FontStyle.Bold);
+            var picture=new PictureBox{Image=image,SizeMode=PictureBoxSizeMode.Zoom,Dock=DockStyle.Top,Height=105,Padding=new Padding(12)};
+            var title=new Label{Text="VCK Metrology Center",Font=font,ForeColor=Color.White,Dock=DockStyle.Fill,TextAlign=ContentAlignment.MiddleCenter};
+            var progress=new ProgressBar{Dock=DockStyle.Bottom,Style=ProgressBarStyle.Marquee,Height=6};
+            splash.Controls.Add(title);splash.Controls.Add(picture);splash.Controls.Add(progress);
+            splash.Show();splash.Refresh();
+            UiLanguage.Load();
+            splash.Close();
+        }
         var user=MainWindow.SignIn();
         if(user==null)return 0;
         DesktopThemes.Load(user.Name);
