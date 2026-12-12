@@ -43,6 +43,7 @@ internal static class DesktopProgram
         }
         var user=MainWindow.SignIn();
         if(user==null)return 0;
+        UiLanguage.LoadAccount(user.Name);
         DesktopThemes.Load(user.Name);
         LocalRecords.SessionActor=user.Name;
         Application.Run(new MainWindow(user:user));
