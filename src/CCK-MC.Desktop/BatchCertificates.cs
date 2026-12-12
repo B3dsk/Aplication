@@ -1,0 +1,106 @@
+namespace CckMc.Desktop;
+internal sealed partial class MainWindow
+{
+    async Task BatchCertificates()
+    {
+        RequireWrite();
+        if(!File.Exists(Database))throw new InvalidOperationException("Najprv pridajte meradlo.");
+        if(mirrorWorking||mailWorking)throw new InvalidOperationException("Najprv dokončite operáciu.");
+        using var pick=new OpenFileDialog{Multiselect=true,CheckFileExists=true,Filter=UiLanguage.T("Podporované súbory")+"|*.pdf;*.txt;*.docx;*.xlsx;*.png;*.jpg;*.jpeg",Title=UiLanguage.T("Vyberte dokumenty na hromadné priradenie")};
+        if(pick.ShowDialog(this)!=DialogResult.OK)return;
+        if(pick.FileNames.Length>CertificateMatcher.MaximumFiles)throw new InvalidDataException("Vyberte najviac 100 súborov naraz.");
+        var db=Database;var directory=DataDirectory;var mirror=Mirror;
+        busy=true;surface.Enabled=false;tools.Enabled=false;
+        try{
+            var assets=await Task.Run(()=>LocalRecords.BatchAssets(db));
+            if(assets.Length==0)throw new InvalidOperationException("Najprv pridajte meradlo.");
+            var known=await Task.Run(()=>LocalRecords.BatchHashes(db));
+            var candidates=new List<BatchCandidate>();
+            using var cancel=new CancellationTokenSource();
+            using(var progress=new Form{Text=UiLanguage.T("Analýza dokumentov"),StartPosition=FormStartPosition.CenterParent,Width=620,Height=180,ControlBox=false,FormBorderStyle=FormBorderStyle.FixedDialog}){
+                var panel=new FlowLayoutPanel{Dock=DockStyle.Fill,FlowDirection=FlowDirection.TopDown,Padding=new Padding(12),WrapContents=false};
+                var label=new Label{AutoSize=true,MaximumSize=new Size(570,0),Text="0 / "+pick.FileNames.Length};
+                var bar=new ProgressBar{Width=560,Maximum=pick.FileNames.Length};var stop=new Button{Text=UiLanguage.T("Zrušiť"),AutoSize=true};
+                stop.Click+=(s,e)=>{cancel.Cancel();stop.Enabled=false;};panel.Controls.Add(label);panel.Controls.Add(bar);panel.Controls.Add(stop);progress.Controls.Add(panel);
+                Exception? error=null;
+                bool finished=false;progress.FormClosing+=(s,e)=>{if(!finished){e.Cancel=true;cancel.Cancel();}};
+                progress.Shown+=async(s,e)=>{
+                    try{
+                        for(int i=0;i<pick.FileNames.Length;i++){
+                            cancel.Token.ThrowIfCancellationRequested();var file=pick.FileNames[i];
+                            label.Text=(i+1)+" / "+pick.FileNames.Length+" · "+Path.GetFileName(file);
+                            candidates.Add(await Task.Run(()=>CertificateMatcher.Inspect(file,assets,known,cancel.Token)));
+                            bar.Value=i+1;
+                        }
+                    }catch(OperationCanceledException){}catch(Exception ex){error=ex;}
+                    finally{finished=true;progress.Close();}
+                };
+                progress.ShowDialog(this);
+                if(error!=null)throw error;
+            }
+            if(cancel.IsCancellationRequested)return;
+            using var review=new Form{Text=UiLanguage.T("Hromadné priradenie certifikátov"),StartPosition=FormStartPosition.CenterParent,Width=1200,Height=740,MinimumSize=new Size(760,450),Font=BodyFont};
+            var layout=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=3,Padding=new Padding(12)};
+            layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));layout.RowStyles.Add(new RowStyle(SizeType.Percent,100));layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            var note=new Label{AutoSize=true,MaximumSize=new Size(1050,0),Text=UiLanguage.T("Skontrolujte návrhy. Zaškrtnuté sú iba jednoznačné zhody. Ostatné priraďte ručne alebo preskočte.")};
+            var view=new DataGridView{Dock=DockStyle.Fill,AllowUserToAddRows=false,AllowUserToDeleteRows=false,RowHeadersVisible=false,AutoSizeRowsMode=DataGridViewAutoSizeRowsMode.AllCells,SelectionMode=DataGridViewSelectionMode.FullRowSelect,MultiSelect=false,EditMode=DataGridViewEditMode.EditOnEnter};
+            StyleGrid(view,BodyFont);
+            view.Columns.Add(new DataGridViewCheckBoxColumn{Name="use",HeaderText=UiLanguage.T("Uložiť"),Width=65,SortMode=DataGridViewColumnSortMode.NotSortable});
+            void Col(string name,string title,int width)=>view.Columns.Add(new DataGridViewTextBoxColumn{Name=name,HeaderText=UiLanguage.T(title),ReadOnly=true,Width=width,SortMode=DataGridViewColumnSortMode.NotSortable});
+            Col("file","Súbor",220);Col("serial","Sériové číslo",150);
+            var choices=assets.Where(a=>a.State!="retired").Select(a=>a.Id).OrderBy(a=>a).Prepend("").ToArray();
+            var assetCol=new DataGridViewComboBoxColumn{Name="asset",HeaderText=UiLanguage.T("ID meradla"),Width=150,FlatStyle=FlatStyle.Flat,SortMode=DataGridViewColumnSortMode.NotSortable};assetCol.Items.AddRange(choices.Cast<object>().ToArray());view.Columns.Add(assetCol);
+            Col("status","Stav",150);Col("detail","Detail",260);
+            foreach(var item in candidates){
+                var index=view.Rows.Add(item.Automatic,Path.GetFileName(item.Path),item.Serial,item.Asset??"",UiLanguage.T(item.Status),UiLanguage.T(item.Detail));
+                if(item.Status is "Duplicita" or "Chyba čítania"){view.Rows[index].ReadOnly=true;view.Rows[index].DefaultCellStyle.ForeColor=Muted;}
+            }
+            view.CurrentCellDirtyStateChanged+=(s,e)=>{if(view.IsCurrentCellDirty)view.CommitEdit(DataGridViewDataErrorContexts.Commit);};
+            var buttons=new FlowLayoutPanel{AutoSize=true,Dock=DockStyle.Fill,WrapContents=true};
+            var preview=new Button{Text=UiLanguage.T("Náhľad PDF v aplikácii"),AutoSize=true};
+            preview.Click+=async(s,e)=>{
+                if(view.CurrentRow==null)return;var item=candidates[view.CurrentRow.Index];
+                try{if(!Path.GetExtension(item.Path).Equals(".pdf",StringComparison.OrdinalIgnoreCase))throw new InvalidDataException("Náhľad podporuje PDF.");var bytes=CertificateMatcher.ReadBytes(item.Path);if(CertificateMatcher.Hash(bytes)!=item.Hash)throw new InvalidDataException("Súbor sa zmenil.");await CertificatePreview.ShowAsync(review,Path.GetFileName(item.Path),bytes);}
+                catch(Exception ex){UiLanguage.Message(review,ex.Message,"CCK-MC",MessageBoxButtons.OK,MessageBoxIcon.Warning);}
+            };
+            var save=new Button{Text=UiLanguage.T("Uložiť vybrané dokumenty"),AutoSize=true};
+            var exit=new Button{Text=UiLanguage.T("Zrušiť"),AutoSize=true,DialogResult=DialogResult.Cancel};
+            var selected=new List<(BatchCandidate Item,string Asset)>();
+            save.Click+=(s,e)=>{
+                view.EndEdit();selected.Clear();
+                foreach(DataGridViewRow row in view.Rows){
+                    if(row.Cells["use"].Value is not true)continue;
+                    var item=candidates[row.Index];var asset=Convert.ToString(row.Cells["asset"].Value)??"";
+                    if(item.Status is "Duplicita" or "Chyba čítania"||string.IsNullOrEmpty(asset)){UiLanguage.Message(review,"Vyberte platné meradlo pre každý označený dokument.","CCK-MC",MessageBoxButtons.OK,MessageBoxIcon.Warning);return;}
+                    selected.Add((item,asset));
+                }
+                if(selected.Count==0){UiLanguage.Message(review,"Nie sú vybrané dokumenty.","CCK-MC",MessageBoxButtons.OK,MessageBoxIcon.Warning);return;}
+                review.DialogResult=DialogResult.OK;
+            };
+            buttons.Controls.Add(preview);buttons.Controls.Add(save);buttons.Controls.Add(exit);
+            layout.Controls.Add(note,0,0);layout.Controls.Add(view,0,1);layout.Controls.Add(buttons,0,2);review.Controls.Add(layout);
+            review.CancelButton=exit;
+            if(review.ShowDialog(this)!=DialogResult.OK)return;
+            RequireWrite();
+            var report=await Task.Run(()=>{
+                var rows=new List<string>();int stored=0;
+                foreach(var (item,asset) in selected){
+                    try{
+                        var bytes=CertificateMatcher.ReadBytes(item.Path);
+                        if(CertificateMatcher.Hash(bytes)!=item.Hash)throw new InvalidDataException("Súbor sa zmenil.");
+                        bool auto=item.Automatic&&item.Asset==asset;
+                        LocalRecords.AttachBatch(db,asset,item,bytes,auto);stored++;
+                        try{LocalCertificateFiles.SaveBytes(directory,asset,Path.GetFileName(item.Path),bytes);}
+                        catch(Exception ex){rows.Add(Path.GetFileName(item.Path)+" – "+UiLanguage.T("Uložené v DB; kópia v priečinku zlyhala.")+" "+ex.Message);continue;}
+                        rows.Add(Path.GetFileName(item.Path)+" → "+asset);
+                    }catch(Exception ex){rows.Add(Path.GetFileName(item.Path)+" – "+UiLanguage.T(ex.Message));}
+                }
+                if(stored>0)try{LocalRecords.Sync(db,mirror);}catch{rows.Add(UiLanguage.T("Excel čaká na synchronizáciu – ďalší pokus automaticky."));}
+                return (stored,rows);
+            });
+            using var result=new Form{Text=UiLanguage.T("Výsledok hromadného importu"),StartPosition=FormStartPosition.CenterParent,Width=900,Height=550};
+            var summary=new TextBox{Dock=DockStyle.Fill,Multiline=true,ReadOnly=true,ScrollBars=ScrollBars.Both,WordWrap=false,Text=report.stored+" / "+selected.Count+" "+UiLanguage.T("uložených dokumentov")+"\r\n\r\n"+string.Join("\r\n",report.rows)};
+            result.Controls.Add(summary);result.ShowDialog(this);
+        }finally{busy=false;surface.Enabled=true;tools.Enabled=true;Navigate("Certifikáty");}
+    }
+}

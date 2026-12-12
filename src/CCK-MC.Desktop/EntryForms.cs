@@ -355,7 +355,12 @@ internal sealed partial class MainWindow
     }
     void CertificatePage(TableLayoutPanel stack)
     {
-        if(CanWrite)Put(stack,ActionButton("+ Nahrať certifikát / prílohu",()=>UploadAttachment()));
+        if(CanWrite){
+            var actions=new FlowLayoutPanel{AutoSize=true,WrapContents=true,Dock=DockStyle.Fill};
+            actions.Controls.Add(ActionButton("+ Nahrať certifikát / prílohu",()=>UploadAttachment()));
+            actions.Controls.Add(ActionButton("Automatické hromadné priradenie",BatchCertificates));
+            Put(stack,actions);
+        }
         Put(stack,Note("TEST: dokumenty sú v lokálnej databáze aj v priečinku Dokumenty/Meradla podľa ID meradla. SharePoint nie je pripojený."));
         if(testMode||!File.Exists(Database))return;
         if(CanWrite)LocalRecords.Ensure(Database);

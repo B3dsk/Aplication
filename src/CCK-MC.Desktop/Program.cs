@@ -278,6 +278,7 @@ internal sealed partial class MainWindow : Form
         VerifyWorkspaceDesign();
         AccountStore.Verify();
         UiLanguage.Verify();
+        CertificateMatcher.Verify();
         VerifyRolePolicy();
         Navigate("Meradlá");
         foreach(var width in new[]{900,1160})

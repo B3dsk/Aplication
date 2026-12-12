@@ -7,16 +7,18 @@ namespace CckMc.Desktop;
 internal static class LocalCertificateFiles
 {
     internal static string Save(string dataDirectory, string assetId, string source)
+    =>SaveBytes(dataDirectory,assetId,Path.GetFileName(source),File.ReadAllBytes(source));
+    internal static string SaveBytes(string dataDirectory,string assetId,string filename,byte[] bytes)
     {
         var safeId = new string(assetId.Where(c => char.IsLetterOrDigit(c) || c is '-' or '_').ToArray());
         if (string.IsNullOrWhiteSpace(safeId)) throw new InvalidDataException("Neplatné ID meradla.");
         var root = Path.GetFullPath(Path.Combine(dataDirectory, "Dokumenty", "Meradla"));
         var folder = Path.Combine(root, safeId);
         Directory.CreateDirectory(folder);
-        var file = Path.GetFileName(source);
-        var hash = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(source)))[..12];
+        var file = Path.GetFileName(filename);
+        var hash = Convert.ToHexString(SHA256.HashData(bytes))[..12];
         var target = Path.Combine(folder, hash + "_" + file);
-        if (!File.Exists(target)) File.Copy(source, target);
+        if (!File.Exists(target)) File.WriteAllBytes(target,bytes);
         return target;
     }
 }
