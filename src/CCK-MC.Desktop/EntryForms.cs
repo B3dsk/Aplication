@@ -68,6 +68,17 @@ internal sealed partial class MainWindow
                 banner.Controls.Remove(heading);banner.Controls.Remove(hint);
                 banner.Controls.Add(picture,0,0);banner.Controls.Add(heading,0,1);banner.Controls.Add(hint,0,2);
             }
+            var language=new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList,Dock=DockStyle.Top};
+            language.Items.AddRange(["Slovenčina (SK)","English (EN)","Čeština (CZ)"]);
+            language.SelectedIndex=UiLanguage.Current switch{"en"=>1,"cs"=>2,_=>0};
+            banner.RowCount=4;
+            while(banner.RowStyles.Count<4)banner.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            banner.Controls.Add(language,0,3);
+            language.SelectedIndexChanged+=(s,e)=>{
+                if(language.SelectedIndex<0)return;
+                try{UiLanguage.Change(new[]{"sk","en","cs"}[language.SelectedIndex]);UiLanguage.Apply(this);ApplyMetrics(DeviceDpi);}
+                catch(Exception ex){UiLanguage.Message(this,ex.Message,"CCK-MC",MessageBoxButtons.OK,MessageBoxIcon.Error);}
+            };
             heading.TextAlign=ContentAlignment.MiddleCenter;
             hint.Text="VCK Metrology Center";
             hint.TextAlign=ContentAlignment.MiddleCenter;
