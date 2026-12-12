@@ -38,18 +38,6 @@ internal sealed partial class MainWindow
                 var secret=login.Secret("password");
                 var user=store.Authenticate(login.Value("name"),secret);
                 if(user!=null){
-                    if(user.Role=="admin"&&secret=="admin"){
-                        UiLanguage.Message("Úvodný účet DEV: admin / admin. Pred pokračovaním zmeňte heslo.","CCK-MC",MessageBoxButtons.OK,MessageBoxIcon.Warning);
-                        using var change=new EntryDialog("Povinná zmena úvodného hesla",100);
-                        change.PasswordField("new","Heslo (min. 12 znakov) *");change.PasswordField("confirm","Zopakujte heslo *");
-                        bool changed=false;
-                        while(change.ShowDialog()==DialogResult.OK){
-                            try{var next=change.Secret("new");if(next!=change.Secret("confirm"))throw new InvalidDataException("Heslá sa nezhodujú.");
-                                store.Change(user.Name,secret,next);changed=true;break;}
-                            catch(Exception ex){UiLanguage.Message(ex.Message,"CCK-MC",MessageBoxButtons.OK,MessageBoxIcon.Warning);change.DialogResult=DialogResult.None;}
-                        }
-                        if(!changed)return null;
-                    }
                     return user;
                 }
                 UiLanguage.Message("Nesprávne meno, heslo alebo neaktívny účet.","CCK-MC",MessageBoxButtons.OK,MessageBoxIcon.Warning);
@@ -87,7 +75,7 @@ internal sealed partial class MainWindow
         RequireManager();using var f=new EntryDialog("Pridať používateľa",uiZoom);
         f.TextField("name","Meno účtu *");f.Choice("role","Rola *",["Dielňa","Oddelenie","Manažér kvality"]);
         f.Choice("dept","Oddelenie (povinné pre Basic user)",new[]{""}.Concat(AccountDepartments()));
-        f.PasswordField("password","Heslo (min. 12 znakov) *");f.PasswordField("confirm","Zopakujte heslo *");
+        f.PasswordField("password","Heslo (6–29 znakov) *");f.PasswordField("confirm","Zopakujte heslo *");
         while(f.ShowDialog(this)==DialogResult.OK){
             try{
                 var role=f.Value("role") switch{"Dielňa"=>"workshop","Oddelenie"=>"department",_=>"quality"};var dept=f.Value("dept");
@@ -113,7 +101,7 @@ internal sealed partial class MainWindow
     void ResetUser(AppUser user)
     {
         RequireManager();using var f=new EntryDialog("Reset hesla",uiZoom);f.ReadField("name","Účet",user.Name);
-        f.PasswordField("password","Nové heslo *");f.PasswordField("confirm","Zopakujte heslo *");
+        f.PasswordField("password","Nové heslo (6–29 znakov) *");f.PasswordField("confirm","Zopakujte heslo *");
         if(f.ShowDialog(this)!=DialogResult.OK)return;
         var pass=f.Secret("password");if(pass!=f.Secret("confirm"))throw new InvalidDataException("Heslá sa nezhodujú.");
         Accounts.Reset(currentUser.Name,user.Name,pass);state.Text="Heslo bolo zmenené.";
@@ -123,7 +111,7 @@ internal sealed partial class MainWindow
         Put(stack,Note(currentUser.Name+" • "+RoleName(CurrentRole)+(CurrentRole=="department"?" • "+currentUser.Department:"")));
         Put(stack,ActionButton("Nastavenia",()=>{Navigate("Nastavenia");return Task.CompletedTask;}));
         Put(stack,ActionButton("Zmeniť vlastné heslo",()=>{
-            using var f=new EntryDialog("Zmena hesla",uiZoom);f.PasswordField("old","Pôvodné heslo *");f.PasswordField("password","Nové heslo *");f.PasswordField("confirm","Zopakujte heslo *");
+            using var f=new EntryDialog("Zmena hesla",uiZoom);f.PasswordField("old","Pôvodné heslo *");f.PasswordField("password","Nové heslo (6–29 znakov) *");f.PasswordField("confirm","Zopakujte heslo *");
             if(f.ShowDialog(this)!=DialogResult.OK)return Task.CompletedTask;
             if(f.Secret("password")!=f.Secret("confirm"))throw new InvalidDataException("Heslá sa nezhodujú.");
             Accounts.Change(currentUser.Name,f.Secret("old"),f.Secret("password"));state.Text="Heslo bolo zmenené.";return Task.CompletedTask;

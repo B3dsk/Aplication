@@ -215,7 +215,7 @@ internal sealed partial class MainWindow
             actionButtons.Add(b);Put(fields,b);
         }
         public void SubmitText(string caption)=>save.Text=caption;
-        public void PasswordField(string key,string label)=>AddField(key,label,new TextBox{UseSystemPasswordChar=true,MaxLength=256});
+        public void PasswordField(string key,string label)=>AddField(key,label,new TextBox{UseSystemPasswordChar=true,MaxLength=label.Contains("6–29",StringComparison.Ordinal)?29:256});
         public string Secret(string key)=>values[key].Text;
         public void ClearSecret(string key)=>values[key].Text="";
         public string Value(string key)=>(values[key] is ComboBox c&&c.DropDownStyle==ComboBoxStyle.DropDownList&&c.SelectedItem is string raw?raw:values[key].Text).Trim();

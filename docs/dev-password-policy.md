@@ -1,0 +1,2 @@
+# DEV password policy
+User explicitly requests temporary admin/admin without mandatory first-login change until approval for IT handoff. New and changed passwords: 6–29 characters. Existing hashes and accounts retained; old longer passwords still accepted for login. New DB only is seeded admin/admin. No existing password is overwritten. Before IT handoff, restore compulsory initial password change, stronger production policy and central authentication; do not use DEV policy with real company data.

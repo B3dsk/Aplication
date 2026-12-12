@@ -20,7 +20,7 @@ internal sealed class AccountStore(string path)
     {using var c=Command(db,tx,sql,args);c.ExecuteNonQuery();}
     static byte[] Hash(string secret,byte[] salt)=>Rfc2898DeriveBytes.Pbkdf2(secret,salt,Iterations,HashAlgorithmName.SHA256,32);
     static void ValidateSecret(string secret)
-    {if(secret.Length<12||secret.Length>256||string.IsNullOrWhiteSpace(secret))throw new InvalidDataException("Heslo musí mať 12 až 256 znakov.");}
+    {if(secret.Length<6||secret.Length>29||string.IsNullOrWhiteSpace(secret))throw new InvalidDataException("Heslo musí mať 6 až 29 znakov.");}
     static AppUser Normalize(AppUser u)
     {
         var name=u.Name.Trim().Normalize();var dept=u.Role=="department"?u.Department.Trim():"";
@@ -137,7 +137,10 @@ internal sealed class AccountStore(string path)
             if(initial.Authenticate("admin","admin")==null)throw new Exception("Initial login regression.");
             initial.Change("admin","admin","New initial test phrase");
             if(initial.Authenticate("admin","admin")!=null)throw new Exception("Initial password still accepted.");
-            s.Change("DemoAdmin",pass,"New admin test phrase");
+            if(!Rejected(()=>s.Change("DemoAdmin",pass,"12345"))||!Rejected(()=>s.Change("DemoAdmin",pass,new string('x',30))))throw new Exception("Password length regression.");
+            s.Change("DemoAdmin",pass,"123456");
+            if(s.Authenticate("DemoAdmin","123456")==null)throw new Exception("Six character password regression.");
+            s.Change("DemoAdmin","123456","New admin test phrase");
             if(s.Authenticate("DemoAdmin","New admin test phrase")==null)throw new Exception("Password change regression.");
         }finally{Directory.Delete(dir,true);}
     }
