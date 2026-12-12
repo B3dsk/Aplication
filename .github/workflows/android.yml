@@ -20,7 +20,8 @@ jobs:
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
       - name: Build, test and sign Android DEV
         run: |
           sdkmanager 'platforms;android-35' 'build-tools;35.0.0' > /dev/null
