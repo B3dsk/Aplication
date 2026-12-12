@@ -54,6 +54,24 @@ internal sealed partial class MainWindow
         Font? bodyFont,labelFont,headingFont;
         readonly List<Font> ownedFonts=new();
         int currentDpi;
+        public void BrandLogin()
+        {
+            StartPosition=FormStartPosition.CenterScreen;
+            ClientSize=new Size(520,510);
+            using var logo=System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+            if(logo!=null){
+                var image=logo.ToBitmap();
+                var picture=new PictureBox{Image=image,SizeMode=PictureBoxSizeMode.Zoom,Height=76,Dock=DockStyle.Top,Margin=new Padding(0,0,0,8)};
+                picture.Disposed+=(s,e)=>image.Dispose();
+                banner.RowCount=3;
+                banner.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+                banner.Controls.Remove(heading);banner.Controls.Remove(hint);
+                banner.Controls.Add(picture,0,0);banner.Controls.Add(heading,0,1);banner.Controls.Add(hint,0,2);
+            }
+            heading.TextAlign=ContentAlignment.MiddleCenter;
+            hint.Text="VCK Metrology Center";
+            hint.TextAlign=ContentAlignment.MiddleCenter;
+        }
         public EntryDialog(string caption,int zoomPercent,bool readOnly=false)
         {
             // Own DPI/font policy: do not inherit an already auto-scaled font
