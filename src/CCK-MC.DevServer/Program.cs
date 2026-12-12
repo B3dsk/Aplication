@@ -84,6 +84,7 @@ internal static class Program
         });
         return app;
     }
+    static bool ConfirmDev(string? value)=>string.Equals(value?.Trim(),"DEV",StringComparison.OrdinalIgnoreCase);
     static async Task<int> Main(string[] args)
     {
         try{
@@ -94,23 +95,40 @@ internal static class Program
             Console.WriteLine("Database: "+path);
             if(!File.Exists(path))throw new FileNotFoundException("Import test instruments in desktop first.",path);
             using(var db=Open(path))using(var c=db.CreateCommand()){c.CommandText="SELECT count(*) FROM instrument";Console.WriteLine("Instruments: "+c.ExecuteScalar());}
-            Console.Write("Confirm this database contains ONLY synthetic/anonymized data (type DEV): ");
-            if(Console.ReadLine()!="DEV")return 0;
+            while(true){
+                Console.Write("Confirm ONLY synthetic/anonymized data (type DEV, or Q to cancel): ");
+                var input=Console.ReadLine();
+                if(input==null){Console.Error.WriteLine("No console input available. Start with the CMD launcher.");return 1;}
+                if(ConfirmDev(input))break;
+                if(string.Equals(input.Trim(),"Q",StringComparison.OrdinalIgnoreCase)){Console.WriteLine("Server cancelled by user.");return 0;}
+                Console.WriteLine("Invalid confirmation. Enter DEV (upper/lowercase accepted) or Q to cancel.");
+            }
+            Console.WriteLine("DEV confirmed. Checking private network interfaces...");
             var addresses=NetworkInterface.GetAllNetworkInterfaces().Where(n=>n.OperationalStatus==OperationalStatus.Up&&n.NetworkInterfaceType is NetworkInterfaceType.Ethernet or NetworkInterfaceType.Wireless80211)
                 .SelectMany(n=>n.GetIPProperties().UnicastAddresses.Select(a=>(Name:n.Name,Address:a.Address))).Where(x=>Private(x.Address)).Distinct().ToArray();
             if(addresses.Length==0)throw new InvalidOperationException("No private IPv4 network interface.");
             for(int i=0;i<addresses.Length;i++)Console.WriteLine($"{i+1}: {addresses[i].Name} {addresses[i].Address}");
-            Console.Write("Choose your home Wi-Fi/Ethernet interface number: ");
-            if(!int.TryParse(Console.ReadLine(),out int n)||n<1||n>addresses.Length)return 1;
+            int n;
+            if(addresses.Length==1){n=1;Console.WriteLine("Using the only available private network interface.");}
+            else while(true){
+                Console.Write("Choose your home Wi-Fi/Ethernet interface number (Q to cancel): ");
+                var input=Console.ReadLine();
+                if(input==null){Console.Error.WriteLine("No console input available.");return 1;}
+                if(string.Equals(input.Trim(),"Q",StringComparison.OrdinalIgnoreCase)){Console.WriteLine("Server cancelled by user.");return 0;}
+                if(int.TryParse(input,out n)&&n>=1&&n<=addresses.Length)break;
+                Console.WriteLine("Invalid interface number. Try again.");
+            }
             var ip=addresses[n-1].Address;var token=Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
             await using var app=Create(path,ip,Port,token);
+            Console.WriteLine($"Starting server on {ip}:{Port}...");
             await app.StartAsync();
             Console.WriteLine($"\nServer URL: http://{ip}:{Port}\nDEV access code: {token}\nKeep this window open. Ctrl+C stops the server. No router port forwarding.");
             await app.WaitForShutdownAsync();return 0;
-        }catch(Exception ex){Console.Error.WriteLine(ex.Message);return 1;}
+        }catch(Exception ex){Console.Error.WriteLine("DEV server error: "+ex.Message);Console.Error.WriteLine("Check the selected private network, database path and whether port 8765 is already in use.");return 1;}
     }
     static async Task Verify()
     {
+        if(!ConfirmDev("dev")||!ConfirmDev(" DEV ")||!ConfirmDev("DeV")||ConfirmDev("no")||ConfirmDev(null)||ConfirmDev(""))throw new Exception("DEV confirmation regression");
         var path=Path.Combine(Path.GetTempPath(),"cckmc-api-"+Guid.NewGuid().ToString("N")+".db");
         var bytes=Encoding.ASCII.GetBytes("%PDF-1.4\nsynthetic");
         try{

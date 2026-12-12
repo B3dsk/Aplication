@@ -2,8 +2,11 @@
 setlocal
 set "CCKMC_DEV_LAUNCHER=%~f0"
 "%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -Command "try { $s=[IO.File]::ReadAllText($env:CCKMC_DEV_LAUNCHER); & ([ScriptBlock]::Create(($s -split '(?m)^# CCKMC-DEV-START\r?\n',2)[1])) } catch { Write-Host $_.Exception.Message; exit 1 }"
-if errorlevel 1 (pause & exit /b 1)
-exit /b 0
+set "CCKMC_EXIT=%ERRORLEVEL%"
+echo.
+echo DEV server launcher ended. Exit code: %CCKMC_EXIT%
+pause
+exit /b %CCKMC_EXIT%
 # CCKMC-DEV-START
 $ErrorActionPreference='Stop'
 $ProgressPreference='SilentlyContinue'
@@ -69,6 +72,7 @@ try {
         try {
             & $exe
             if ($LASTEXITCODE -ne 0) { throw ('DEV server exit code: '+$LASTEXITCODE) }
+            Write-Host "DEV server stopped or cancelled."
         } finally { Pop-Location }
     } finally { if (Test-Path -LiteralPath $run) { Remove-Item -LiteralPath $run -Recurse -Force } }
 } finally {
