@@ -1,4 +1,4 @@
-# VCK Metrology Center (CCK-MC) — Príjem / výdaj, špecifikácia 1.0
+# VCK-METROLOGY CENTER — Príjem / výdaj, špecifikácia 1.0
 Dátum 2026-12-11. Návrh pre Windows, nie potvrdená implementácia. Nadväzuje na R-01–R-29. Mobilné aplikácie iOS a Android sú budúca etapa; teraz bez mobilného vývoja.
 
 ## 1. Rozhranie

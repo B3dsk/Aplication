@@ -29,7 +29,7 @@ internal sealed partial class MainWindow
     void Navigate(string target)
     {
         if(busy&&target!=page)return;
-        if(!CanOpen(target)){UiLanguage.Message(this,"Na tento modul nemáte oprávnenie.","CCK-MC",MessageBoxButtons.OK,MessageBoxIcon.Warning);return;}
+        if(!CanOpen(target)){UiLanguage.Message(this,"Na tento modul nemáte oprávnenie.","VCK-METROLOGY CENTER",MessageBoxButtons.OK,MessageBoxIcon.Warning);return;}
         page=target;
         RefreshSidebar();
         tools.Visible=page=="Meradlá";
@@ -90,7 +90,7 @@ internal sealed partial class MainWindow
     {
         var b=new Button{Text=text,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,Padding=new Padding(10,7,10,7),Margin=new Padding(0,0,8,8)};
         StyleAction(b);
-        b.Click+=async(s,e)=>{if(busy)return;try{await action();}catch(Exception ex){UiLanguage.Message(this,ex.Message,"CCK-MC",MessageBoxButtons.OK,MessageBoxIcon.Error);}};
+        b.Click+=async(s,e)=>{if(busy)return;try{await action();}catch(Exception ex){UiLanguage.Message(this,ex.Message,"VCK-METROLOGY CENTER",MessageBoxButtons.OK,MessageBoxIcon.Error);}};
         return b;
     }
     DataTable Query(string sql,string? asset=null)
@@ -242,7 +242,7 @@ internal sealed partial class MainWindow
         if(action=="cert")Navigate("Certifikáty");
         else if(action!=null)BeginInvoke(new Action(async()=>{
             try{if(action=="cal")await NewCalibration(asset);else await UploadAttachment(asset);}
-            catch(Exception ex){UiLanguage.Message(this,ex.Message,"CCK-MC",MessageBoxButtons.OK,MessageBoxIcon.Error);}
+            catch(Exception ex){UiLanguage.Message(this,ex.Message,"VCK-METROLOGY CENTER",MessageBoxButtons.OK,MessageBoxIcon.Error);}
         }));
     }
 }

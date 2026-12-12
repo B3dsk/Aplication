@@ -135,7 +135,7 @@ internal sealed partial class MainWindow
                 if(!testMode)DesktopThemes.Save(currentUser.Name,id);
                 DesktopThemes.Set(id);
                 BeginInvoke(new Action(()=>{if(!IsDisposed){Navigate("Nastavenia");ApplyZoom(uiZoom);}}));
-            }catch(Exception ex){UiLanguage.Message(this,ex.Message,"CCK-MC",MessageBoxButtons.OK,MessageBoxIcon.Error);}
+            }catch(Exception ex){UiLanguage.Message(this,ex.Message,"VCK-METROLOGY CENTER",MessageBoxButtons.OK,MessageBoxIcon.Error);}
         };
         Put(card,picker);Put(stack,card);
     }

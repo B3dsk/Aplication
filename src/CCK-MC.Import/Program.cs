@@ -21,7 +21,7 @@ public static class Program
             }
             if(!(args is ["preview",_] || args is ["import",_,_]))
             {
-                Console.WriteLine("CCK-MC DEV | preview <workbook.xlsx> | import <workbook.xlsx> <new.db> | excel-mirror <database.db> <dedicated-directory> | self-test");
+                Console.WriteLine("VCK-METROLOGY CENTER DEV | preview <workbook.xlsx> | import <workbook.xlsx> <new.db> | excel-mirror <database.db> <dedicated-directory> | self-test");
                 return 2;
             }
             var counts=ImportWorkbook(args[1],args[0]=="import"?args[2]:null);

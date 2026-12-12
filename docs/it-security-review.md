@@ -1,4 +1,4 @@
-# VCK Metrology Center — IT/security review packet
+# VCK-METROLOGY CENTER — IT/security review packet
 Status: DEV proposal; not approved for corporate production. Prepared 2026-12-11.
 
 ## Purpose and scope

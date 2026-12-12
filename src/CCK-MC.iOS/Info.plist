@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-<key>NSLocalNetworkUsageDescription</key><string>Connect to the local CCK-MC DEV server to read anonymized test instruments and certificates.</string>
+<key>NSLocalNetworkUsageDescription</key><string>Connect to the local VCK-METROLOGY CENTER DEV server to read anonymized test instruments and certificates.</string>
 <key>NSAppTransportSecurity</key><dict>
 <key>NSAllowsLocalNetworking</key><true/>
 <key>NSExceptionDomains</key><dict>

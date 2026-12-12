@@ -1,2 +1,2 @@
-# VCK Metrology Center visual identity
+# VCK-METROLOGY CENTER visual identity
 Permanent shared logo for Windows, iOS and future Android. The SVG is a vector trace of the approved caliper artwork, with solid navy edge-to-edge background and no white corners. OS applies its own icon mask. Do not recolor the logo with user themes. Windows ICO and iOS PNG are generated from this same master. Android is not yet implemented; use the master for future adaptive launcher artwork.

@@ -21,12 +21,15 @@ jobs:
       - name: Desktop layout smoke test
         shell: pwsh
         run: |
-          $p = Start-Process -FilePath (Join-Path $PWD 'publish/CCK-MC.exe') -ArgumentList '--layout-self-test' -PassThru
+          $p = Start-Process -FilePath (Join-Path $PWD 'publish/VCK-METROLOGY CENTER.exe') -ArgumentList '--layout-self-test' -PassThru
           if (!$p.WaitForExit(60000)) { $p.Kill(); throw 'Desktop layout test timed out' }
           if ($p.ExitCode -ne 0) { if (Test-Path publish/layout-test-error.txt) { Get-Content publish/layout-test-error.txt }; throw 'Desktop layout test failed' }
       - shell: pwsh
         run: |
-          if (!(Test-Path publish/CCK-MC.exe)) { throw 'Missing desktop application' }
+          if (!(Test-Path -LiteralPath "publish/VCK-METROLOGY CENTER.exe")) { throw 'Missing desktop application' }
+          # Keep the existing desktop-dev asset and apphost alias for installed launchers.
+          Copy-Item -LiteralPath "publish/VCK-METROLOGY CENTER.exe" -Destination publish/CCK-MC.exe
+          Copy-Item -LiteralPath "Spustit_VCK-METROLOGY CENTER.cmd" -Destination publish/
           Compress-Archive -Path publish/* -DestinationPath CCK-MC-win-x64.zip
           Get-FileHash CCK-MC-win-x64.zip -Algorithm SHA256
       - uses: actions/upload-artifact@v4
@@ -63,7 +66,7 @@ jobs:
           if gh release view desktop-dev >/dev/null 2>&1; then
             test "$(gh release view desktop-dev --json isDraft,isPrerelease --jq '.isDraft == false and .isPrerelease == true')" = true
             gh release upload desktop-dev dist/CCK-MC-win-x64.zip --clobber
-            gh release edit desktop-dev --title "VCK Metrology Center – Desktop DEV" --notes "$notes" --prerelease
+            gh release edit desktop-dev --title "VCK-METROLOGY CENTER – Desktop DEV" --notes "$notes" --prerelease
           else
-            gh release create desktop-dev dist/CCK-MC-win-x64.zip --target "$BUILD_SHA" --title "VCK Metrology Center – Desktop DEV" --notes "$notes" --prerelease
+            gh release create desktop-dev dist/CCK-MC-win-x64.zip --target "$BUILD_SHA" --title "VCK-METROLOGY CENTER – Desktop DEV" --notes "$notes" --prerelease
           fi

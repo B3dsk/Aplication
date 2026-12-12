@@ -1,4 +1,4 @@
-# CCK-MC — Security baseline and acceptance gates (DEV, 2026-12-11)
+# VCK-METROLOGY CENTER — Security baseline and acceptance gates (DEV, 2026-12-11)
 
 Status: design and audit checklist, NOT implemented controls, NOT security certification. No production or Volvo-sensitive data in repository or test environment.
 

@@ -1,4 +1,4 @@
-# CCK-MC – zdroj údajov a reset (DEV)
+# VCK-METROLOGY CENTER – zdroj údajov a reset (DEV)
 Nastavenia → Správa systému → Databáza. Prvé spustenie ponúka import. Importér vracia konkrétne chyby, prehľad počtov, toleruje posunutú hlavičku a prázdne riadky s odvodenými vzorcami. Na existujúce údaje nepíše. Reset vytvorí novú databázu v jedinečnom lokálnom podpriečinku a až po úspešnom importe atomicky zmení lokálny ukazovateľ. Pôvodný DB súbor vrátane certifikátov/auditu a Excel zostávajú v pôvodnom priečinku, ktorý je možné znovu zvoliť. Nejde o produkčné mazanie ani certifikovaný backup. Všetky operácie iba DEV, kým nie sú účty a serverová autorizácia.
 SharePoint HTTPS odkaz je lokálne nastavenie pre otvorenie v prehliadači; import z lokálne stiahnutého alebo synchronizovaného XLSX. Priamy autentifikovaný import URL ešte nie je implementovaný. Žiadne tokeny, firemné odkazy ani dáta v GitHube. SQLite iba na lokálnom nesynchronizovanom disku; kontrola bežných OneDrive ciest nie je úplná. 
 ## Cieľová viacužívateľská architektúra

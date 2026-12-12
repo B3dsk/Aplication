@@ -52,7 +52,7 @@ enum DevError: LocalizedError {
         case .code: "Enter the four-digit DEV PIN shown on the PC."
         case .http(429): "Too many incorrect PIN attempts. Restart the DEV server."
         case .http(let code): "Server HTTP \(code)"
-        case .invalidResponse: "Invalid CCK-MC DEV server response."
+        case .invalidResponse: "Invalid VCK-METROLOGY CENTER DEV server response."
         }
     }
 }

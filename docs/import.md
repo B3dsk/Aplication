@@ -1,4 +1,4 @@
-# CCK-MC – importný prototyp
+# VCK-METROLOGY CENTER – importný prototyp
 Vývojový príkazový modul, nie produkčný server. Dva hárky: Evidencia meradiel a Príjem meradiel. Hlavičky na riadku 4; údaje od riadku 5. Vyžaduje presnú štruktúru. Originálny súbor neprepisuje. Import prebieha do novej databázy; aktualizácia existujúcej databázy zatiaľ nie je povolená.
 
 Spustenie s .NET 10 SDK:

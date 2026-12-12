@@ -25,9 +25,9 @@ internal sealed partial class MainWindow
                     ApplyZoom(uiZoom);
                     state.Text="Jazyk uložený.";
                 }));
-            }catch(Exception ex){UiLanguage.Message(this,ex.Message,"CCK-MC",MessageBoxButtons.OK,MessageBoxIcon.Error);}
+            }catch(Exception ex){UiLanguage.Message(this,ex.Message,"VCK-METROLOGY CENTER",MessageBoxButtons.OK,MessageBoxIcon.Error);}
         };
         Put(card,languages);Put(stack,card);
     }
-    string SessionSubtitle()=>"CCK-MC • 0.6.5 DEV • "+currentUser.Name+" • "+UiLanguage.T(RoleName(CurrentRole));
+    string SessionSubtitle()=>"VCK-METROLOGY CENTER • 0.6.5 DEV • "+currentUser.Name+" • "+UiLanguage.T(RoleName(CurrentRole));
 }

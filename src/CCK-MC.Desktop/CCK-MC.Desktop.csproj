@@ -5,8 +5,8 @@
     <UseWindowsForms>true</UseWindowsForms>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
-    <AssemblyName>CCK-MC</AssemblyName>
-    <Product>VCK Metrology Center</Product>
+    <AssemblyName>VCK-METROLOGY CENTER</AssemblyName>
+    <Product>VCK-METROLOGY CENTER</Product>
     <Version>0.6.5</Version>
     <ApplicationIcon>obj\VckMetrology.ico</ApplicationIcon>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>

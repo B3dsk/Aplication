@@ -28,9 +28,9 @@ internal sealed partial class MainWindow
         var store=new AccountStore(AccountStore.DefaultPath);
         if(!File.Exists(AccountStore.DefaultPath)){
             try{store.Bootstrap("admin","admin",initialDev:true);}
-            catch(Exception ex){UiLanguage.Message("Účty sa nepodarilo načítať: "+ex.Message,"CCK-MC",MessageBoxButtons.OK,MessageBoxIcon.Error);return null;}
+            catch(Exception ex){UiLanguage.Message("Účty sa nepodarilo načítať: "+ex.Message,"VCK-METROLOGY CENTER",MessageBoxButtons.OK,MessageBoxIcon.Error);return null;}
         }
-        using var login=new EntryDialog("Prihlásenie do CCK-MC",100);
+        using var login=new EntryDialog("Prihlásenie do VCK-METROLOGY CENTER",100);
         login.BrandLogin();
         login.SubmitText("Prihlásiť");login.TextField("name","Používateľské meno *","admin");login.PasswordField("password","Heslo *");
         int attempts=0;
@@ -41,9 +41,9 @@ internal sealed partial class MainWindow
                 if(user!=null){
                     return user;
                 }
-                UiLanguage.Message("Nesprávne meno, heslo alebo neaktívny účet.","CCK-MC",MessageBoxButtons.OK,MessageBoxIcon.Warning);
+                UiLanguage.Message("Nesprávne meno, heslo alebo neaktívny účet.","VCK-METROLOGY CENTER",MessageBoxButtons.OK,MessageBoxIcon.Warning);
                 if(++attempts>=5)return null;
-            }catch(Exception ex){UiLanguage.Message("Účty sa nepodarilo načítať: "+ex.Message,"CCK-MC",MessageBoxButtons.OK,MessageBoxIcon.Error);return null;}
+            }catch(Exception ex){UiLanguage.Message("Účty sa nepodarilo načítať: "+ex.Message,"VCK-METROLOGY CENTER",MessageBoxButtons.OK,MessageBoxIcon.Error);return null;}
             login.ClearSecret("password");login.DialogResult=DialogResult.None;
         }
         return null;
@@ -83,7 +83,7 @@ internal sealed partial class MainWindow
                 if(role=="department"&&!AccountDepartments().Contains(dept))throw new InvalidDataException("Vyberte existujúce oddelenie.");
                 var pass=f.Secret("password");if(pass!=f.Secret("confirm"))throw new InvalidDataException("Heslá sa nezhodujú.");
                 Accounts.Create(currentUser.Name,new(f.Value("name"),role,dept,true),pass);Navigate("Používatelia");return;
-            }catch(Exception ex){UiLanguage.Message(this,ex.Message,"CCK-MC",MessageBoxButtons.OK,MessageBoxIcon.Warning);f.DialogResult=DialogResult.None;}
+            }catch(Exception ex){UiLanguage.Message(this,ex.Message,"VCK-METROLOGY CENTER",MessageBoxButtons.OK,MessageBoxIcon.Warning);f.DialogResult=DialogResult.None;}
         }
     }
     void EditUser(AppUser user)
@@ -96,7 +96,7 @@ internal sealed partial class MainWindow
             try{var dept=user.Role=="department"?f.Value("dept"):"";bool active=f.Value("status")=="Aktívny";
                 if(user.Role=="department"&&!AccountDepartments().Contains(dept))throw new InvalidDataException("Vyberte existujúce oddelenie.");
                 Accounts.Update(currentUser.Name,user.Name,dept,active);Navigate("Používatelia");return;
-            }catch(Exception ex){UiLanguage.Message(this,ex.Message,"CCK-MC",MessageBoxButtons.OK,MessageBoxIcon.Warning);f.DialogResult=DialogResult.None;}
+            }catch(Exception ex){UiLanguage.Message(this,ex.Message,"VCK-METROLOGY CENTER",MessageBoxButtons.OK,MessageBoxIcon.Warning);f.DialogResult=DialogResult.None;}
         }
     }
     void ResetUser(AppUser user)

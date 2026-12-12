@@ -1,4 +1,4 @@
-# VCK Metrology Center — iPhone DEV 0.1.0
+# VCK-METROLOGY CENTER — iPhone DEV 0.1.0
 
 Native SwiftUI prototype for iPhone, iOS 17+. Only synthetic records. No company data, networking, credentials, PDF downloads or real writes. Windows source and release workflow are unchanged. Android remains planned.
 

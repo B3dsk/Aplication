@@ -61,7 +61,7 @@ internal sealed partial class MainWindow
             preview.Click+=async(s,e)=>{
                 if(view.CurrentRow==null)return;var item=candidates[view.CurrentRow.Index];
                 try{if(!Path.GetExtension(item.Path).Equals(".pdf",StringComparison.OrdinalIgnoreCase))throw new InvalidDataException("Náhľad podporuje PDF.");var bytes=CertificateMatcher.ReadBytes(item.Path);if(CertificateMatcher.Hash(bytes)!=item.Hash)throw new InvalidDataException("Súbor sa zmenil.");await CertificatePreview.ShowAsync(review,Path.GetFileName(item.Path),bytes);}
-                catch(Exception ex){UiLanguage.Message(review,ex.Message,"CCK-MC",MessageBoxButtons.OK,MessageBoxIcon.Warning);}
+                catch(Exception ex){UiLanguage.Message(review,ex.Message,"VCK-METROLOGY CENTER",MessageBoxButtons.OK,MessageBoxIcon.Warning);}
             };
             var save=new Button{Text=UiLanguage.T("Uložiť vybrané dokumenty"),AutoSize=true};
             var exit=new Button{Text=UiLanguage.T("Zrušiť"),AutoSize=true,DialogResult=DialogResult.Cancel};
@@ -71,10 +71,10 @@ internal sealed partial class MainWindow
                 foreach(DataGridViewRow row in view.Rows){
                     if(row.Cells["use"].Value is not true)continue;
                     var item=candidates[row.Index];var asset=Convert.ToString(row.Cells["asset"].Value)??"";
-                    if(item.Status is "Duplicita" or "Chyba čítania"||string.IsNullOrEmpty(asset)){UiLanguage.Message(review,"Vyberte platné meradlo pre každý označený dokument.","CCK-MC",MessageBoxButtons.OK,MessageBoxIcon.Warning);return;}
+                    if(item.Status is "Duplicita" or "Chyba čítania"||string.IsNullOrEmpty(asset)){UiLanguage.Message(review,"Vyberte platné meradlo pre každý označený dokument.","VCK-METROLOGY CENTER",MessageBoxButtons.OK,MessageBoxIcon.Warning);return;}
                     selected.Add((item,asset));
                 }
-                if(selected.Count==0){UiLanguage.Message(review,"Nie sú vybrané dokumenty.","CCK-MC",MessageBoxButtons.OK,MessageBoxIcon.Warning);return;}
+                if(selected.Count==0){UiLanguage.Message(review,"Nie sú vybrané dokumenty.","VCK-METROLOGY CENTER",MessageBoxButtons.OK,MessageBoxIcon.Warning);return;}
                 review.DialogResult=DialogResult.OK;
             };
             buttons.Controls.Add(preview);buttons.Controls.Add(save);buttons.Controls.Add(exit);

@@ -120,7 +120,7 @@ internal static class Program
         try{
             if(args is ["--self-test"]){await Verify();return 0;}
             var path=DefaultDb();
-            Console.WriteLine("CCK-MC LOCAL DEV / READ ONLY / HTTP WITHOUT TLS");
+            Console.WriteLine("VCK-METROLOGY CENTER LOCAL DEV / READ ONLY / HTTP WITHOUT TLS");
             Console.WriteLine("Only anonymized test data, trusted private network. No production data.");
             Console.WriteLine("Database: "+path);
             if(!File.Exists(path))throw new FileNotFoundException("Import test instruments in desktop first.",path);

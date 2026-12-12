@@ -29,7 +29,7 @@ internal static class CertificatePreview
     {
         if (!bytes.AsSpan().StartsWith("%PDF-"u8)) throw new InvalidDataException("Neplatný PDF súbor.");
         // Isolated temporary copy for the embedded PDF renderer; deleted after closing.
-        var folder = Path.Combine(Path.GetTempPath(), "CCK-MC-preview-" + Guid.NewGuid().ToString("N"));
+        var folder = Path.Combine(Path.GetTempPath(), "VCK-METROLOGY CENTER-preview-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(folder);
         var path = Path.Combine(folder, "preview.pdf");
         try
@@ -49,7 +49,7 @@ internal static class CertificatePreview
                     viewer.CoreWebView2.Settings.AreDefaultContextMenusEnabled = false;
                     viewer.Source = new Uri(path);
                 } catch (Exception ex) {
-                    UiLanguage.Message(dialog, "PDF náhľad nie je dostupný: " + ex.Message, "CCK-MC", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    UiLanguage.Message(dialog, "PDF náhľad nie je dostupný: " + ex.Message, "VCK-METROLOGY CENTER", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                     dialog.Close();
                 }
             };

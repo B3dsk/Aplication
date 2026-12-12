@@ -1,4 +1,4 @@
-# Automatická záložná evidencia Excel – CCK-MC
+# Automatická záložná evidencia Excel – VCK-METROLOGY CENTER
 
 Databáza ostáva jediným autoritatívnym zdrojom. Importovaný originál sa nemení. Samostatný výstup CCK-MC_Evidencia.xlsx obsahuje aktuálny stav meradiel, dostupnú históriu kalibrácií, príjmy a výdaje a čas vytvorenia. Obsahuje aj odvodené kalibračné termíny, nie len pôvodné Excelové hodnoty. Nie je to úplná databázová záloha.
 

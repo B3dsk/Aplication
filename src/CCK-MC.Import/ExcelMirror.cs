@@ -34,7 +34,7 @@ public static class ExcelMirror
             using var wb=new XLWorkbook();
             var info=wb.AddWorksheet("Informácie");
             info.Cell("A1").Value=Marker;
-            info.Cell("A2").Value="VCK Metrology Center – offline evidencia";
+            info.Cell("A2").Value="VCK-METROLOGY CENTER – offline evidencia";
             info.Cell("A3").Value="Vygenerované UTC";
             info.Cell("B3").Value=DateTimeOffset.UtcNow.ToString("O");
             info.Cell("A4").Value="Iba na čítanie. Databáza je autoritatívna; zmeny v Exceli sa neimportujú.";

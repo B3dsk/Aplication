@@ -124,8 +124,8 @@ struct RootView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 18) {
                         VStack(alignment: .leading, spacing: 5) {
-                            Text("VCK Metrology Center (Mobile Edition)").font(.title2.bold())
-                            Text("CCK-MC Mobile · 0.2.6 DEV").font(.subheadline)
+                            Text("VCK-METROLOGY CENTER (Mobile Edition)").font(.title2.bold())
+                            Text("VCK-METROLOGY CENTER Mobile · 0.2.6 DEV").font(.subheadline)
                         }
                         .foregroundStyle(.white)
                         .padding(20)

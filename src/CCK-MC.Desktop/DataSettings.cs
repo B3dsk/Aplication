@@ -36,7 +36,7 @@ internal sealed partial class MainWindow
             if(options.Directory!=null)activeDataDirectory=ValidateLocalDirectory(options.Directory);
             sharePointLink=IsSharePointLink(options.SharePointLink)?options.SharePointLink:"";
         }catch(Exception ex){
-            UiLanguage.Message(this,"Konfiguráciu zdroja nemožno načítať: "+ex.Message+"\r\nPoužíva sa pôvodný lokálny priečinok. Skontrolujte Nastavenia.","CCK-MC",MessageBoxButtons.OK,MessageBoxIcon.Warning);
+            UiLanguage.Message(this,"Konfiguráciu zdroja nemožno načítať: "+ex.Message+"\r\nPoužíva sa pôvodný lokálny priečinok. Skontrolujte Nastavenia.","VCK-METROLOGY CENTER",MessageBoxButtons.OK,MessageBoxIcon.Warning);
         }
     }
     void SaveDataOptions(string? directory,string link)
@@ -106,7 +106,7 @@ internal sealed partial class MainWindow
             CheckDataIdle();
             var folder=ValidateLocalDirectory(picker.SelectedPath);
             var dbPath=Path.Combine(folder,"CCK-MC.db");
-            if(UiLanguage.Message(this,"Prepnúť evidenciu na "+dbPath+"? Pôvodná DB sa nekopíruje ani nemaže. Nepoužívajte synchronizovaný priečinok.","CCK-MC",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return Task.CompletedTask;
+            if(UiLanguage.Message(this,"Prepnúť evidenciu na "+dbPath+"? Pôvodná DB sa nekopíruje ani nemaže. Nepoužívajte synchronizovaný priečinok.","VCK-METROLOGY CENTER",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return Task.CompletedTask;
             CheckDataIdle();
             if(File.Exists(dbPath)){
                 using var db=new SqliteConnection(new SqliteConnectionStringBuilder{DataSource=dbPath,Mode=SqliteOpenMode.ReadOnly,Pooling=false}.ToString());
@@ -115,7 +115,7 @@ internal sealed partial class MainWindow
             SaveDataOptions(folder,sharePointLink);Navigate("Databáza");return Task.CompletedTask;
         }));
         Put(stack,ActionButton("Vybrať existujúcu databázu CCK-MC.db",()=>{
-            CheckDataIdle();using var picker=new OpenFileDialog{Filter=UiLanguage.T("Databáza CCK-MC (CCK-MC.db)")+"|CCK-MC.db",CheckFileExists=true};
+            CheckDataIdle();using var picker=new OpenFileDialog{Filter=UiLanguage.T("Databáza VCK-METROLOGY CENTER (CCK-MC.db)")+"|CCK-MC.db",CheckFileExists=true};
             if(picker.ShowDialog(this)!=DialogResult.OK)return Task.CompletedTask;
             CheckDataIdle();var folder=ValidateLocalDirectory(Path.GetDirectoryName(picker.FileName)!);
             using(var db=new SqliteConnection(new SqliteConnectionStringBuilder{DataSource=picker.FileName,Mode=SqliteOpenMode.ReadOnly,Pooling=false}.ToString())){db.Open();using var cmd=db.CreateCommand();cmd.CommandText="SELECT COUNT(*) FROM instrument";cmd.ExecuteScalar();}

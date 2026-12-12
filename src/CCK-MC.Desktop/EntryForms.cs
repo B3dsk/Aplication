@@ -77,10 +77,10 @@ internal sealed partial class MainWindow
             language.SelectedIndexChanged+=(s,e)=>{
                 if(language.SelectedIndex<0)return;
                 try{UiLanguage.Change(new[]{"sk","en","cs"}[language.SelectedIndex]);UiLanguage.Apply(this);ApplyMetrics(DeviceDpi);}
-                catch(Exception ex){UiLanguage.Message(this,ex.Message,"CCK-MC",MessageBoxButtons.OK,MessageBoxIcon.Error);}
+                catch(Exception ex){UiLanguage.Message(this,ex.Message,"VCK-METROLOGY CENTER",MessageBoxButtons.OK,MessageBoxIcon.Error);}
             };
             heading.TextAlign=ContentAlignment.MiddleCenter;
-            hint.Text="VCK Metrology Center";
+            hint.Text="VCK-METROLOGY CENTER";
             hint.TextAlign=ContentAlignment.MiddleCenter;
         }
         public EntryDialog(string caption,int zoomPercent,bool readOnly=false)
@@ -127,7 +127,7 @@ internal sealed partial class MainWindow
                     for(Control? parent=control;parent!=null;parent=parent.Parent)
                         if(parent is TabPage tab){sections.SelectedTab=tab;break;}
                     control.Focus();
-                    UiLanguage.Message(this,"Vyplňte povinné pole: "+caption.Replace("*","").Trim(),"CCK-MC",MessageBoxButtons.OK,MessageBoxIcon.Warning);
+                    UiLanguage.Message(this,"Vyplňte povinné pole: "+caption.Replace("*","").Trim(),"VCK-METROLOGY CENTER",MessageBoxButtons.OK,MessageBoxIcon.Warning);
                     return;
                 }
             };
@@ -347,7 +347,7 @@ internal sealed partial class MainWindow
                 var path=Database;
                 await AfterWrite(()=>LocalRecords.AddInstrument(path,x));
                 return x.Asset.Trim().Normalize().ToUpperInvariant();
-            }catch(Exception ex){UiLanguage.Message(this,ex.Message,"CCK-MC",MessageBoxButtons.OK,MessageBoxIcon.Warning);f.DialogResult=DialogResult.None;}
+            }catch(Exception ex){UiLanguage.Message(this,ex.Message,"VCK-METROLOGY CENTER",MessageBoxButtons.OK,MessageBoxIcon.Warning);f.DialogResult=DialogResult.None;}
         }
         return null;
     }

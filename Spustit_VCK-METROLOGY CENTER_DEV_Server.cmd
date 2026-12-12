@@ -30,7 +30,7 @@ try {
     if (!$locked) { throw 'Another launcher is running.' }
     New-Item -ItemType Directory -Force $cache | Out-Null
     $archive=$null
-    Write-Host 'CCK-MC: Checking local DEV server release...'
+    Write-Host 'VCK-METROLOGY CENTER: Checking local DEV server release...'
     try {
         $releases=Invoke-RestMethod -Uri 'https://api.github.com/repos/B3dsk/Aplication/releases?per_page=100' -Headers @{'User-Agent'='CCK-MC-Launcher';'Accept'='application/vnd.github+json'} -TimeoutSec 20
         $release=@($releases | Where-Object { !$_.draft -and $_.prerelease -and $_.tag_name -cmatch '^local-dev-[0-9a-f]{12}$' -and @($_.assets | Where-Object { $_.name -ceq 'CCK-MC-DEV-Server-win-x64.zip' -and $_.digest -match '^sha256:[a-fA-F0-9]{64}$' }).Count -eq 1 } | Sort-Object published_at -Descending | Select-Object -First 1)[0]
@@ -45,7 +45,7 @@ try {
             $work=Join-Path $base ([Guid]::NewGuid().ToString('N'))
             New-Item -ItemType Directory $work | Out-Null
             $download=Join-Path $work 'CCK-MC-DEV-Server-win-x64.zip'
-            Write-Host 'CCK-MC: Downloading DEV server...'
+            Write-Host 'VCK-METROLOGY CENTER: Downloading DEV server...'
             Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $download -TimeoutSec 180
             if ((Get-FileHash -LiteralPath $download -Algorithm SHA256).Hash -ne $hash) { throw 'Archive integrity check failed.' }
             $dest=Join-Path $cache $hash
@@ -65,7 +65,7 @@ try {
         Expand-Archive -LiteralPath $archive -DestinationPath $run
         $exe=Join-Path $run 'CCK-MC.DevServer.exe'
         if (!(Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'DEV server EXE missing.' }
-        Write-Host 'CCK-MC: Starting local DEV server...'
+        Write-Host 'VCK-METROLOGY CENTER: Starting local DEV server...'
         # Cache only an archive with a valid executable layout.
         Set-Content -LiteralPath $pointer -Value ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash) -Encoding Ascii
         Push-Location -LiteralPath $run

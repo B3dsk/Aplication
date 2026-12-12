@@ -60,6 +60,6 @@ jobs:
               echo "::error::This build is no longer the main HEAD. Run Local DEV server build on current main; the Actions token may not create tags for older commits with different workflows."
               exit 1
             fi
-            gh release create "$tag" --target "$GITHUB_SHA" --prerelease --title "CCK-MC Local DEV Server" --notes "$notes" "$archive"
+            gh release create "$tag" --target "$GITHUB_SHA" --prerelease --title "VCK-METROLOGY CENTER Local DEV Server" --notes "$notes" "$archive"
           fi
           gh release view "$tag" --json assets --jq '.assets[].name' | grep -Fx CCK-MC-DEV-Server-win-x64.zip
