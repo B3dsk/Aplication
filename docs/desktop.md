@@ -19,3 +19,6 @@ GitHub Actions pri úspešnej kompilácii a syntetickom self-teste najnovšieho 
 
 ## Testovanie
 Pilot umožňuje import do novej lokálnej databázy, prezeranie, hľadanie a ručné vytvorenie/otvorenie Excelu. Údaje sú oddelené od aplikácie v %LOCALAPPDATA%/CCK-MC/data. Ide o jednoužívateľský vývojový režim bez autentifikácie; iba anonymizované testovacie dáta. Nepoužívať na produkciu ani na sieťovom zdieľaní. Úpravy, automatická synchronizácia po úprave, účty, oprávnenia a zvyšné R-01 až R-29 sú predmetom ďalšieho vývoja. Pred produkčným použitím validácia a bezpečnostné posúdenie.
+
+## Aktualizácie od verzie 0.1
+Spúšťač kontroluje kanál desktop-dev pri každom štarte. V Nastaveniach vyberte „Skontrolovať aktualizácie“. Porovnáva sa poradové číslo zostavenia GitHub Actions, takže novšia zostava môže mať rovnakú verziu. Po potvrdení reštartu spúšťač zopakuje kontrolu, overí SHA-256 a otvorí aplikáciu v pôvodnom režime. Pri režime 2 treba opäť potvrdiť spustenie servera. Pri nedostupnom GitHube sa môže spustiť posledná overená lokálna kópia. Staršie spúšťače vyžadujú ručné opätovné spustenie.

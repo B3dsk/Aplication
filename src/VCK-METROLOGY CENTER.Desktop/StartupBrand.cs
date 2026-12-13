@@ -11,6 +11,7 @@ internal static class StartupBrand
     internal const string DataFolder="CCK-MC";
     const string Channel="DEV";
 #endif
+    internal static string Version=>typeof(StartupBrand).Assembly.GetName().Version!.ToString(2);
     internal static readonly Color Ink=Color.FromArgb(8,27,65);
     internal static readonly Color Blue=Color.FromArgb(24,78,185);
 
@@ -46,7 +47,7 @@ internal static class StartupBrand
             using var version=new Font("Segoe UI",13*scale,FontStyle.Regular,GraphicsUnit.Pixel);
             using var cyan=new SolidBrush(Color.FromArgb(142,226,252));
             g.DrawString("VCK-METROLOGY CENTER",title,Brushes.White,76*scale,-25*scale);
-            g.DrawString($"{Channel}   /   v{typeof(StartupBrand).Assembly.GetName().Version?.ToString(3)}",version,cyan,77*scale,4*scale);
+            g.DrawString($"{Channel}   /   v{Version}",version,cyan,77*scale,4*scale);
         };
         return panel;
     }

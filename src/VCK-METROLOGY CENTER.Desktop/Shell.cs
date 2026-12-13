@@ -224,6 +224,7 @@ internal sealed partial class MainWindow
         Put(stack,Note("Prispôsobenie pracovného prostredia. Správa evidencie a systémové nástroje sú v Admin zóne."));
         var appearance=WorkspaceCard();
         AddZoomSettings(appearance);Put(stack,appearance);
+        AddUpdateSettings(stack);
         AddThemeSettings(stack);
         AddLanguageSettings(stack);
         if(!IsAdmin)return;

@@ -125,7 +125,7 @@ struct RootView: View {
                     VStack(alignment: .leading, spacing: 18) {
                         VStack(alignment: .leading, spacing: 5) {
                             Text("VCK-METROLOGY CENTER (Mobile Edition)").font(.title2.bold())
-                            Text("VCK-METROLOGY CENTER Mobile · 0.2.6 DEV").font(.subheadline)
+                            Text("VCK-METROLOGY CENTER Mobile · 0.1 DEV").font(.subheadline)
                         }
                         .foregroundStyle(.white)
                         .padding(20)
@@ -242,7 +242,7 @@ struct RootView: View {
                         Stepper(l.t("Týždne: ", "Weeks: ", "Týdny: ") + String(warningWeeks), value: $warningWeeks, in: 1...52)
                     }
                     Section(l.t("Informácie", "About", "Informace")) {
-                        LabeledContent("Version", value: "0.2.6 DEV")
+                        LabeledContent("Version", value: "0.1 DEV")
                         Text(l.t("DEV prototyp, pripojenie iba na čítanie. Produkčné účty a zápis zatiaľ nie sú povolené.", "DEV prototype, read-only connection. Production accounts and writes are not enabled.", "DEV prototyp, pouze čtení. Produkční účty a zápis nejsou povoleny."))
                         Button(l.t("Obnoviť testovacie dáta", "Refresh sample data", "Obnovit testovací data")) {
                             source.demo()

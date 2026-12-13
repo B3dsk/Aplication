@@ -130,7 +130,7 @@ public final class MainActivity extends Activity {
     }
     void login(){
         client=null;connected=detail=false;items.clear();query="";position=filter=0;list=null;
-        screen("Android 0.1.0  •  iba na čítanie");
+        screen("Android 0.1  •  iba na čítanie");
         LinearLayout body=scroll();gap(body,8);
         text(body,"Pripojenie k evidencii",25,INK,true);gap(body,6);
         text(body,"Na počítači spusti voľbu 2 alebo 3 a potvrď DEV. Mobil aj počítač musia byť v rovnakej súkromnej sieti.",15,MUTED,false);

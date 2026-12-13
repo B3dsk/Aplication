@@ -80,4 +80,4 @@ jobs:
         run: |
           cd dist
           sha256sum -c *.sha256
-          gh release create "$TAG" VCK-METROLOGY-CENTER-DEV.apk VCK-METROLOGY-CENTER-DEV.apk.sha256 --target "$GITHUB_SHA" --prerelease --title "VCK-METROLOGY CENTER Android DEV 0.1.0" --notes "Android 8+. Vývojová verzia iba na čítanie. Používajte anonymizované údaje v dôveryhodnej Wi-Fi. HTTP bez šifrovania. Každé zostavenie má vlastný testovací podpis, pred aktualizáciou odinštalujte starú verziu."
+          gh release create "$TAG" VCK-METROLOGY-CENTER-DEV.apk VCK-METROLOGY-CENTER-DEV.apk.sha256 --target "$GITHUB_SHA" --prerelease --title "VCK-METROLOGY CENTER Android DEV 0.1" --notes "Android 8+. Vývojová verzia iba na čítanie. Používajte anonymizované údaje v dôveryhodnej Wi-Fi. HTTP bez šifrovania. Každé zostavenie má vlastný testovací podpis, pred aktualizáciou odinštalujte starú verziu."
