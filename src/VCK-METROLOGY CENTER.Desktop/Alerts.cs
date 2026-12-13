@@ -93,18 +93,28 @@ internal sealed partial class MainWindow
         var overdue=alerts.AsEnumerable().Count(r=>r.Field<string>("Upozornenie")=="Po termíne");
         var soon=alerts.AsEnumerable().Count(r=>r.Field<string>("Upozornenie")=="Končí kalibrácia");
         Put(stack,Heading("Dôležité upozornenia"));
-        var cards=MetricGrid();
-        AddMetric(cards,"Po termíne",overdue,overdue>0?AlertRed:Muted,()=>OpenAlerts("Po termíne"));
-        AddMetric(cards,"Končí do "+alertWeeks+" týž.",soon,soon>0?AlertRed:Muted,()=>OpenAlerts("Končí kalibrácia"));
-        FitDashboardMetrics(cards);
-        Put(stack,cards);
+        var shortcuts=new FlowLayoutPanel{AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,WrapContents=true,Margin=new Padding(0,0,0,8)};
+        void AlertShortcut(string label,string filter,int count)
+        {
+            var button=ActionButton(UiLanguage.T(label)+"    ·    "+count,()=>{OpenAlerts(filter);return Task.CompletedTask;});
+            button.ForeColor=count>0?AlertRed:Muted;
+            button.Padding=new Padding(16,10,16,10);
+            shortcuts.Controls.Add(button);
+        }
+        AlertShortcut("Po termíne","Po termíne",overdue);
+        AlertShortcut("Končí do "+alertWeeks+" týž.","Končí kalibrácia",soon);
+        Put(stack,shortcuts);
         if(showList){
             var list=WorkspaceCard();
             Put(list,Heading("Najbližšie termíny"));
             foreach(var r in OrderedAlerts(alerts).Where(r=>!r.IsNull("Zostáva dní")).Take(5)){
                 var id=r.Field<string>("ID")!;
-                var button=ActionButton(id+"  |  "+r.Field<string>("Detail termínu"),()=>{ShowInstrument(id);return Task.CompletedTask;});
-                button.ForeColor=AlertRed;
+                var due=r.Field<DateTime>("Nasledujúca kalibrácia");
+                var text=$"{due:dd.MM.yyyy}    ·    {id}    {r["Meradlo"]}    ·    {UiLanguage.T(r.Field<string>("Detail termínu")!)}";
+                var button=ActionButton(text.Replace("&","&&"),()=>{ShowInstrument(id);return Task.CompletedTask;});
+                button.ForeColor=r.Field<int>("Zostáva dní")<0?AlertRed:Ink;
+                button.AutoEllipsis=true;
+                button.AccessibleName=text;
                 button.TextAlign=ContentAlignment.MiddleLeft;
                 Put(list,button);
                 button.Dock=DockStyle.Top;

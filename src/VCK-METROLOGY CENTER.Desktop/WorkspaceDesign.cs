@@ -107,6 +107,15 @@ internal sealed partial class MainWindow
     }
     void VerifyWorkspaceDesign()
     {
+        using var sample=DeadlineScale(7,2,1,0);
+        sample.Size=new Size(100,12);
+        using var pixels=new Bitmap(100,12);
+        sample.DrawToBitmap(pixels,sample.ClientRectangle);
+        var palette=DesktopThemes.Current;
+        if(pixels.GetPixel(69,6).ToArgb()!=palette.Good.ToArgb()||
+           pixels.GetPixel(70,6).ToArgb()!=palette.Danger.ToArgb()||
+           pixels.GetPixel(90,6).ToArgb()!=palette.Muted.ToArgb())
+            throw new InvalidOperationException("Deadline scale regression.");
         Navigate("Nastavenia");Application.DoEvents();
         if(zoomSlider==null||zoomSlider.IsDisposed)throw new InvalidOperationException("Settings zoom missing.");
         Navigate("Nastavenia upozornení");Application.DoEvents();

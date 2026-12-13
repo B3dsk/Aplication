@@ -49,7 +49,7 @@ internal sealed partial class MainWindow : Form
     readonly TableLayoutPanel layout = new() { Dock=DockStyle.Fill, ColumnCount=1, RowCount=4, Margin=Padding.Empty, Padding=Padding.Empty };
     readonly TableLayoutPanel header = new() { Dock=DockStyle.Fill, AutoSize=true, AutoSizeMode=AutoSizeMode.GrowAndShrink, ColumnCount=1, RowCount=2, BackColor=Navy, Padding=new Padding(16,12,16,12), Margin=Padding.Empty };
     readonly Label title = new() { Text="VCK-METROLOGY CENTER", AutoSize=true, ForeColor=Color.White, Margin=new Padding(0,0,0,3) };
-    readonly Label subtitle = new() { Text="v0.6.6 DEV  •  Lokálny testovací režim", AutoSize=true, ForeColor=Color.FromArgb(220,232,241), Margin=Padding.Empty };
+    readonly Label subtitle = new() { Text="v0.6.7 DEV  •  Lokálny testovací režim", AutoSize=true, ForeColor=Color.FromArgb(220,232,241), Margin=Padding.Empty };
     readonly TableLayoutPanel tools = new() { Dock=DockStyle.Fill, AutoSize=true, AutoSizeMode=AutoSizeMode.GrowAndShrink, ColumnCount=1, RowCount=2, Padding=new Padding(12,6,12,6), Margin=Padding.Empty, BackColor=Color.FromArgb(239,244,248) };
     readonly FlowLayoutPanel bar = new() { Dock=DockStyle.Fill, AutoSize=true, AutoSizeMode=AutoSizeMode.GrowAndShrink, WrapContents=true, Margin=Padding.Empty, Padding=Padding.Empty };
     readonly FlowLayoutPanel filters = new() { Dock=DockStyle.Fill, AutoSize=true, AutoSizeMode=AutoSizeMode.GrowAndShrink, WrapContents=true, Margin=Padding.Empty, Padding=Padding.Empty };
@@ -77,7 +77,7 @@ internal sealed partial class MainWindow : Form
         SuspendLayout();
         AutoScaleMode=AutoScaleMode.None;
         Icon=System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath);
-        Text="VCK-METROLOGY CENTER | 0.6.6 DEV";
+        Text="VCK-METROLOGY CENTER | 0.6.7 DEV";
         ClientSize=new Size(1160,700);
         MinimumSize=new Size(640,450);
         StartPosition=FormStartPosition.CenterScreen;
@@ -91,6 +91,7 @@ internal sealed partial class MainWindow : Form
         header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
         header.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         header.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        BrandBand(header,title,subtitle);
         header.Controls.Add(title,0,0);header.Controls.Add(subtitle,0,1);
         tools.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
         tools.RowStyles.Add(new RowStyle(SizeType.AutoSize));tools.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -151,7 +152,7 @@ internal sealed partial class MainWindow : Form
         Font=body;
         shell.Font=body;
         layout.Font=body;
-        title.Font=MakeFont(18f*factor,FontStyle.Bold);
+        title.Font=MakeFont(16f*factor,FontStyle.Bold);
         subtitle.Font=body;
         state.Font=body;
         empty.Font=body;
@@ -162,7 +163,8 @@ internal sealed partial class MainWindow : Form
         ApplyPageTypography(surface,body);
         ApplyPageTypography(tools,body);
         ApplyShellZoom(body,factor);
-        search.Width=Math.Min(Math.Max(110,TextRenderer.MeasureText("ID, názov alebo sériové číslo",body).Width+36),Math.Max(110,layout.ClientSize.Width-60));
+        search.BorderStyle=BorderStyle.FixedSingle;
+        search.Width=Math.Min(Math.Max(LogicalToDeviceUnits(340),TextRenderer.MeasureText("ID, názov alebo sériové číslo",body).Width+36),Math.Max(110,layout.ClientSize.Width-60));
         RefreshZoomControls();
         UpdateTextWidths();
         layout.ResumeLayout(true);

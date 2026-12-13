@@ -117,7 +117,7 @@ internal sealed partial class MainWindow
             float size=Math.Min(b.Height-8,Math.Max(12,b.Font.Height));
             if(name!="confirm"&&b.BackColor==DesktopThemes.Current.Accent)
             {
-                using var marker=new SolidBrush(b.ForeColor);
+                using var marker=new SolidBrush(DesktopThemes.IsClassic?Color.FromArgb(89,233,222):b.ForeColor);
                 g.FillRectangle(marker,0,b.Height/5,b.LogicalToDeviceUnits(3),b.Height*3/5);
             }
             g.TranslateTransform(Math.Max(5,(b.Padding.Left-size)/2),(b.Height-size)/2);
@@ -171,7 +171,7 @@ internal sealed partial class MainWindow
                 b.Padding=new Padding(Math.Max(b.Font.Height+b.LogicalToDeviceUnits(18),(int)(38*factor*dpi/96f)),0,2,0);
                 b.Margin=new Padding(0,0,0,Math.Max(2,(int)(3*factor)));
                 b.Width=inner;b.AutoEllipsis=true;
-                b.Height=Math.Max(font.Height+Math.Max(12,(int)(16*factor)),(int)(36*factor));
+                b.Height=Math.Max(font.Height+Math.Max(14,(int)(18*factor)),(int)(40*factor));
                 sidebarTips.SetToolTip(b,b.Text);
             }
             var small=MakeFont(BodyPoints(uiZoom)*0.85f,FontStyle.Bold);
@@ -185,8 +185,9 @@ internal sealed partial class MainWindow
                 toggle.Padding=new Padding(2,0,small.Height+8,0);
                 toggle.Size=new Size(inner,small.Height+toggle.LogicalToDeviceUnits(12));
                 toggle.BackColor=toggle.FlatAppearance.CheckedBackColor=navigation.BackColor;
-                toggle.ForeColor=DesktopThemes.Fore(Muted);
-                toggle.FlatAppearance.MouseOverBackColor=DesktopThemes.Current.Selection;
+                toggle.ForeColor=NavigationCaption;
+                toggle.FlatAppearance.MouseOverBackColor=NavigationHover;
+                toggle.FlatAppearance.MouseDownBackColor=NavigationHover;
                 sidebarTips.SetToolTip(toggle,toggle.Text);
             }
             quickPanel.Font=font;quickPanel.Padding=new Padding(Math.Max(4,(int)(7*factor)));
@@ -232,10 +233,13 @@ internal sealed partial class MainWindow
         {
             bool selected=key==page||(key=="Admin zóna"&&page is "Editor menu" or "Editor dashboardu" or "Databáza" or "Audit trail" or "Import / Export");
             selected=selected||(key=="Nastavenia"&&page=="Nastavenia upozornení");
-            b.BackColor=selected?DesktopThemes.Current.Accent:DesktopThemes.Back(SideBackground);b.ForeColor=selected?Color.White:DesktopThemes.Fore(Ink);
-            b.FlatAppearance.MouseOverBackColor=selected?b.BackColor:DesktopThemes.IsClassic?Color.FromArgb(211,226,239):DesktopThemes.Current.Selection;
+            b.BackColor=selected?DesktopThemes.Current.Accent:NavigationBase;
+            b.ForeColor=selected||DesktopThemes.IsClassic?Color.White:DesktopThemes.Current.Text;
+            b.FlatAppearance.MouseOverBackColor=selected?b.BackColor:NavigationHover;
             b.FlatAppearance.MouseDownBackColor=b.FlatAppearance.MouseOverBackColor;
         }
+        navigation.BackColor=adminGroup.BackColor=NavigationBase;
+        adminGroup.ForeColor=NavigationCaption;
         UpdateSectionVisibility(profile);
         ResizeSidebar(BodyFont,uiZoom/100f);
         RefreshSidebarCounts();

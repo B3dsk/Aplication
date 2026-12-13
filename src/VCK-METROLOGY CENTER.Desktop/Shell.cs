@@ -145,16 +145,25 @@ internal sealed partial class MainWindow
         {
             var cards=MetricGrid();
             var summary=new(string Label,int Count,Color Color)[]{
-                ("Celkom meradiel",data.Rows.Count,Navy),
                 ("V termíne",data.AsEnumerable().Count(r=>r.Field<string>("Stav termínu") is "Nad 60 dní" or "31–60 dní" or "Do 30 dní"),Color.FromArgb(28,110,66)),
+                ("Po termíne",data.AsEnumerable().Count(r=>r.Field<string>("Stav termínu")=="Po termíne"),AlertRed),
                 ("Neurčený termín",data.AsEnumerable().Count(r=>r.Field<string>("Stav termínu")=="Neurčený"),Muted),
                 ("Vyradené",data.AsEnumerable().Count(r=>r.Field<string>("Stav termínu")=="Vyradené"),Muted)};
             foreach(var item in summary)
             {
-                AddMetric(cards,item.Label,item.Count,item.Color);
+                AddMetric(cards,item.Label,item.Count,item.Count==0?Muted:item.Color);
             }
             FitDashboardMetrics(cards);
-            Put(stack,Heading("Základný prehľad"));Put(stack,cards);
+            var total=Heading("Celkom meradiel");
+            var overview=new FlowLayoutPanel{AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,WrapContents=true,Margin=Padding.Empty};
+            total.Anchor=AnchorStyles.Left;
+            total.Margin=new Padding(0,0,14,8);
+            overview.Controls.Add(total);
+            var totalValue=new Label{AutoSize=true,Text=data.Rows.Count.ToString(),Tag="metric",ForeColor=Navy,Margin=new Padding(0,0,0,8)};
+            overview.Controls.Add(totalValue);
+            Put(stack,overview);
+            if(data.Rows.Count>0)Put(stack,DeadlineScale(summary[0].Count,summary[1].Count,summary[2].Count,summary[3].Count));
+            Put(stack,cards);
         }
         if(profile.Alerts)DashboardAlerts(stack,data,profile.AlertList);
         if(profile.Actions)

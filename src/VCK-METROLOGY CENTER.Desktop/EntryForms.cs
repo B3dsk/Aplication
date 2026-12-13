@@ -74,6 +74,7 @@ internal sealed partial class MainWindow
             banner.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
             banner.RowStyles.Add(new RowStyle(SizeType.AutoSize));banner.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             banner.Controls.Add(heading,0,0);banner.Controls.Add(hint,0,1);
+            BrandBand(banner,heading,hint);
             StyleAction(save);StyleAction(cancel);
             save.Paint+=(_,e)=>DrawNavigationIcon(e.Graphics,save,"confirm");
             cancel.Paint+=(_,e)=>DrawNavigationIcon(e.Graphics,cancel,"dismiss");
