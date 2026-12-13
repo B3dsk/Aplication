@@ -15,6 +15,7 @@ internal static class DesktopProgram
         {
             try
             {
+                LoginWindow.Verify();
                 using var window = new MainWindow(testMode: true);
                 window.Show();
                 Application.DoEvents();
@@ -28,19 +29,7 @@ internal static class DesktopProgram
                 return 1;
             }
         }
-        using(var splash=new Form{Text="VCK-METROLOGY CENTER",StartPosition=FormStartPosition.CenterScreen,FormBorderStyle=FormBorderStyle.None,ClientSize=new Size(540,230),BackColor=Color.FromArgb(4,20,61),ShowInTaskbar=false})
-        {
-            using var logo=System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath);
-            using var image=logo?.ToBitmap();
-            using var font=new Font("Segoe UI",18,FontStyle.Bold);
-            var picture=new PictureBox{Image=image,SizeMode=PictureBoxSizeMode.Zoom,Dock=DockStyle.Top,Height=105,Padding=new Padding(12)};
-            var title=new Label{Text="VCK-METROLOGY CENTER",Font=font,ForeColor=Color.White,Dock=DockStyle.Fill,TextAlign=ContentAlignment.MiddleCenter};
-            var progress=new ProgressBar{Dock=DockStyle.Bottom,Style=ProgressBarStyle.Marquee,Height=6};
-            splash.Controls.Add(title);splash.Controls.Add(picture);splash.Controls.Add(progress);
-            splash.Show();splash.Refresh();
-            UiLanguage.Load();
-            splash.Close();
-        }
+        StartupBrand.ShowSplash();
         var user=MainWindow.SignIn();
         if(user==null)return 0;
         UiLanguage.LoadAccount(user.Name);
@@ -56,11 +45,11 @@ internal sealed partial class MainWindow : Form
     static readonly Color Navy = Color.FromArgb(24,59,86);
     static readonly Color Ink = Color.FromArgb(25,42,55);
     static readonly Color Muted = Color.FromArgb(83,101,117);
-    readonly string root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"CCK-MC","data");
+    readonly string root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),StartupBrand.DataFolder,"data");
     readonly TableLayoutPanel layout = new() { Dock=DockStyle.Fill, ColumnCount=1, RowCount=4, Margin=Padding.Empty, Padding=Padding.Empty };
     readonly TableLayoutPanel header = new() { Dock=DockStyle.Fill, AutoSize=true, AutoSizeMode=AutoSizeMode.GrowAndShrink, ColumnCount=1, RowCount=2, BackColor=Navy, Padding=new Padding(16,12,16,12), Margin=Padding.Empty };
     readonly Label title = new() { Text="VCK-METROLOGY CENTER", AutoSize=true, ForeColor=Color.White, Margin=new Padding(0,0,0,3) };
-    readonly Label subtitle = new() { Text="v0.6.5 DEV  •  Lokálny testovací režim", AutoSize=true, ForeColor=Color.FromArgb(220,232,241), Margin=Padding.Empty };
+    readonly Label subtitle = new() { Text="v0.6.6 DEV  •  Lokálny testovací režim", AutoSize=true, ForeColor=Color.FromArgb(220,232,241), Margin=Padding.Empty };
     readonly TableLayoutPanel tools = new() { Dock=DockStyle.Fill, AutoSize=true, AutoSizeMode=AutoSizeMode.GrowAndShrink, ColumnCount=1, RowCount=2, Padding=new Padding(12,6,12,6), Margin=Padding.Empty, BackColor=Color.FromArgb(239,244,248) };
     readonly FlowLayoutPanel bar = new() { Dock=DockStyle.Fill, AutoSize=true, AutoSizeMode=AutoSizeMode.GrowAndShrink, WrapContents=true, Margin=Padding.Empty, Padding=Padding.Empty };
     readonly FlowLayoutPanel filters = new() { Dock=DockStyle.Fill, AutoSize=true, AutoSizeMode=AutoSizeMode.GrowAndShrink, WrapContents=true, Margin=Padding.Empty, Padding=Padding.Empty };
@@ -88,7 +77,7 @@ internal sealed partial class MainWindow : Form
         SuspendLayout();
         AutoScaleMode=AutoScaleMode.None;
         Icon=System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath);
-        Text="VCK-METROLOGY CENTER | 0.6.5 DEV";
+        Text="VCK-METROLOGY CENTER | 0.6.6 DEV";
         ClientSize=new Size(1160,700);
         MinimumSize=new Size(640,450);
         StartPosition=FormStartPosition.CenterScreen;

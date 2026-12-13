@@ -54,35 +54,6 @@ internal sealed partial class MainWindow
         Font? bodyFont,labelFont,headingFont;
         readonly List<Font> ownedFonts=new();
         int currentDpi;
-        public void BrandLogin()
-        {
-            StartPosition=FormStartPosition.CenterScreen;
-            ClientSize=new Size(520,510);
-            using var logo=System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath);
-            if(logo!=null){
-                var image=logo.ToBitmap();
-                var picture=new PictureBox{Image=image,SizeMode=PictureBoxSizeMode.Zoom,Height=76,Dock=DockStyle.Top,Margin=new Padding(0,0,0,8)};
-                picture.Disposed+=(s,e)=>image.Dispose();
-                banner.RowCount=3;
-                banner.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-                banner.Controls.Remove(heading);banner.Controls.Remove(hint);
-                banner.Controls.Add(picture,0,0);banner.Controls.Add(heading,0,1);banner.Controls.Add(hint,0,2);
-            }
-            var language=new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList,Dock=DockStyle.Top};
-            language.Items.AddRange(["Slovenčina (SK)","English (EN)","Čeština (CZ)"]);
-            language.SelectedIndex=UiLanguage.Current switch{"en"=>1,"cs"=>2,_=>0};
-            banner.RowCount=4;
-            while(banner.RowStyles.Count<4)banner.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            banner.Controls.Add(language,0,3);
-            language.SelectedIndexChanged+=(s,e)=>{
-                if(language.SelectedIndex<0)return;
-                try{UiLanguage.Change(new[]{"sk","en","cs"}[language.SelectedIndex]);UiLanguage.Apply(this);ApplyMetrics(DeviceDpi);}
-                catch(Exception ex){UiLanguage.Message(this,ex.Message,"VCK-METROLOGY CENTER",MessageBoxButtons.OK,MessageBoxIcon.Error);}
-            };
-            heading.TextAlign=ContentAlignment.MiddleCenter;
-            hint.Text="VCK-METROLOGY CENTER";
-            hint.TextAlign=ContentAlignment.MiddleCenter;
-        }
         public EntryDialog(string caption,int zoomPercent,bool readOnly=false)
         {
             // Own DPI/font policy: do not inherit an already auto-scaled font
@@ -161,10 +132,10 @@ internal sealed partial class MainWindow
             Font=bodyFont;frame.Font=bodyFont;sections.Font=bodyFont;buttons.Font=bodyFont;
             heading.Font=headingFont;hint.Font=bodyFont;
             heading.Margin=new Padding(0,0,0,Px(4));hint.Margin=Padding.Empty;
-            banner.Padding=new Padding(Px(16),Px(9),Px(16),Px(9));
+            banner.Padding=new Padding(Px(20),Px(14),Px(20),Px(14));
             buttons.Padding=new Padding(Px(8));
-            foreach(var group in groups){group.Font=bodyFont;group.Padding=new Padding(Px(16),Px(8),Px(16),Px(12));}
-            foreach(var label in labels){label.Font=labelFont;label.Margin=new Padding(0,Px(7),0,Px(3));}
+            foreach(var group in groups){group.Font=bodyFont;group.Padding=new Padding(Px(20),Px(10),Px(20),Px(16));}
+            foreach(var label in labels){label.Font=labelFont;label.Margin=new Padding(0,Px(10),0,Px(5));}
             foreach(var input in values.Values)
             {
                 input.Font=bodyFont;input.Margin=new Padding(0,0,0,Px(5));

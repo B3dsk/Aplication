@@ -6,7 +6,7 @@ namespace CckMc.Desktop;
 internal sealed record AppUser(string Name,string Role,string Department,bool Active);
 internal sealed class AccountStore(string path)
 {
-    internal static string DefaultPath=>Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"CCK-MC","data","accounts.db");
+    internal static string DefaultPath=>Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),StartupBrand.DataFolder,"data","accounts.db");
     const int Iterations=600000;
     static string Key(string value)=>value.Trim().Normalize().ToUpperInvariant();
     SqliteConnection Open(bool create=false,string? alternate=null)

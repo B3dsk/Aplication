@@ -9,9 +9,9 @@ internal sealed partial class MainWindow
     static readonly Color SideBackground=Color.FromArgb(234,241,247);
     readonly Dictionary<string,MenuProfile> menuProfiles=new(StringComparer.Ordinal);
     readonly System.Windows.Forms.Timer sidebarTimer=new(){Interval=60000};
-    readonly Label workGroup=new(){Text="MODULY",AutoSize=true,ForeColor=Muted};
+    readonly CheckBox workGroup=SectionToggle("MODULY");
     readonly Label adminGroup=new(){Text="SPRÁVA",AutoSize=true,ForeColor=Muted};
-    readonly Label quickTitle=new(){Text="PREHĽAD",AutoSize=true,ForeColor=Muted};
+    readonly CheckBox quickTitle=SectionToggle("PREHĽAD");
     readonly TableLayoutPanel quickPanel=new(){ColumnCount=2,RowCount=4,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,BackColor=Color.White,Margin=new Padding(0,6,0,6)};
     readonly Label quickTotal=new(){AutoSize=true,ForeColor=Ink,Text="Nevyradené"};
     readonly Label quickOverdue=new(){AutoSize=true,ForeColor=AlertRed,Text="Po termíne"};
@@ -53,6 +53,28 @@ internal sealed partial class MainWindow
         foreach(var (r,p) in copy)menuProfiles[r]=p;
         RefreshSidebar();
     }
+    static CheckBox SectionToggle(string title)
+    {
+        var toggle=new CheckBox {
+            Text=title, Checked=true, Appearance=Appearance.Button, FlatStyle=FlatStyle.Flat,
+            TextAlign=ContentAlignment.MiddleLeft, ForeColor=Muted, TabStop=true,
+            UseVisualStyleBackColor=false, AutoEllipsis=true
+        };
+        toggle.FlatAppearance.BorderSize=0;
+        toggle.Paint+=(_,e)=>{
+            int r=Math.Max(3,toggle.Font.Height/4);
+            int x=toggle.Width-2*r-4, y=toggle.Height/2;
+            using var pen=new Pen(toggle.ForeColor,Math.Max(1f,r/3f));
+            e.Graphics.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            Point[] points=toggle.Checked
+                ? [new(x-r,y-r/2),new(x,y+r/2),new(x+r,y-r/2)]
+                : [new(x-r/2,y-r),new(x+r/2,y),new(x-r/2,y+r)];
+            e.Graphics.DrawLines(pen,points);
+        };
+        return toggle;
+    }
+    readonly HashSet<string> workModules=new(StringComparer.Ordinal);
+
     void BuildSidebar()
     {
         Button Nav(string name)
@@ -65,7 +87,15 @@ internal sealed partial class MainWindow
         }
         Nav("Dashboard");Nav("Upozornenia");
         navigation.Controls.Add(workGroup);
-        foreach(var name in pages.Where(x=>x is not ("Dashboard" or "Upozornenia" or "Nastavenia")))Nav(name);
+        foreach(var name in pages.Where(x=>x is not ("Dashboard" or "Upozornenia" or "Nastavenia"))){
+            workModules.Add(name);
+            Nav(name);
+        }
+        workGroup.CheckedChanged+=(_,_)=>UpdateSectionVisibility(MenuFor(CurrentRole));
+        quickTitle.CheckedChanged+=(_,_)=>{
+            UpdateSectionVisibility(MenuFor(CurrentRole));
+            if(quickTitle.Checked)RefreshSidebarCounts();
+        };
         navigation.Controls.Add(adminGroup);Nav("Nastavenia");Nav("Admin zóna");Nav("Používatelia");Nav("Môj účet");
         navigation.Controls.Add(quickTitle);
         quickPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
@@ -145,8 +175,20 @@ internal sealed partial class MainWindow
                 sidebarTips.SetToolTip(b,b.Text);
             }
             var small=MakeFont(BodyPoints(uiZoom)*0.85f,FontStyle.Bold);
-            foreach(var label in new[]{workGroup,adminGroup,quickTitle})
-            {label.Font=small;label.MaximumSize=new Size(inner,0);label.Margin=new Padding(2,Math.Max(5,(int)(10*factor)),0,Math.Max(3,(int)(4*factor)));}
+            adminGroup.Font=small;
+            adminGroup.MaximumSize=new Size(inner,0);
+            adminGroup.Margin=new Padding(2,Math.Max(5,(int)(10*factor)),0,Math.Max(3,(int)(4*factor)));
+            foreach(var toggle in new[]{workGroup,quickTitle})
+            {
+                toggle.Font=small;
+                toggle.Margin=new Padding(0,adminGroup.Margin.Top/2,0,2);
+                toggle.Padding=new Padding(2,0,small.Height+8,0);
+                toggle.Size=new Size(inner,small.Height+toggle.LogicalToDeviceUnits(12));
+                toggle.BackColor=toggle.FlatAppearance.CheckedBackColor=navigation.BackColor;
+                toggle.ForeColor=DesktopThemes.Fore(Muted);
+                toggle.FlatAppearance.MouseOverBackColor=DesktopThemes.Current.Selection;
+                sidebarTips.SetToolTip(toggle,toggle.Text);
+            }
             quickPanel.Font=font;quickPanel.Padding=new Padding(Math.Max(4,(int)(7*factor)));
             quickPanel.MinimumSize=new Size(inner,0);quickPanel.MaximumSize=new Size(inner,0);quickPanel.Width=inner;
             var captionFont=MakeFont(BodyPoints(uiZoom)*0.9f);
@@ -165,20 +207,36 @@ internal sealed partial class MainWindow
             navigation.ResumeLayout(true);
         }finally{resizingSidebar=false;}
     }
+    void UpdateSectionVisibility(MenuProfile profile)
+    {
+        bool hasModules=false;
+        navigation.SuspendLayout();
+        try{
+            foreach(var (key,button) in navButtons)
+            {
+                bool module=workModules.Contains(key);
+                bool allowed=CanOpen(key)&&(key is "Dashboard" or "Admin zóna" or "Používatelia" or "Môj účet"||profile.Modules.Contains(key));
+                hasModules|=module&&allowed;
+                button.Visible=allowed&&(!module||workGroup.Checked);
+            }
+            workGroup.Visible=hasModules;
+            quickTitle.Visible=profile.QuickSummary;
+            quickPanel.Visible=profile.QuickSummary&&quickTitle.Checked;
+        }finally{navigation.ResumeLayout(true);}
+    }
+
     void RefreshSidebar()
     {
         var profile=MenuFor(CurrentRole);
         foreach(var (key,b) in navButtons)
         {
-            b.Visible=CanOpen(key)&&(key is "Dashboard" or "Admin zóna" or "Používatelia" or "Môj účet"||profile.Modules.Contains(key));
             bool selected=key==page||(key=="Admin zóna"&&page is "Editor menu" or "Editor dashboardu" or "Databáza" or "Audit trail" or "Import / Export");
             selected=selected||(key=="Nastavenia"&&page=="Nastavenia upozornení");
             b.BackColor=selected?DesktopThemes.Current.Accent:DesktopThemes.Back(SideBackground);b.ForeColor=selected?Color.White:DesktopThemes.Fore(Ink);
             b.FlatAppearance.MouseOverBackColor=selected?b.BackColor:DesktopThemes.IsClassic?Color.FromArgb(211,226,239):DesktopThemes.Current.Selection;
             b.FlatAppearance.MouseDownBackColor=b.FlatAppearance.MouseOverBackColor;
         }
-        workGroup.Visible=profile.Modules.Any(x=>x is not ("Upozornenia" or "Nastavenia"));
-        quickTitle.Visible=quickPanel.Visible=profile.QuickSummary;
+        UpdateSectionVisibility(profile);
         ResizeSidebar(BodyFont,uiZoom/100f);
         RefreshSidebarCounts();
     }
@@ -189,7 +247,7 @@ internal sealed partial class MainWindow
     }
     void RefreshSidebarCounts()
     {
-        if(!MenuFor(CurrentRole).QuickSummary)return;
+        if(!quickTitle.Checked||!MenuFor(CurrentRole).QuickSummary)return;
         if(testMode||!File.Exists(Database)){SetSidebarCounts(null,null,null,null);return;}
         try{
             using var terms=Terms();
@@ -269,8 +327,22 @@ internal sealed partial class MainWindow
         SaveMenuProfile("admin",new([],false));
         Application.DoEvents();
         if(!navButtons["Dashboard"].Visible||!navButtons["Admin zóna"].Visible||navButtons["Meradlá"].Visible||navButtons["Nastavenia"].Visible||quickPanel.Visible)throw new InvalidOperationException("Admin menu visibility regression.");
+        workGroup.Checked=false;
+        quickTitle.Checked=false;
+        workGroup.Checked=true;
+        quickTitle.Checked=true;
+        if(navButtons["Meradlá"].Visible||quickPanel.Visible)throw new InvalidOperationException("Toggle bypassed profile.");
         SaveMenuProfile("admin",DefaultMenu("admin"));
         Application.DoEvents();
         if(!navButtons["Meradlá"].Visible||!quickPanel.Visible)throw new InvalidOperationException("Menu defaults restore regression.");
+        workGroup.Checked=false;
+        RefreshSidebar();
+        if(navButtons["Meradlá"].Visible||!quickPanel.Visible||!navButtons["Admin zóna"].Visible||!navButtons["Dashboard"].Visible)
+            throw new InvalidOperationException("Module collapse regression.");
+        quickTitle.Checked=false;
+        workGroup.Checked=true;
+        if(!navButtons["Meradlá"].Visible||quickPanel.Visible)throw new InvalidOperationException("Independent sections regression.");
+        quickTitle.Checked=true;
+        if(!quickPanel.Visible)throw new InvalidOperationException("Summary expansion regression.");
     }
 }

@@ -28,7 +28,7 @@ internal static class DesktopThemes
     ];
     internal static DesktopPalette Current {get;private set;}=All[0];
     internal static bool IsClassic=>Current.Id=="classic";
-    static string PathFor(string user)=>Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"CCK-MC","data","themes",Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(user.Trim().Normalize().ToUpperInvariant())))+".txt");
+    static string PathFor(string user)=>Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),StartupBrand.DataFolder,"data","themes",Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(user.Trim().Normalize().ToUpperInvariant())))+".txt");
     internal static void Load(string user)
     {
         Current=All[0];

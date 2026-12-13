@@ -6,7 +6,7 @@ internal sealed partial class MainWindow
     static readonly Color LineColor=Color.FromArgb(218,228,235);
     static void StyleAction(Button b)
     {
-        bool primary=b.Text.StartsWith("+")||b.Text.StartsWith("Vydať meradlo")||b.Text.StartsWith("Uložiť");
+        bool primary=b.Text=="Načítať testovací Excel"||b.Text.StartsWith("+")||b.Text.StartsWith("Vydať meradlo")||b.Text.StartsWith("Uložiť");
         b.FlatStyle=FlatStyle.Flat;b.FlatAppearance.BorderSize=1;b.FlatAppearance.BorderColor=primary?Navy:LineColor;
         b.BackColor=primary?Navy:Color.White;b.ForeColor=primary?Color.White:Ink;
         b.UseVisualStyleBackColor=false;
@@ -20,7 +20,9 @@ internal sealed partial class MainWindow
         view.CellBorderStyle=DataGridViewCellBorderStyle.SingleHorizontal;
         view.ColumnHeadersBorderStyle=DataGridViewHeaderBorderStyle.None;
         view.ColumnHeadersDefaultCellStyle.BackColor=Navy;view.ColumnHeadersDefaultCellStyle.ForeColor=Color.White;
-        view.ColumnHeadersDefaultCellStyle.Padding=new Padding(8,6,8,6);
+        view.ColumnHeadersDefaultCellStyle.Padding=new Padding(10,8,10,8);
+        view.ColumnHeadersDefaultCellStyle.SelectionBackColor=Navy;
+        view.ColumnHeadersDefaultCellStyle.SelectionForeColor=Color.White;
         view.ColumnHeadersDefaultCellStyle.WrapMode=DataGridViewTriState.True;
         view.DefaultCellStyle.Font=body;view.ColumnHeadersDefaultCellStyle.Font=MakeFont(BodyPoints(uiZoom),FontStyle.Bold);view.RowHeadersDefaultCellStyle.Font=body;
         view.DefaultCellStyle.ForeColor=Ink;view.DefaultCellStyle.BackColor=Color.White;
@@ -34,7 +36,16 @@ internal sealed partial class MainWindow
     }
     TableLayoutPanel WorkspaceCard()
     {
-        var card=new TableLayoutPanel{ColumnCount=1,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,BackColor=Color.White,Padding=new Padding(16),Margin=new Padding(0,0,0,12),BorderStyle=BorderStyle.FixedSingle};
+        var card=new TableLayoutPanel{ColumnCount=1,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,BackColor=Color.White,Padding=new Padding(16),Margin=new Padding(0,0,0,12),BorderStyle=BorderStyle.None};
+        card.SizeChanged+=(_,_)=>card.Invalidate();
+        card.Paint+=(_,e)=>{
+            int w=card.ClientSize.Width,h=card.ClientSize.Height;
+            if(w<24||h<24)return;
+            e.Graphics.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            int radius=Math.Min(card.LogicalToDeviceUnits(10),Math.Min(w,h)/2);
+            using var outline=new Pen(DesktopThemes.Current.Border);
+            e.Graphics.DrawRoundedRectangle(outline,new Rectangle(0,0,w-1,h-1),new Size(radius,radius));
+        };
         card.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));return card;
     }
     TableLayoutPanel SettingsTile(string name,string hint,params (string Label,string Page)[] entries)
@@ -56,7 +67,13 @@ internal sealed partial class MainWindow
         if(container.RowCount<=row){container.RowCount=row+1;container.RowStyles.Add(new RowStyle(SizeType.AutoSize));}
         var card=WorkspaceCard();card.Margin=new Padding(0,0,10,10);card.Dock=DockStyle.Fill;
         Put(card,new Label{Text=label,AutoSize=true,ForeColor=Muted});
-        Put(card,new Label{Text=count.ToString(),Tag="metric",AutoSize=true,ForeColor=color,Margin=new Padding(0,5,0,5)});
+        var value=new Label{Text=count.ToString(),Tag="metric",AutoSize=true,ForeColor=color,Margin=new Padding(0,5,0,5)};
+        Put(card,value);
+        card.Paint+=(_,e)=>{
+            int inset=card.LogicalToDeviceUnits(16);
+            using var accent=new SolidBrush(value.ForeColor);
+            e.Graphics.FillRectangle(accent,inset,0,Math.Max(0,Math.Min(3*inset,card.Width-2*inset)),card.LogicalToDeviceUnits(4));
+        };
         if(open!=null)Put(card,ActionButton("Zobraziť",()=>{open();return Task.CompletedTask;}));
         container.Controls.Add(card,index%2,row);
     }

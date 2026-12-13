@@ -30,21 +30,19 @@ internal sealed partial class MainWindow
             try{store.Bootstrap("admin","admin",initialDev:true);}
             catch(Exception ex){UiLanguage.Message("Účty sa nepodarilo načítať: "+ex.Message,"VCK-METROLOGY CENTER",MessageBoxButtons.OK,MessageBoxIcon.Error);return null;}
         }
-        using var login=new EntryDialog("Prihlásenie do VCK-METROLOGY CENTER",100);
-        login.BrandLogin();
-        login.SubmitText("Prihlásiť");login.TextField("name","Používateľské meno *","admin");login.PasswordField("password","Heslo *");
+        using var login=new LoginWindow();
         int attempts=0;
         while(login.ShowDialog()==DialogResult.OK){
             try{
-                var secret=login.Secret("password");
-                var user=store.Authenticate(login.Value("name"),secret);
+                var secret=login.Password;
+                var user=store.Authenticate(login.Username,secret);
                 if(user!=null){
                     return user;
                 }
                 UiLanguage.Message("Nesprávne meno, heslo alebo neaktívny účet.","VCK-METROLOGY CENTER",MessageBoxButtons.OK,MessageBoxIcon.Warning);
                 if(++attempts>=5)return null;
             }catch(Exception ex){UiLanguage.Message("Účty sa nepodarilo načítať: "+ex.Message,"VCK-METROLOGY CENTER",MessageBoxButtons.OK,MessageBoxIcon.Error);return null;}
-            login.ClearSecret("password");login.DialogResult=DialogResult.None;
+            login.ResetSecret();login.DialogResult=DialogResult.None;
         }
         return null;
     }

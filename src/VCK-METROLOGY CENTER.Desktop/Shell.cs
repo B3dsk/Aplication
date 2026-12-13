@@ -72,7 +72,7 @@ internal sealed partial class MainWindow
     {
         if(control is Label pageLabel&&Equals(pageLabel.Tag,"page-heading"))control.Font=MakeFont(BodyPoints(uiZoom)*1.75f,FontStyle.Bold);
         else if(control is Label label&&label.Tag is string tag&&tag=="heading")control.Font=MakeFont(BodyPoints(uiZoom)*1.35f,FontStyle.Bold);
-        else if(control is Label metric&&metric.Tag is string metricTag&&metricTag=="metric")control.Font=MakeFont(BodyPoints(uiZoom)*1.55f,FontStyle.Bold);
+        else if(control is Label metric&&metric.Tag is string metricTag&&metricTag=="metric")control.Font=MakeFont(BodyPoints(uiZoom)*1.9f,FontStyle.Bold);
         else control.Font=body;
         if(control is DataGridView view)StyleGrid(view,body);
         foreach(Control child in control.Controls)ApplyPageTypography(child,body);
@@ -126,9 +126,17 @@ internal sealed partial class MainWindow
         var profile=DashboardProfileFor(CurrentRole);
         if(testMode||!File.Exists(Database))
         {
-            Put(stack,Note("Prvé spustenie – zatiaľ bez databázy. Načítajte existujúcu evidenciu."));
-            if(IsAdmin){Put(stack,ActionButton("Načítať testovací Excel",Import));Put(stack,ActionButton("Nastaviť zdroj údajov",()=>{Navigate("Databáza");return Task.CompletedTask;}));}
-            if(profile.Actions)Put(stack,ActionButton("+ Nové meradlo",NewInstrument));
+            var welcome=WorkspaceCard();
+            Put(welcome,Heading("Evidencia meradiel"));
+            Put(welcome,Note("Prvé spustenie – zatiaľ bez databázy. Načítajte existujúcu evidenciu."));
+            var actions=new FlowLayoutPanel{AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,WrapContents=true,Margin=new Padding(0,16,0,0)};
+            if(IsAdmin){
+                actions.Controls.Add(ActionButton("Načítať testovací Excel",Import));
+                actions.Controls.Add(ActionButton("Nastaviť zdroj údajov",()=>{Navigate("Databáza");return Task.CompletedTask;}));
+            }
+            if(profile.Actions&&CanWrite)actions.Controls.Add(ActionButton("+ Nové meradlo",NewInstrument));
+            if(actions.Controls.Count>0)Put(welcome,actions);
+            Put(stack,welcome);
             return;
         }
         using var data=Terms();
