@@ -11,7 +11,7 @@ Webový modul je pozastavený. Aktívna verzia je natívna Windows Forms apliká
 Pred zapnutím servera skontrolujte cestu k databáze a potvrďte `DEV`. Klávesom Q ho zrušíte. Server číta údaje aj prílohy cez nešifrované HTTP na súkromnej adrese, port 8765. Pre mobil použite zobrazenú adresu a dočasný PIN. Nepoužívajte ostré dáta ani presmerovanie portov. Ak staršia offline kópia server neobsahuje, zvoľte 1 alebo sa pripojte na internet pre aktualizáciu.
 
 
-Nový spúšťač uprednostňuje `VCK-METROLOGY CENTER.exe`. Pre staršie overené vydania podporuje aj `CCK-MC.exe`. Názov aktualizačného archívu, priečinok údajov a názov databázy ostávajú pôvodné. Staršie spúšťače používajú kompatibilnú kópiu EXE v balíku.
+Nový spúšťač uprednostňuje `VCK-METROLOGY CENTER.exe`. Pre staršie overené vydania podporuje aj `CCK-MC.exe`. Aktualizovaný spúšťač treba jednorazovo nahradiť. Verzie ukladá do `%LOCALAPPDATA%\VCK-METROLOGY CENTER\versions` ako `VCK-METROLOGY-CENTER-win-x64.zip`. Samostatný server používa podpriečinok `dev-server\versions`. Starší overený archív môže skopírovať aj offline. Názov balíka na GitHube ostáva kvôli kompatibilite pôvodný. Účty a údaje zostávajú v `%LOCALAPPDATA%\CCK-MC\data`, preto pôvodný priečinok nemažte. Staršie spúšťače používajú kompatibilnú kópiu EXE v balíku.
 
 `Spustit_VCK-METROLOGY CENTER_DEV.cmd` je jediný štartovací súbor. Nevyžaduje kompiláciu, Visual Studio, .NET SDK ani administrátorské práva. Pri každom spustení skontroluje verejný vývojový prerelease desktop-dev, stiahne hotový Windows x64 ZIP len pri zmene SHA-256, overí digest a spustí EXE. Pri nedostupnom GitHube použije posledný overený lokálny archív. Prvý štart vyžaduje internet. Zdrojový kód sa na klientovi nezostavuje.
 

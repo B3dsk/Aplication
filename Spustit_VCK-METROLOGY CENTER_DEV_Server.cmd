@@ -12,7 +12,9 @@ exit /b %CCKMC_EXIT%
 $ErrorActionPreference='Stop'
 $ProgressPreference='SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12
-$base=Join-Path $env:LOCALAPPDATA 'CCK-MC\dev-server'
+$base=Join-Path $env:LOCALAPPDATA 'VCK-METROLOGY CENTER\dev-server'
+$legacyBase=Join-Path $env:LOCALAPPDATA 'CCK-MC\dev-server'
+$localName='VCK-METROLOGY-CENTER-DEV-Server-win-x64.zip'
 $cache=Join-Path $base 'versions'
 $pointer=Join-Path $base 'current.txt'
 $mutex=New-Object Threading.Mutex($false,'Local\CCKMC_DEV_Server_Launcher')
@@ -21,8 +23,15 @@ $work=$null
 function Find-Verified($hash) {
     if ($hash -notmatch '^[A-Fa-f0-9]{64}$') { return $null }
     $folder=Join-Path $cache $hash
-    $archive=Join-Path $folder 'CCK-MC-DEV-Server-win-x64.zip'
-    if (!(Test-Path -LiteralPath $archive -PathType Leaf)) { return $null }
+    $archive=Join-Path $folder $localName
+    # Reuse an existing installation without touching its database or removing its offline copy.
+    if (!(Test-Path -LiteralPath $archive -PathType Leaf)) {
+        $legacy=Join-Path (Join-Path (Join-Path $legacyBase 'versions') $hash) 'CCK-MC-DEV-Server-win-x64.zip'
+        if (!(Test-Path -LiteralPath $legacy -PathType Leaf)) { return $null }
+        if ((Get-FileHash -LiteralPath $legacy -Algorithm SHA256).Hash -ne $hash) { return $null }
+        New-Item -ItemType Directory -Force $folder | Out-Null
+        Copy-Item -LiteralPath $legacy -Destination $archive
+    }
     if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne $hash) { return $null }
     return $archive
 }
@@ -45,18 +54,24 @@ try {
             if ($url -notmatch '^https://github\.com/B3dsk/Aplication/releases/download/[^/]+/CCK-MC-DEV-Server-win-x64\.zip$') { throw 'Unexpected release URL.' }
             $work=Join-Path $base ([Guid]::NewGuid().ToString('N'))
             New-Item -ItemType Directory $work | Out-Null
-            $download=Join-Path $work 'CCK-MC-DEV-Server-win-x64.zip'
+            $download=Join-Path $work $localName
             Write-Host 'VCK-METROLOGY CENTER: Downloading DEV server...'
             Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $download -TimeoutSec 180
             if ((Get-FileHash -LiteralPath $download -Algorithm SHA256).Hash -ne $hash) { throw 'Archive integrity check failed.' }
             $dest=Join-Path $cache $hash
             New-Item -ItemType Directory -Force $dest | Out-Null
-            $archive=Join-Path $dest 'CCK-MC-DEV-Server-win-x64.zip'
+            $archive=Join-Path $dest $localName
             Move-Item -LiteralPath $download -Destination $archive -Force
         }
     } catch {
         Write-Host ('Update unavailable: '+$_.Exception.Message)
-        if (Test-Path -LiteralPath $pointer) { $archive=Find-Verified ((Get-Content -LiteralPath $pointer -Raw).Trim()) }
+        $archive=$null
+        foreach ($candidate in @($pointer,(Join-Path $legacyBase 'current.txt'))) {
+            if (Test-Path -LiteralPath $candidate -PathType Leaf) {
+                $archive=Find-Verified ((Get-Content -LiteralPath $candidate -Raw).Trim())
+                if ($archive) { break }
+            }
+        }
         if (!$archive) { throw 'No verified release available. First launch requires a published release and internet.' }
         Write-Host 'Using last verified cached release.'
     }
