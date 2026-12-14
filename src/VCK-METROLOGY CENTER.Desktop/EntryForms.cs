@@ -223,12 +223,18 @@ internal sealed partial class MainWindow
                 foreach(Control child in c.Controls)Set(child);
             }
             Set(tab);tab.ResumeLayout(true);frame.PerformLayout();
+            foreach(Control child in tab.Controls){child.PerformLayout();foreach(Control group in child.Controls)group.PerformLayout();}
+            tab.Invalidate(true);
         }
         public void Section(string caption)
         {
             var tab=new TabPage(caption){BackColor=Color.White,Padding=Padding.Empty};
             var scroll=new Panel{Dock=DockStyle.Fill,AutoScroll=true,BackColor=Color.White,Margin=Padding.Empty};
-            fields=new TableLayoutPanel{Dock=DockStyle.Top,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,ColumnCount=1,Margin=Padding.Empty};
+            fields=new TableLayoutPanel{Dock=DockStyle.Top,AutoSize=false,ColumnCount=1,RowCount=0,Margin=Padding.Empty};
+            var group=fields;
+            void ResizeGroup(){if(group.IsDisposed)return;int height=group.GetPreferredSize(new Size(Math.Max(1,scroll.ClientSize.Width-SystemInformation.VerticalScrollBarWidth),0)).Height;group.Height=Math.Max(1,height);}
+            scroll.SizeChanged+=(_,_)=>ResizeGroup();
+            group.Layout+=(_,_)=>ResizeGroup();
             fields.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
             groups.Add(fields);scroll.Controls.Add(fields);tab.Controls.Add(scroll);sections.TabPages.Add(tab);
         }
@@ -304,7 +310,8 @@ internal sealed partial class MainWindow
                         throw new InvalidOperationException("Entry form footer clipped.");
                     foreach(var control in values.Values)
                     {
-                        if(!control.Visible)continue;
+                        if(!tab.Contains(control))continue;
+                        if(!control.Visible||control.Width<=0||control.Height<=0)throw new InvalidOperationException("Entry form field invisible: "+control.AccessibleName);
                         NativeTypography.Verify(control,logicalPoints);
                         if(control.Height<control.Font.Height)
                             throw new InvalidOperationException("Entry form input clipped: "+control.AccessibleName);
