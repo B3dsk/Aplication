@@ -59,13 +59,13 @@ try {
         try {
             $release=Invoke-RestMethod -Uri 'https://api.github.com/repos/B3dsk/Aplication/releases/tags/desktop-dev' -Headers @{'User-Agent'='VCK-METROLOGY-CENTER-Launcher';'Accept'='application/vnd.github+json'} -TimeoutSec 20
             if ($release.draft -or $release.tag_name -cne 'desktop-dev' -or !$release.prerelease) { throw 'Unexpected release channel.' }
-            $assets=@($release.assets | Where-Object { $_.name -ceq 'CCK-MC-win-x64.zip' })
+            $assets=@($release.assets | Where-Object { $_.name -ceq 'VCK-MC-win-x64.zip' })
             if ($assets.Count -ne 1 -or $assets[0].digest -notmatch '^sha256:([a-fA-F0-9]{64})$') { throw 'Release archive or digest missing.' }
             $hash=$Matches[1].ToUpperInvariant()
             $archive=Find-Verified $hash
             if (!$archive) {
                 $url=$assets[0].browser_download_url
-                if ($url -notmatch '^https://github\.com/B3dsk/Aplication/releases/download/[^/]+/CCK-MC-win-x64\.zip$') { throw 'Unexpected release URL.' }
+                if ($url -notmatch '^https://github\.com/B3dsk/Aplication/releases/download/[^/]+/VCK-MC-win-x64\.zip$') { throw 'Unexpected release URL.' }
                 $work=Join-Path $base ([Guid]::NewGuid().ToString('N'))
                 New-Item -ItemType Directory $work | Out-Null
                 $download=Join-Path $work $localName
