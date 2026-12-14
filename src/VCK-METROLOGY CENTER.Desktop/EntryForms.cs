@@ -36,6 +36,16 @@ internal sealed partial class MainWindow
             catch(Exception ex){if(!IsDisposed)state.Text="Certifikáty: "+ex.Message;}
             finally{certificateScanWorking=false;}
         };
+        mirrorTimer.Tick+=async(s,e)=>{
+            if(testMode||!IsAdmin||busy||mirrorWorking||mailWorking||certificateScanWorking||IsDisposed||string.IsNullOrWhiteSpace(syncFolder)||!File.Exists(Database))return;
+            busy=true;
+            try{
+                var path=Database;var folder=RequireSyncFolder();
+                var result=await Task.Run(()=>LocalRecords.SyncNewInstruments(path,folder));
+                if(!IsDisposed){if(page=="Meradlá")LoadRows();state.Text=result;}
+            }catch(Exception ex){if(!IsDisposed)state.Text="Sync DEV: "+ex.Message;}
+            finally{busy=false;}
+        };
         mirrorTimer.Start();
     }
     async Task AfterWrite(Action write)
