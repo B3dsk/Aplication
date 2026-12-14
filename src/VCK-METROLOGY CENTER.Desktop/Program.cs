@@ -108,9 +108,18 @@ internal sealed partial class MainWindow : Form
         search.TextChanged+=(s,e)=>{if(!busy&&!testMode&&page=="Meradlá")LoadRows();};
         layout.SizeChanged+=(s,e)=>UpdateTextWidths();
         DpiChanged+=(s,e)=>BeginInvoke(new Action(()=>{UpdateTextWidths();layout.PerformLayout();}));
-        Shown+=(s,e)=>{
+        Shown+=async(s,e)=>{
             UpdateTextWidths();
-            if(!testMode){ConfigureSharedStorageOnStartup();Navigate("Dashboard");}
+            if(testMode)return;
+            try{
+                ConfigureSharedStorageOnStartup();
+                Navigate("Dashboard");
+                if(CanOpen("Meradlá")&&File.Exists(Database)&&!string.IsNullOrWhiteSpace(syncFolder)){
+                    state.Text="Úvodná synchronizácia spoločnej evidencie...";
+                    await RunSyncCycle();
+                }
+            }catch(Exception ex){if(!IsDisposed)state.Text="Úvodná synchronizácia: "+ex.Message;}
+            finally{if(!IsDisposed&&CanOpen("Meradlá"))StartMirrorTimer();}
         };
         grid.ColumnHeadersDefaultCellStyle.BackColor=Navy;
         grid.ColumnHeadersDefaultCellStyle.ForeColor=Color.White;
@@ -128,7 +137,7 @@ internal sealed partial class MainWindow : Form
         empty.Visible=true;
         ApplyZoom(100);
         ResumeLayout(true);
-        if(!testMode){Directory.CreateDirectory(root);LoadDataSettings();LoadAlertSettings();LoadMailSettings();LoadDashboardProfiles();LoadMenuProfiles();LoadSidebarWidth();LoadZoom();if(CanOpen("Meradlá"))StartMirrorTimer();if(IsAdmin)StartMailTimer();StartSidebarTimer();}
+        if(!testMode){Directory.CreateDirectory(root);LoadDataSettings();LoadAlertSettings();LoadMailSettings();LoadDashboardProfiles();LoadMenuProfiles();LoadSidebarWidth();LoadZoom();if(IsAdmin)StartMailTimer();StartSidebarTimer();}
         Navigate("Dashboard");
         UiLanguage.Apply(this);
         ApplyCurrentTheme();
