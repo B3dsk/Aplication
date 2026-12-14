@@ -13,7 +13,7 @@ internal static class CertificateMatcher
 {
     internal const int MaximumFiles=100;
     const int MaxText=1_000_000;
-    static readonly Regex SerialLabel=new(@"(?<![\p{L}\p{N}])(?:serial\s*(?:number|no\.?|nr\.?)|sériové\s*číslo|výrobné\s*číslo(?:\s*[,/]\s*evidenčné\s*číslo)?|výrobní\s*číslo(?:\s*[,/]\s*evidenční\s*číslo)?|seriennummer|serien[- ]?nr\.?|s\s*/\s*n)\s*[:#=]?\s*([A-Z0-9][A-Z0-9._/\-]{0,99})(?![A-Z0-9._/\-])",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant,TimeSpan.FromSeconds(2));
+    static readonly Regex SerialLabel=new(@"(?<![\p{L}\p{N}])(?:serial\s*(?:number|no\.?|nr\.?|#)|sériové\s*číslo|výrobné\s*číslo(?:\s*[,/]\s*evidenčné\s*číslo)?|výrobní\s*číslo(?:\s*[,/]\s*evidenční\s*číslo)?|výr\.?\s*č\.?|seriennummer|serien[- ]?nr\.?|fabriknummer|numéro\s+de\s+série|n[°º]\s*de\s*série|numero\s+di\s+serie|matricola|número\s+de\s+serie|s\s*[/\.]\s*n\.?|sn(?=\s*[:#=]))\s*[:#=]?\s*([A-Z0-9][A-Z0-9._/\-]{0,99})(?![A-Z0-9._/\-])",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant,TimeSpan.FromSeconds(2));
     static readonly Regex AssetLabel=new(@"(?<![\p{L}\p{N}])(?:asset\s*(?:id|number|no\.?)|maximo\s*(?:asset\s*)?(?:number|id)|id\s*meradla|id\s*měřidla)\s*[:#=]?\s*([A-Z0-9][A-Z0-9._/\-]{0,99})(?![A-Z0-9._/\-])",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant,TimeSpan.FromSeconds(2));
     static readonly Regex ToolSerial=new(@"(?<![\p{L}\p{N}])tool\s*(?:s\s*/\s*n|serial\s*(?:number|no\.?|nr\.?))\s*[:#=]?\s*([A-Z0-9][A-Z0-9._/\-]{0,99})(?![A-Z0-9._/\-])",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant,TimeSpan.FromSeconds(2));
     static readonly Regex TestObject=new(@"\btest\s+object\s*:",RegexOptions.IgnoreCase,TimeSpan.FromSeconds(2));
@@ -129,6 +129,9 @@ internal static class CertificateMatcher
         if(M("Test object: Power tool\nReference Equipment:\nSerial Number: SN-123").Automatic)throw new Exception("Reference serial accepted");
         if(M("Cm/Cmk Test\nTool S/N: UNKNOWN\nMeasuring device\nSerial number: SN-123").Automatic)throw new Exception("Reference fallback accepted");
         if(M("Test Certificate\nCertificate nr X12345\nTest object: Power tool\nSerial number: SN-123\nReference Equipment:").CertificateNumber!="X12345")throw new Exception("Alphanumeric certificate number failed");
+        foreach(var label in new[]{"Serial #","SN:","S.N.","Výr. č.","Fabriknummer","Numéro de série","Numero di serie","Número de serie"})
+            if(!M(label+" SN-123").Automatic)throw new Exception("Serial alias failed: "+label);
+        if(M("SN: SN-123\nFabriknummer: SN-1234").Automatic)throw new Exception("Ambiguous aliases accepted");
         var builder=new UglyToad.PdfPig.Writer.PdfDocumentBuilder();
         var page=builder.AddPage(UglyToad.PdfPig.Content.PageSize.A4);
         var font=builder.AddStandard14Font(UglyToad.PdfPig.Fonts.Standard14Fonts.Standard14Font.Helvetica);
