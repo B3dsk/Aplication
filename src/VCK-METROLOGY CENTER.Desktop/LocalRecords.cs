@@ -54,6 +54,11 @@ internal static partial class LocalRecords
         CREATE TABLE IF NOT EXISTS local_excel_sync(id INTEGER PRIMARY KEY CHECK(id=1),revision INTEGER NOT NULL,published INTEGER NOT NULL);
         INSERT OR IGNORE INTO local_excel_sync VALUES(1,1,0);
         """);
+        var attachmentColumns=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        using(var info=Cmd(conn,tx,"PRAGMA table_info(local_attachment)"))using(var rows=info.ExecuteReader())while(rows.Read())attachmentColumns.Add(rows.GetString(1));
+        foreach(var column in new[]{"certificate_number","certificate_short","detected_serial"})
+            if(!attachmentColumns.Contains(column))Exec(conn,tx,$"ALTER TABLE local_attachment ADD COLUMN {column} TEXT NOT NULL DEFAULT ''");
+        Exec(conn,tx,"CREATE INDEX IF NOT EXISTS local_attachment_certificate ON local_attachment(certificate_number,certificate_short,instrument_id);");
         foreach(var table in new[]{"department","instrument","calibration","receipt","receipt_instrument","local_attachment"})
         foreach(var op in new[]{"INSERT","UPDATE","DELETE"})
             Exec(conn,tx,$"CREATE TRIGGER IF NOT EXISTS local_sync_{table}_{op} AFTER {op} ON {table} BEGIN UPDATE local_excel_sync SET revision=revision+1 WHERE id=1; END;");
