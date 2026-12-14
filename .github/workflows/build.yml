@@ -19,7 +19,7 @@ jobs:
         shell: pwsh
         run: |
           $version = ([xml](Get-Content -Raw src/Directory.Build.props)).Project.PropertyGroup.Version
-          if ($version -notmatch '^\d+\.\d+\.\d+) { throw 'Expected major.minor.patch version' }
+          if ($version -notmatch '^\d+\.\d+\.\d+ { throw 'Expected major.minor.patch version' }
           "value=$version" >> $env:GITHUB_OUTPUT
       - uses: actions/setup-dotnet@v4
         with:
@@ -90,8 +90,7 @@ jobs:
             gh release edit desktop-dev --title "VCK-METROLOGY CENTER – Desktop DEV v$version" --notes "$notes" --prerelease
           else
             gh release create desktop-dev dist/VCK-MC-win-x64.zip dist/CCK-MC-win-x64.zip --target "$BUILD_SHA" --title "VCK-METROLOGY CENTER – Desktop DEV v$version" --notes "$notes" --prerelease
-          fi
-) { throw 'Expected major.minor version' }
+          fi) { throw 'Expected major.minor.patch version' }
           "value=$version" >> $env:GITHUB_OUTPUT
       - uses: actions/setup-dotnet@v4
         with:
@@ -153,6 +152,7 @@ jobs:
           fi
           unzip -tq dist/VCK-MC-win-x64.zip
           sha256sum dist/VCK-MC-win-x64.zip
+          cp dist/VCK-MC-win-x64.zip dist/CCK-MC-win-x64.zip
           version="${{ needs.desktop.outputs.version }}"
           notes="VCK Desktop v$version build $GITHUB_RUN_NUMBER. Development only. Optional read-only LAN server uses unencrypted HTTP. Development build from commit $BUILD_SHA. Build and synthetic self-test passed. Not validated for production; anonymized test data only. Web module paused."
           if gh release view desktop-dev >/dev/null 2>&1; then
@@ -160,5 +160,5 @@ jobs:
             gh release upload desktop-dev dist/VCK-MC-win-x64.zip dist/CCK-MC-win-x64.zip --clobber
             gh release edit desktop-dev --title "VCK-METROLOGY CENTER – Desktop DEV v$version" --notes "$notes" --prerelease
           else
-            gh release create desktop-dev dist/VCK-MC-win-x64.zip --target "$BUILD_SHA" --title "VCK-METROLOGY CENTER – Desktop DEV v$version" --notes "$notes" --prerelease
+            gh release create desktop-dev dist/VCK-MC-win-x64.zip dist/CCK-MC-win-x64.zip --target "$BUILD_SHA" --title "VCK-METROLOGY CENTER – Desktop DEV v$version" --notes "$notes" --prerelease
           fi
