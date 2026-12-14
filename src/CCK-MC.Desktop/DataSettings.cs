@@ -10,7 +10,8 @@ internal sealed partial class MainWindow
     string DataOptionsPath=>Path.Combine(root,"data-source.json");
     static bool IsSharePointLink(string value)=>Uri.TryCreate(value,UriKind.Absolute,out var uri)
         &&uri.Scheme=="https"&&uri.UserInfo.Length==0&&uri.IsDefaultPort
-        &&uri.Host.EndsWith(".sharepoint.com",StringComparison.OrdinalIgnoreCase);
+        &&(uri.Host.EndsWith(".sharepoint.com",StringComparison.OrdinalIgnoreCase)
+            ||uri.Host.Equals("intranet.volvocars.net",StringComparison.OrdinalIgnoreCase));
     static string ValidateLocalDirectory(string value)
     {
         if(!Path.IsPathFullyQualified(value)||value.StartsWith(@"\\",StringComparison.Ordinal))throw new InvalidDataException("DB musí byť na lokálnom pevnom disku.");
@@ -125,7 +126,7 @@ internal sealed partial class MainWindow
         Put(stack,Note("Vložte firemný HTTPS odkaz. Otvorí sa v prehliadači s firemným prihlásením. Súbor stiahnite alebo vyberte z už synchronizovanej knižnice. Priame Graph prihlásenie zatiaľ nie je pripojené."));
         var link=new TextBox{Text=sharePointLink,MaxLength=4096};Put(stack,link);
         Put(stack,ActionButton("Uložiť SharePoint odkaz",()=>{
-            var value=link.Text.Trim();if(value.Length>0&&!IsSharePointLink(value))throw new InvalidDataException("Vyžaduje sa HTTPS odkaz na SharePoint Online.");
+            var value=link.Text.Trim();if(value.Length>0&&!IsSharePointLink(value))throw new InvalidDataException("Vyžaduje sa HTTPS odkaz na podporovanú firemnú doménu SharePoint.");
             SaveDataOptions(activeDataDirectory,value);state.Text="Zdroj uložený.";return Task.CompletedTask;
         }));
         Put(stack,ActionButton("Otvoriť zdroj na SharePointe",()=>{
@@ -139,7 +140,7 @@ internal sealed partial class MainWindow
     }
     static void VerifyDataSettings()
     {
-        if(!IsSharePointLink("https://example.sharepoint.com/sites/demo/test.xlsx")||IsSharePointLink("http://example.sharepoint.com/test.xlsx")||IsSharePointLink("https://example.sharepoint.com.evil.test/x")||IsSharePointLink("file:///C:/test.xlsx"))
+        if(!IsSharePointLink("https://example.sharepoint.com/sites/demo/test.xlsx")||!IsSharePointLink("https://intranet.volvocars.net/:x:/r/sites/demo/Shared%20Documents/test.xlsx?web=1")||IsSharePointLink("https://intranet.volvocars.net.evil.test/x")||IsSharePointLink("https://intranet.volvocars.net@evil.test/x")||IsSharePointLink("http://intranet.volvocars.net/x")||IsSharePointLink("http://example.sharepoint.com/test.xlsx")||IsSharePointLink("https://example.sharepoint.com.evil.test/x")||IsSharePointLink("file:///C:/test.xlsx"))
             throw new InvalidOperationException("SharePoint link validation regression.");
         var value=new DataOptions(null,"https://example.sharepoint.com/sites/demo/test.xlsx");
         if(JsonSerializer.Deserialize<DataOptions>(JsonSerializer.Serialize(value))!=value)throw new InvalidOperationException("Data settings serialization regression.");
