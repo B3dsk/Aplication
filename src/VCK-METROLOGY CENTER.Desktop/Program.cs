@@ -110,7 +110,7 @@ internal sealed partial class MainWindow : Form
         DpiChanged+=(s,e)=>BeginInvoke(new Action(()=>{UpdateTextWidths();layout.PerformLayout();}));
         Shown+=(s,e)=>{
             UpdateTextWidths();
-            if(!testMode)Navigate("Dashboard");
+            if(!testMode){ConfigureSharedStorageOnStartup();Navigate("Dashboard");}
         };
         grid.ColumnHeadersDefaultCellStyle.BackColor=Navy;
         grid.ColumnHeadersDefaultCellStyle.ForeColor=Color.White;
