@@ -81,7 +81,7 @@ internal sealed partial class MainWindow
         {
             var folder=ValidateLocalDirectory(Path.Combine(DataDirectory,"dataset-"+Guid.NewGuid().ToString("N")));
             created=folder;
-            var target=Path.Combine(folder,"CCK-MC.db");
+            var target=Path.Combine(folder,"VCK-MC.db");
             var result=await Task.Run(()=>CckMc.Program.ImportWorkbook(source,target));
             // Atomic pointer switch only after complete validated import. Never delete or overwrite old DB.
             SaveDataOptions(folder,sharePointLink);switched=true;
@@ -113,7 +113,7 @@ internal sealed partial class MainWindow
             if(picker.ShowDialog(this)!=DialogResult.OK)return Task.CompletedTask;
             CheckDataIdle();
             var folder=ValidateLocalDirectory(picker.SelectedPath);
-            var dbPath=Path.Combine(folder,"CCK-MC.db");
+            var dbPath=Path.Combine(folder,"VCK-MC.db");
             if(UiLanguage.Message(this,"Prepnúť evidenciu na "+dbPath+"? Pôvodná DB sa nekopíruje ani nemaže. Nepoužívajte synchronizovaný priečinok.","VCK Metrology Center",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return Task.CompletedTask;
             CheckDataIdle();
             if(File.Exists(dbPath)){
@@ -123,7 +123,7 @@ internal sealed partial class MainWindow
             SaveDataOptions(folder,sharePointLink);Navigate("Databáza");return Task.CompletedTask;
         }));
         Put(stack,ActionButton("Vybrať existujúcu databázu",()=>{
-            CheckDataIdle();using var picker=new OpenFileDialog{Filter=UiLanguage.T("Databáza VCK-MC (*.db)")+"|CCK-MC.db",CheckFileExists=true};
+            CheckDataIdle();using var picker=new OpenFileDialog{Filter=UiLanguage.T("Databáza VCK-MC (*.db)")+"|VCK-MC.db",CheckFileExists=true};
             if(picker.ShowDialog(this)!=DialogResult.OK)return Task.CompletedTask;
             CheckDataIdle();var folder=ValidateLocalDirectory(Path.GetDirectoryName(picker.FileName)!);
             using(var db=new SqliteConnection(new SqliteConnectionStringBuilder{DataSource=picker.FileName,Mode=SqliteOpenMode.ReadOnly,Pooling=false}.ToString())){db.Open();using var cmd=db.CreateCommand();cmd.CommandText="SELECT COUNT(*) FROM instrument";cmd.ExecuteScalar();}
