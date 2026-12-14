@@ -30,7 +30,12 @@ internal static partial class LocalRecords
         }
         using(var check=Cmd(db,tx,"SELECT COUNT(*) FROM local_attachment WHERE sha256=$hash",("$hash",hash)))
             if(Convert.ToInt64(check.ExecuteScalar())>0)throw new InvalidDataException("Rovnaký obsah už existuje alebo je vo výbere.");
-        Exec(db,tx,"INSERT INTO local_attachment(instrument_id,calibration_id,kind,filename,description,uploaded_at,actor,sha256,content) VALUES($id,NULL,$kind,$name,$desc,$time,$actor,$hash,$data)",("$id",id),("$kind",kind),("$name",name),("$desc",string.IsNullOrEmpty(item.CertificateNumber)?"Batch import":"Certificate: "+item.CertificateNumber+" | Short: "+item.CertificateShort+" | Serial: "+item.Serial),("$time",DateTimeOffset.UtcNow.ToString("O")),("$actor",SessionActor),("$hash",hash),("$data",bytes));
+        long? calibrationId=null;
+        if(kind=="certificate"&&!string.IsNullOrEmpty(item.CertificateNumber)){
+            using var cal=Cmd(db,tx,"SELECT id FROM calibration WHERE instrument_id=$id AND certificate_number=$cert LIMIT 2",("$id",id),("$cert",item.CertificateNumber));
+            using var rows=cal.ExecuteReader();if(rows.Read()){calibrationId=rows.GetInt64(0);if(rows.Read())calibrationId=null;}
+        }
+        Exec(db,tx,"INSERT INTO local_attachment(instrument_id,calibration_id,kind,filename,description,uploaded_at,actor,sha256,content,certificate_number,certificate_short,detected_serial) VALUES($id,$cal,$kind,$name,$desc,$time,$actor,$hash,$data,$cert,$short,$serial)",("$id",id),("$cal",calibrationId),("$cert",item.CertificateNumber),("$short",item.CertificateShort),("$serial",item.Serial),("$kind",kind),("$name",name),("$desc",string.IsNullOrEmpty(item.CertificateNumber)?"Batch import":"Certificate: "+item.CertificateNumber+" | Short: "+item.CertificateShort+" | Serial: "+item.Serial),("$time",DateTimeOffset.UtcNow.ToString("O")),("$actor",SessionActor),("$hash",hash),("$data",bytes));
         Audit(db,tx,"attachment",asset,"batch_upload",null,new{kind,name,hash,automatic,detectedSerial=item.Serial,certificateNumber=item.CertificateNumber,certificateShort=item.CertificateShort,size=bytes.Length});
         tx.Commit();
     }
