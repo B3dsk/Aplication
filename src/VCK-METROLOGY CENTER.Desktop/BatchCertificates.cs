@@ -95,6 +95,8 @@ internal sealed partial class MainWindow
                         try{if(shared!=null)ArchiveSharedCertificate(shared,db,asset,item,bytes);else LocalCertificateFiles.SaveBytes(directory,asset,Path.GetFileName(item.Path),bytes);}
                         catch(Exception ex){rows.Add(Path.GetFileName(item.Path)+" – "+UiLanguage.T("Uložené v DB; kópia v priečinku zlyhala.")+" "+ex.Message);continue;}
                         rows.Add(Path.GetFileName(item.Path)+" → "+asset);
+                    }catch(Microsoft.Data.Sqlite.SqliteException ex) when(ex.SqliteExtendedErrorCode==2067&&ex.Message.Contains("local_attachment.instrument_id, local_attachment.sha256",StringComparison.Ordinal)){
+                        rows.Add(Path.GetFileName(item.Path)+" – "+UiLanguage.T("Dokument je už priradený k tomuto meradlu. Duplicita preskočená."));
                     }catch(Exception ex){rows.Add(Path.GetFileName(item.Path)+" – "+UiLanguage.T(ex.Message));}
                 }
                 if(stored>0)try{LocalRecords.Sync(db,mirror);}catch{rows.Add(UiLanguage.T("Excel čaká na synchronizáciu – ďalší pokus automaticky."));}
