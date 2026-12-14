@@ -317,7 +317,14 @@ internal sealed partial class MainWindow
             try{
         var x=new InstrumentInput(f.Value("asset"),f.Value("name"),f.Value("maker"),f.Value("serial"),f.Value("model"),f.Value("department"),f.Value("range"),f.Value("purpose"),f.Value("owner"),f.Value("category"),f.Value("usage")=="Aktívne"?"active":"stored",f.Value("mode") switch{"Interná"=>"internal","Externá"=>"external",_=>"none"},f.Value("line"),f.Value("station"),f.Interval("interval"),f.Interval("operational"),f.Interval("intermediate"));
                 var path=Database;
-                await AfterWrite(()=>LocalRecords.AddInstrument(path,x));
+                await AfterWrite(()=>{
+                    LocalRecords.AddInstrument(path,x);
+                    using var verify=new SqliteConnection(new SqliteConnectionStringBuilder{DataSource=path,Mode=SqliteOpenMode.ReadOnly,Pooling=false}.ToString());
+                    verify.Open();using var cmd=verify.CreateCommand();
+                    cmd.CommandText="SELECT COUNT(*) FROM instrument WHERE asset_id=$asset";
+                    cmd.Parameters.AddWithValue("$asset",x.Asset.Trim().Normalize().ToUpperInvariant());
+                    if(Convert.ToInt64(cmd.ExecuteScalar())!=1)throw new InvalidOperationException("Uložené meradlo sa nepodarilo overiť v databáze: "+path);
+                });
                 return x.Asset.Trim().Normalize().ToUpperInvariant();
             }catch(Exception ex){UiLanguage.Message(this,ex.Message,"VCK-METROLOGY CENTER",MessageBoxButtons.OK,MessageBoxIcon.Warning);f.DialogResult=DialogResult.None;}
         }
