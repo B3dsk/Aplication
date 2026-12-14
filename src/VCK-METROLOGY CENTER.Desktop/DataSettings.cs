@@ -119,11 +119,12 @@ internal sealed partial class MainWindow
                 syncFolder=Path.GetFullPath(picker.SelectedPath);
                 var folder=RequireSyncFolder();
                 foreach(var name in new[]{"Database","Certificates","External_Calibrations","Documents","Backups","Exports"})
-                    if(!Directory.Exists(Path.Combine(folder,name)))throw new InvalidDataException("Vyberte pripravený koreňový priečinok VCK-MC.");
+                    Directory.CreateDirectory(Path.Combine(folder,name));
                 SaveDataOptions(activeDataDirectory,sharePointLink);
             }catch{syncFolder=previous;throw;}
             Navigate("Databáza");return Task.CompletedTask;
         }));
+        var localStart=stack.Controls.Count;
         Put(stack,Heading("Lokálna evidencia – testovanie"));
         Put(stack,Note("Aktívna DB: "+Database));
         Put(stack,ActionButton("Zvoliť iný lokálny dátový priečinok",()=>{
@@ -162,6 +163,11 @@ internal sealed partial class MainWindow
             }finally{if(!switched){try{Directory.Delete(folder,true);}catch(IOException){}catch(UnauthorizedAccessException){}}}
             Navigate("Databáza");return Task.CompletedTask;
         }));
+        var localControls=stack.Controls.Cast<Control>().Skip(localStart).ToArray();
+        var advanced=new CheckBox{Text=UiLanguage.T("Rozšírené lokálne nastavenia"),AutoSize=true};
+        Put(stack,advanced);
+        foreach(var control in localControls)control.Visible=false;
+        advanced.CheckedChanged+=(s,e)=>{foreach(var control in localControls)control.Visible=advanced.Checked;};
         Put(stack,Heading("Zdroj Excel – SharePoint"));
         Put(stack,Note("Vložte firemný HTTPS odkaz. Otvorí sa v prehliadači s firemným prihlásením. Súbor stiahnite alebo vyberte z už synchronizovanej knižnice. Priame Graph prihlásenie zatiaľ nie je pripojené."));
         var link=new TextBox{Text=sharePointLink,MaxLength=4096};Put(stack,link);
@@ -174,32 +180,16 @@ internal sealed partial class MainWindow
             Process.Start(new ProcessStartInfo(value){UseShellExecute=true});return Task.CompletedTask;
         }));
         Put(stack,ActionButton("Importovať XLSX (aj zo synchronizovanej knižnice)",Import));
-        Put(stack,Heading("Voliteľné vlastné priečinky dokumentov"));
-        Put(stack,Note("Voliteľné cesty k existujúcim archívom. Automatický presun dokumentov zatiaľ nie je aktívny."));
-        void FolderSetting(string caption,Func<string> get,Action<string> set)
+        Put(stack,Heading("Spoločné dokumenty"));
+        foreach(var name in new[]{"Certificates","Documents","External_Calibrations","Exports","Database","Backups"})
         {
-            Put(stack,Note(caption));
-            var field=new TextBox{Text=get(),ReadOnly=true};Put(stack,field);
-            Put(stack,ActionButton("Vybrať priečinok",()=>{
-                CheckDataIdle();
-                using var picker=new FolderBrowserDialog{Description=UiLanguage.T(caption)};
-                if(Directory.Exists(get()))picker.SelectedPath=get();
-                if(picker.ShowDialog(this)!=DialogResult.OK)return Task.CompletedTask;
-                var previous=get();
-                try{set(Path.GetFullPath(picker.SelectedPath));SaveDataOptions(activeDataDirectory,sharePointLink);}
-                catch{set(previous);throw;}
-                field.Text=get();return Task.CompletedTask;
-            }));
-            Put(stack,ActionButton("Otvoriť priečinok",()=>{
-                if(!Directory.Exists(get()))throw new DirectoryNotFoundException();
-                Process.Start(new ProcessStartInfo(get()){UseShellExecute=true});return Task.CompletedTask;
+            var subfolder=name;
+            Put(stack,ActionButton("Otvoriť "+subfolder,()=>{
+                var folder=Path.Combine(RequireSyncFolder(),subfolder);
+                if(!Directory.Exists(folder))throw new DirectoryNotFoundException(folder);
+                Process.Start(new ProcessStartInfo(folder){UseShellExecute=true});return Task.CompletedTask;
             }));
         }
-        FolderSetting("Priečinok certifikátov",()=>certificateFolder,v=>certificateFolder=v);
-        FolderSetting("Priečinok ostatných dokumentov",()=>documentFolder,v=>documentFolder=v);
-        Put(stack,Heading("SharePoint SYNC – spoločné úložisko"));
-        Put(stack,Note("Lokálna databáza zostáva aktívna. Publikovanie vytvára samostatné zálohy, nie živú spoločnú SQLite databázu."));
-        FolderSetting("Spoločný synchronizovaný priečinok",()=>syncFolder,v=>syncFolder=v);
         Put(stack,ActionButton("Pripraviť úložisko a overiť lokálny zápis",()=>{
             CheckDataIdle();var folder=RequireSyncFolder();
             foreach(var name in new[]{"Database","Certificates","External_Calibrations","Documents","Backups","Exports"})Directory.CreateDirectory(Path.Combine(folder,name));
@@ -247,7 +237,7 @@ internal sealed partial class MainWindow
             syncFolder=Path.GetFullPath(picker.SelectedPath);
             var folder=RequireSyncFolder();
             foreach(var name in new[]{"Database","Certificates","External_Calibrations","Documents","Backups","Exports"})
-                if(!Directory.Exists(Path.Combine(folder,name)))throw new InvalidDataException("Vyberte pripravený koreňový priečinok VCK-MC.");
+                Directory.CreateDirectory(Path.Combine(folder,name));
             SaveDataOptions(activeDataDirectory,sharePointLink);
         }catch(Exception ex){
             syncFolder=previous;
