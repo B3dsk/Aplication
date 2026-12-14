@@ -8,7 +8,7 @@ internal sealed partial class MainWindow
     string? activeDataDirectory;
     string sharePointLink="";
     string certificateFolder="",documentFolder="",syncFolder="";
-    string certificateLink="",documentLink="",externalCalibrationLink="",listLink="";
+    string certificateLink="",documentLink="",externalCalibrationLink="";
     string DataOptionsPath=>Path.Combine(root,"data-source.json");
     static bool IsSharePointLink(string value)=>Uri.TryCreate(value,UriKind.Absolute,out var uri)
         &&uri.Scheme=="https"&&uri.UserInfo.Length==0&&uri.IsDefaultPort
@@ -44,7 +44,7 @@ internal sealed partial class MainWindow
             externalCalibrationLink=IsSharePointLink(options.ExternalCalibrationLink??"")?options.ExternalCalibrationLink:"";
             syncFolder=options.SyncFolder??"";
         }catch(Exception ex){
-            UiLanguage.Message(this,"Konfiguráciu zdroja nemožno načítať: "+ex.Message+"\r\nPoužíva sa pôvodný lokálny priečinok. Skontrolujte Nastavenia.","CCK-MC",MessageBoxButtons.OK,MessageBoxIcon.Warning);
+            UiLanguage.Message(this,"Konfiguráciu zdroja nemožno načítať: "+ex.Message+"\r\nPoužíva sa pôvodný lokálny priečinok. Skontrolujte Nastavenia.","VCK Metrology Center",MessageBoxButtons.OK,MessageBoxIcon.Warning);
         }
     }
     void SaveDataOptions(string? directory,string link)
@@ -114,7 +114,7 @@ internal sealed partial class MainWindow
             CheckDataIdle();
             var folder=ValidateLocalDirectory(picker.SelectedPath);
             var dbPath=Path.Combine(folder,"CCK-MC.db");
-            if(UiLanguage.Message(this,"Prepnúť evidenciu na "+dbPath+"? Pôvodná DB sa nekopíruje ani nemaže. Nepoužívajte synchronizovaný priečinok.","CCK-MC",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return Task.CompletedTask;
+            if(UiLanguage.Message(this,"Prepnúť evidenciu na "+dbPath+"? Pôvodná DB sa nekopíruje ani nemaže. Nepoužívajte synchronizovaný priečinok.","VCK Metrology Center",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return Task.CompletedTask;
             CheckDataIdle();
             if(File.Exists(dbPath)){
                 using var db=new SqliteConnection(new SqliteConnectionStringBuilder{DataSource=dbPath,Mode=SqliteOpenMode.ReadOnly,Pooling=false}.ToString());
@@ -141,8 +141,8 @@ internal sealed partial class MainWindow
             Process.Start(new ProcessStartInfo(value){UseShellExecute=true});return Task.CompletedTask;
         }));
         Put(stack,ActionButton("Importovať XLSX (aj zo synchronizovanej knižnice)",Import));
-        Put(stack,Heading("Úložisko certifikátov a dokumentov"));
-        Put(stack,Note("Vyberte lokálne synchronizované priečinky SharePoint / OneDrive. Nastavenie zatiaľ neurčuje automatický presun dokumentov."));
+        Put(stack,Heading("Voliteľné vlastné priečinky dokumentov"));
+        Put(stack,Note("Voliteľné cesty k existujúcim archívom. Automatický presun dokumentov zatiaľ nie je aktívny."));
         void FolderSetting(string caption,Func<string> get,Action<string> set)
         {
             Put(stack,Note(caption));
@@ -162,33 +162,6 @@ internal sealed partial class MainWindow
                 Process.Start(new ProcessStartInfo(get()){UseShellExecute=true});return Task.CompletedTask;
             }));
         }
-        void LinkSetting(string caption,Func<string> get,Action<string> set)
-        {
-            Put(stack,Note(caption));
-            var field=new TextBox{Text=get(),MaxLength=4096};Put(stack,field);
-            Put(stack,ActionButton("Uložiť SharePoint odkaz",()=>{
-                CheckDataIdle();
-                var value=field.Text.Trim();
-                if(value.Length>0&&!IsSharePointLink(value))throw new InvalidDataException("Vyžaduje sa HTTPS odkaz na podporovanú firemnú doménu SharePoint.");
-                var previous=get();
-                try{set(value);SaveDataOptions(activeDataDirectory,sharePointLink);}
-                catch{set(previous);throw;}
-                state.Text="Zdroj uložený.";return Task.CompletedTask;
-            }));
-            Put(stack,ActionButton("Otvoriť zdroj na SharePointe",()=>{
-                var value=field.Text.Trim();
-                if(!IsSharePointLink(value))throw new InvalidDataException("Zadajte platný SharePoint odkaz.");
-                Process.Start(new ProcessStartInfo(value){UseShellExecute=true});return Task.CompletedTask;
-            }));
-            Put(stack,ActionButton("Overiť formát odkazu",()=>{
-                if(!IsSharePointLink(field.Text.Trim()))throw new InvalidDataException("Zadajte platný SharePoint odkaz.");
-                UiLanguage.Message(this,"Formát odkazu je platný. Dostupnosť a oprávnenia overte v prehliadači.","CCK-MC",MessageBoxButtons.OK,MessageBoxIcon.Information);
-                return Task.CompletedTask;
-            }));
-        }
-        LinkSetting("SharePoint – certifikáty",()=>certificateLink,v=>certificateLink=v);
-        LinkSetting("SharePoint – ostatné dokumenty",()=>documentLink,v=>documentLink=v);
-        LinkSetting("SharePoint – externé kalibrácie",()=>externalCalibrationLink,v=>externalCalibrationLink=v);
         FolderSetting("Priečinok certifikátov",()=>certificateFolder,v=>certificateFolder=v);
         FolderSetting("Priečinok ostatných dokumentov",()=>documentFolder,v=>documentFolder=v);
         Put(stack,Heading("SharePoint SYNC – spoločné úložisko"));
@@ -217,7 +190,7 @@ internal sealed partial class MainWindow
                             using var check=dst.CreateCommand();check.CommandText="PRAGMA integrity_check";if(!Equals(check.ExecuteScalar(),"ok"))throw new InvalidDataException("SQLite integrity check failed.");
                         }
                         var backups=Path.Combine(folder,"Backups");Directory.CreateDirectory(backups);
-                        var target=Path.Combine(backups,"CCK-MC-"+DateTime.UtcNow.ToString("yyyyMMdd-HHmmss")+"-"+Guid.NewGuid().ToString("N")+".db");
+                        var target=Path.Combine(backups,"VCK-MC-"+DateTime.UtcNow.ToString("yyyyMMdd-HHmmss")+"-"+Guid.NewGuid().ToString("N")+".db");
                         File.Copy(temp,target,false);return target;
                     }finally{if(File.Exists(temp))File.Delete(temp);}
                 });
