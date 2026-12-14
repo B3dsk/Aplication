@@ -19,7 +19,7 @@ jobs:
         shell: pwsh
         run: |
           $version = ([xml](Get-Content -Raw src/Directory.Build.props)).Project.PropertyGroup.Version
-          if ($version -notmatch '^\d+\.\d+$') { throw 'Expected major.minor version' }
+          if ($version -notmatch '^\d+\.\d+\.\d+) { throw 'Expected major.minor.patch version' }
           "value=$version" >> $env:GITHUB_OUTPUT
       - uses: actions/setup-dotnet@v4
         with:
@@ -49,12 +49,12 @@ jobs:
           # Keep the existing desktop-dev asset and apphost alias for installed launchers.
           Copy-Item -LiteralPath "publish/VCK-METROLOGY CENTER.exe" -Destination publish/CCK-MC.exe
           Copy-Item -LiteralPath "Spustit_VCK-METROLOGY CENTER_DEV.cmd" -Destination publish/
-          Compress-Archive -Path publish/* -DestinationPath CCK-MC-win-x64.zip
-          Get-FileHash CCK-MC-win-x64.zip -Algorithm SHA256
+          Compress-Archive -Path publish/* -DestinationPath VCK-MC-win-x64.zip
+          Get-FileHash VCK-MC-win-x64.zip -Algorithm SHA256
       - uses: actions/upload-artifact@v4
         with:
-          name: CCK-MC-win-x64
-          path: CCK-MC-win-x64.zip
+          name: VCK-MC-win-x64
+          path: VCK-MC-win-x64.zip
           if-no-files-found: error
   publish-dev:
     needs: desktop
@@ -69,7 +69,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: CCK-MC-win-x64
+          name: VCK-MC-win-x64
           path: dist
       - name: Publish latest successful main build
         shell: bash
@@ -79,14 +79,86 @@ jobs:
             echo "Newer main commit exists; skipping stale build."
             exit 0
           fi
-          unzip -tq dist/CCK-MC-win-x64.zip
-          sha256sum dist/CCK-MC-win-x64.zip
+          unzip -tq dist/VCK-MC-win-x64.zip
+          sha256sum dist/VCK-MC-win-x64.zip
+          cp dist/VCK-MC-win-x64.zip dist/CCK-MC-win-x64.zip
           version="${{ needs.desktop.outputs.version }}"
           notes="VCK Desktop v$version build $GITHUB_RUN_NUMBER. Development only. Optional read-only LAN server uses unencrypted HTTP. Development build from commit $BUILD_SHA. Build and synthetic self-test passed. Not validated for production; anonymized test data only. Web module paused."
           if gh release view desktop-dev >/dev/null 2>&1; then
             test "$(gh release view desktop-dev --json isDraft,isPrerelease --jq '.isDraft == false and .isPrerelease == true')" = true
-            gh release upload desktop-dev dist/CCK-MC-win-x64.zip --clobber
+            gh release upload desktop-dev dist/VCK-MC-win-x64.zip dist/CCK-MC-win-x64.zip --clobber
             gh release edit desktop-dev --title "VCK-METROLOGY CENTER – Desktop DEV v$version" --notes "$notes" --prerelease
           else
-            gh release create desktop-dev dist/CCK-MC-win-x64.zip --target "$BUILD_SHA" --title "VCK-METROLOGY CENTER – Desktop DEV v$version" --notes "$notes" --prerelease
+            gh release create desktop-dev dist/VCK-MC-win-x64.zip dist/CCK-MC-win-x64.zip --target "$BUILD_SHA" --title "VCK-METROLOGY CENTER – Desktop DEV v$version" --notes "$notes" --prerelease
+          fi
+) { throw 'Expected major.minor version' }
+          "value=$version" >> $env:GITHUB_OUTPUT
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - run: dotnet run --project "src/VCK-METROLOGY CENTER.Import" --configuration Release -- self-test
+      - run: dotnet publish "src/VCK-METROLOGY CENTER.Desktop/VCK-METROLOGY CENTER.Desktop.csproj" -c Release -r win-x64 --self-contained true -o publish
+      - name: Bundle server only in the desktop-dev package
+        run: dotnet publish "src/VCK-METROLOGY CENTER.DevServer" -c Release -r win-x64 --self-contained true -o publish/DEV-Server
+      - name: Test packaged DEV server and launcher syntax
+        shell: powershell
+        run: |
+          & './publish/DEV-Server/VCK-METROLOGY CENTER.DevServer.exe' --self-test
+          if ($LASTEXITCODE -ne 0) { throw 'DEV server self-test failed' }
+          $cmd = Get-Content -Raw -LiteralPath 'Spustit_VCK-METROLOGY CENTER_DEV.cmd'
+          $body = ($cmd -split '(?m)^# CCKMC-START\r?\n',2)[1]
+          if (!$body) { throw 'Launcher script missing' }
+          [void][scriptblock]::Create($body)
+      - name: Desktop layout smoke test
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath (Join-Path $PWD 'publish/VCK-METROLOGY CENTER.exe') -ArgumentList '--layout-self-test' -PassThru
+          if (!$p.WaitForExit(60000)) { $p.Kill(); throw 'Desktop layout test timed out' }
+          if ($p.ExitCode -ne 0) { if (Test-Path publish/layout-test-error.txt) { Get-Content publish/layout-test-error.txt }; throw 'Desktop layout test failed' }
+      - shell: pwsh
+        run: |
+          if (!(Test-Path -LiteralPath "publish/VCK-METROLOGY CENTER.exe")) { throw 'Missing desktop application' }
+          # Keep the existing desktop-dev asset and apphost alias for installed launchers.
+          Copy-Item -LiteralPath "publish/VCK-METROLOGY CENTER.exe" -Destination publish/CCK-MC.exe
+          Copy-Item -LiteralPath "Spustit_VCK-METROLOGY CENTER_DEV.cmd" -Destination publish/
+          Compress-Archive -Path publish/* -DestinationPath VCK-MC-win-x64.zip
+          Get-FileHash VCK-MC-win-x64.zip -Algorithm SHA256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VCK-MC-win-x64
+          path: VCK-MC-win-x64.zip
+          if-no-files-found: error
+  publish-dev:
+    needs: desktop
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      BUILD_SHA: ${{ github.sha }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: VCK-MC-win-x64
+          path: dist
+      - name: Publish latest successful main build
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "$(gh api "repos/$GH_REPO/git/ref/heads/main" --jq .object.sha)" != "$BUILD_SHA" ]; then
+            echo "Newer main commit exists; skipping stale build."
+            exit 0
+          fi
+          unzip -tq dist/VCK-MC-win-x64.zip
+          sha256sum dist/VCK-MC-win-x64.zip
+          version="${{ needs.desktop.outputs.version }}"
+          notes="VCK Desktop v$version build $GITHUB_RUN_NUMBER. Development only. Optional read-only LAN server uses unencrypted HTTP. Development build from commit $BUILD_SHA. Build and synthetic self-test passed. Not validated for production; anonymized test data only. Web module paused."
+          if gh release view desktop-dev >/dev/null 2>&1; then
+            test "$(gh release view desktop-dev --json isDraft,isPrerelease --jq '.isDraft == false and .isPrerelease == true')" = true
+            gh release upload desktop-dev dist/VCK-MC-win-x64.zip dist/CCK-MC-win-x64.zip --clobber
+            gh release edit desktop-dev --title "VCK-METROLOGY CENTER – Desktop DEV v$version" --notes "$notes" --prerelease
+          else
+            gh release create desktop-dev dist/VCK-MC-win-x64.zip --target "$BUILD_SHA" --title "VCK-METROLOGY CENTER – Desktop DEV v$version" --notes "$notes" --prerelease
           fi
