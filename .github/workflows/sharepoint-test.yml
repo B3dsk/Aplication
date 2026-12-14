@@ -15,6 +15,37 @@ jobs:
           dotnet-version: '10.0.x'
       - name: Publish isolated test build
         run: dotnet publish src/CCK-MC.Desktop/CCK-MC.Desktop.csproj -c Release -r win-x64 --self-contained true -o out/sharepoint-test
+      - name: Audit NuGet dependencies
+        shell: pwsh
+        run: |
+          dotnet list src/CCK-MC.Desktop/CCK-MC.Desktop.csproj package --vulnerable --include-transitive --format json > audit.json
+          if ($LASTEXITCODE -ne 0) { throw 'Dependency audit failed' }
+          $audit = Get-Content audit.json -Raw | ConvertFrom-Json
+          foreach ($project in $audit.projects) {
+            foreach ($framework in $project.frameworks) {
+              foreach ($package in @($framework.topLevelPackages) + @($framework.transitivePackages)) {
+                if ($package.vulnerabilities) { throw "Vulnerable dependency: $($package.id)" }
+              }
+            }
+          }
+      - name: Defender scan and signature inventory
+        shell: pwsh
+        run: |
+          $target = (Resolve-Path out/sharepoint-test).Path
+          $status = Get-MpComputerStatus
+          if (!$status.AntivirusEnabled) { throw 'Defender unavailable' }
+          Update-MpSignature -ErrorAction Stop
+          Start-MpScan -ScanType CustomScan -ScanPath $target -ErrorAction Stop
+          if (Get-MpThreatDetection | Where-Object { ($_.Resources -join ' ') -like "*$target*" }) { throw 'Threat detection in build output' }
+          Get-ChildItem $target -Recurse -File | Where-Object Extension -in '.exe','.dll' | ForEach-Object {
+            [pscustomobject]@{File=$_.FullName.Substring($target.Length); SHA256=(Get-FileHash $_.FullName).Hash; Signature=(Get-AuthenticodeSignature $_.FullName).Status.ToString()}
+          } | ConvertTo-Json -Depth 4 | Set-Content out/sharepoint-test/integrity.json
+      - name: Desktop self-test
+        shell: pwsh
+        run: |
+          $p = Start-Process out/sharepoint-test/CCK-MC.exe -ArgumentList '--layout-self-test' -PassThru
+          if (!$p.WaitForExit(120000)) { $p.Kill(); throw 'Self-test timeout' }
+          if ($p.ExitCode -ne 0) { throw "Self-test failed: $($p.ExitCode)" }
       - uses: actions/upload-artifact@v4
         with:
           name: VCK-MC-SharePoint-DEV
