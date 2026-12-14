@@ -162,7 +162,7 @@ internal sealed partial class MainWindow
         if(!testMode)syncTimer.Start();
         Put(syncCard,Note("Prehľad načítaný: "+DateTime.Now.ToString("dd.MM.yyyy HH:mm:ss")));
         var syncActions=new FlowLayoutPanel{AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,WrapContents=true};
-        syncActions.Controls.Add(ActionButton("Obnoviť údaje",async()=>{if(IsAdmin){var latest=LatestSharedSnapshot();if(latest!=null){await LoadSharedSnapshot(latest.FullName);return;}}Navigate("Dashboard");}));
+        syncActions.Controls.Add(ActionButton("Obnoviť údaje",()=>{Navigate("Dashboard");return Task.CompletedTask;}));
         if(IsAdmin)syncActions.Controls.Add(ActionButton("Správa synchronizácie",()=>{Navigate("Databáza");return Task.CompletedTask;}));
         Put(syncCard,syncActions);
         Put(stack,syncCard);
