@@ -11,7 +11,7 @@ internal static class StartupBrand
     internal const string DataFolder="VCK-MC";
     const string Channel="DEV";
 #endif
-    internal static string Version=>typeof(StartupBrand).Assembly.GetName().Version!.ToString(2);
+    internal static string Version=>typeof(StartupBrand).Assembly.GetName().Version!.ToString(3);
     internal static readonly Color Ink=Color.FromArgb(8,27,65);
     internal static readonly Color Blue=Color.FromArgb(24,78,185);
 
