@@ -92,7 +92,7 @@ internal static partial class LocalRecords
         Track(db,tx,new Change(Identify(db,tx,asset),Document:doc),false);
     }
 
-    // Read legacy flat files and daily folders; do not follow arbitrary subdirectories.
+    // Read legacy flat files and UTC daily folders; do not follow arbitrary subdirectories.
     static IEnumerable<string> ExchangeFiles(string folder,string pattern)
     {
         foreach(var file in Directory.EnumerateFiles(folder,pattern))yield return file;
