@@ -43,4 +43,16 @@ V režime DEV musí správca na každom počítači otvoriť správu synchroniz�
 2. Všetky pracoviská musia mať zhodné ID, oddelenie a sériové číslo meradla. Od tejto verzie sa pri ukladaní vytvára lokálny záznam na prenos aj počas vypnutej výmeny. Po zapnutí sa prenesú aj tieto čakajúce záznamy. Historické kalibrácie a dokumenty uložené pred nasadením sa spätne neexportujú.
 3. Na výmenu slúži `Sync/Records-v1`. Správca a dielňa odosielajú aj prijímajú, oddelenie iba prijíma svoje údaje. Dáta a prílohy v priečinku nie sú šifrované. Používajte výhradne anonymizované testovacie údaje a obmedzte prístup k priečinku. SHA-256 kontroluje obsah, neoveruje odosielateľa.
 4. Pri súbežných úpravách rovnakej verzie alebo viacerých odlišných kalibráciách v rovnaký deň zostane lokálny stav zachovaný. Stavový riadok ukazuje počet a prvých päť dotknutých ID. Porovnajte na pracoviskách kartu, históriu a audit. Konflikty sa automaticky neprepisujú. Pri chýbajúcej väzbe systém skúsi prenos v nasledujúcom cykle znova.
-5. Prepojenie prílohy s kalibráciou kontroluje dátum, číslo certifikátu, výsledok aj vykonávateľa. Príjem a výdaj touto výmenou zatiaľ neprechádzajú.
+5. Prepojenie prílohy s kalibráciou kontroluje dátum, číslo certifikátu, výsledok aj vykonávateľa.
+
+## Príjem a výdaj na viacerých počítačoch
+
+Po zapnutí výmeny záznamov používajú roly Administrátor a Dielňa aj priečinok `Sync/Receipts-v1`. Prenášajú sa nové príjmy, úpravy hlavičky, prechody stavov, storná a výdaje po jednotlivých meradlách. Súčasťou sú mená, poznámky a čas operácie. V DEV používajte výlučne anonymizované údaje. Kontrolný súčet nezaručuje identitu odosielateľa.
+
+- Ak chýba niektoré meradlo, nezaloží sa neúplný príjem. Pri chýbajúcej kalibrácii počká príslušná operácia. Po doplnení údajov sa prenos opakuje automaticky.
+- Staršie identické príjmy na oboch pracoviskách môžu pokračovať novou operáciou. Samotné staré záznamy sa spätne neodosielajú. Ak jednému pracovisku chýba história, správca môže po zálohovaní oboch databáz použiť **Načítať spoločnú zálohu**. Táto funkcia prepne aktívnu evidenciu. Samostatné lokálne zmeny nezlúči.
+- Pri nezávislom vytvorení rovnakého čísla alebo rozdielnych zmenách tej istej verzie skontrolujte čísla príjmov v stavovom riadku. Porovnajte na oboch pracoviskách kartu, históriu a audit. Konflikty sa neprepisujú automaticky.
+
+## Firemný počítač bez správcovských práv
+
+Desktopové EXE používa úroveň `asInvoker`. Spúšťač a predvolená lokálna evidencia používajú profil prihláseného používateľa. Nastavenie spoločného priečinka a zapnutie výmeny vyžaduje rolu Administrátor vo VCK v príslušnom používateľskom profile. Na každodenný príjem a výdaj stačí rola Dielňa a oprávnenia na čítanie, vytváranie a premenovanie súborov v spoločnom priečinku. Mobilný DEV server na túto výmenu nie je potrebný. Firemné pravidlá pre spúšťanie aplikácií a prístup do siete spravuje IT.

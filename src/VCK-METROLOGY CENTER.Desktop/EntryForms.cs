@@ -36,9 +36,14 @@ internal sealed partial class MainWindow
                 var result=await Task.Run(()=>LocalRecords.SyncNewInstruments(path,folder,role,department));
                 var affected=new HashSet<string>();
                 var updates=extended?await Task.Run(()=>LocalRecords.SyncChanges(path,folder,role,department,affected)):default;
+                var receiptNumbers=new HashSet<string>();
+                var receipts=extended&&CanWrite?await Task.Run(()=>LocalRecords.SyncReceipts(path,folder,role,receiptNumbers)):default;
                 if(IsDisposed)return;
-                if(result.Imported+updates.Imported>0){
-                    if(page is "Dashboard" or "Kalibrácie" or "Upozornenia" or "Certifikáty")Navigate(page);
+                if(receipts!=default)
+                    messages.Add($"Príjem a výdaj – prijaté operácie: {receipts.Imported}, konflikty alebo čakajúce väzby: {receipts.Conflicts}, chyby: {receipts.Errors}");
+                if(receiptNumbers.Count>0)messages.Add("Skontrolujte príjmy: "+string.Join(", ",receiptNumbers.Order().Take(5)));
+                if(result.Imported+updates.Imported+receipts.Imported>0){
+                    if(page is "Dashboard" or "Príjem / výdaj" or "Kalibrácie" or "Upozornenia" or "Certifikáty")Navigate(page);
                     else{
                         if(page=="Meradlá")LoadRows();
                         RefreshSidebarCounts();

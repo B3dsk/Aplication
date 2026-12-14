@@ -13,6 +13,10 @@ internal static partial class LocalRecords
     {
         Ensure(path);using var db=Open(path);using var tx=db.BeginTransaction();
         Exec(db,tx,"""
+        CREATE TABLE IF NOT EXISTS dev_receipt_changes(
+          digest TEXT PRIMARY KEY, number TEXT NOT NULL, outgoing INTEGER NOT NULL,
+          payload BLOB NOT NULL);
+        CREATE INDEX IF NOT EXISTS dev_receipt_number ON dev_receipt_changes(number);
         CREATE TABLE IF NOT EXISTS receipt_work(
           receipt_id INTEGER NOT NULL,instrument_id INTEGER NOT NULL,
           state TEXT NOT NULL CHECK(state IN ('received','internal','waiting','external','returned','ready','released','cancelled','review')),
@@ -68,16 +72,35 @@ internal static partial class LocalRecords
         "ready"=>["internal"],
         "review"=>["received","internal","waiting","ready"],
         _=>[]};
-    static void Event(SqliteConnection db,SqliteTransaction tx,long r,long i,string? old,string next,string reason)
-        =>Exec(db,tx,"INSERT INTO receipt_work_event(receipt_id,instrument_id,occurred_at,actor,old_state,new_state,reason) VALUES($r,$i,$t,$a,$o,$n,$why)",("$r",r),("$i",i),("$t",DateTimeOffset.UtcNow.ToString("O")),("$a",SessionActor),("$o",old),("$n",next),("$why",reason));
+    static void Event(SqliteConnection db,SqliteTransaction tx,long r,long i,string? old,string next,string reason,ReceiptDelta delta)
+        =>Exec(db,tx,"INSERT INTO receipt_work_event(receipt_id,instrument_id,occurred_at,actor,old_state,new_state,reason) VALUES($r,$i,$t,$a,$o,$n,$why)",("$r",r),("$i",i),("$t",delta.At.ToString("O")),("$a",delta.Actor),("$o",old),("$n",next),("$why",reason));
     internal static string AddReceipt(string path,ReceiptInput x)
     {
+        EnsureReceipts(path);using var db=Open(path);using var tx=db.BeginTransaction();
+        if(x.Assets.Length is <1 or >100)throw new InvalidDataException("Vyberte 1 až 100 rôznych meradiel.");
+        var year=x.Date.Year;
+        Exec(db,tx,"INSERT OR IGNORE INTO receipt_sequence(year,next_number) VALUES($y,1)",("$y",year));
+        long seq=Convert.ToInt64(Scalar(db,tx,"SELECT next_number FROM receipt_sequence WHERE year=$y",("$y",year)));
+        string number;
+        do{number=$"{year}-{seq++:D6}";}while(Convert.ToInt64(Scalar(db,tx,"SELECT COUNT(*) FROM receipt WHERE receipt_number=$n",("$n",number)))>0);
+        Exec(db,tx,"UPDATE receipt_sequence SET next_number=$n WHERE year=$y",("$n",seq),("$y",year));
+        var delta=new ReceiptDelta(number,"",0,SessionActor,DateTimeOffset.UtcNow,
+            Create:x,Assets:x.Assets.Select(a=>Identify(db,tx,a)).ToArray());
+        ApplyReceipt(db,tx,delta);
+        tx.Commit();return number;
+    }
+    static void InsertReceipt(SqliteConnection db,SqliteTransaction tx,ReceiptDelta delta,ReceiptInput x)
+    {
+        var number=delta.Number;
+        if(!System.Text.RegularExpressions.Regex.IsMatch(number,@"^[0-9]{4}-[0-9]{6,12}\z")||
+           !number.StartsWith(x.Date.Year.ToString(System.Globalization.CultureInfo.InvariantCulture)+"-",StringComparison.Ordinal)||
+           delta.Assets==null||!delta.Assets.SequenceEqual(x.Assets.Select(a=>Identify(db,tx,a))))
+            throw new InvalidDataException("Nezhoduje sa príjem alebo identita meradla.");
         Required(x.Handed,"Odovzdal");Required(x.Received,"Prevzal");Required(x.Action,"Požadovaný úkon");Required(x.Condition,"Stav pri príjme");
         if(!ReceiptActions.Contains(x.Action)||!IntakeConditions.Contains(x.Condition))throw new InvalidDataException("Neplatný úkon alebo stav.");
         if(x.Action=="Iné"&&string.IsNullOrWhiteSpace(x.Notes))throw new InvalidDataException("Popíšte iný úkon.");
         if(x.Date>DateOnly.FromDateTime(DateTime.Today)||x.Date.Year<1900)throw new InvalidDataException("Neplatný dátum príjmu.");
         if(x.Assets.Length<1||x.Assets.Length>100||x.Assets.Distinct(StringComparer.OrdinalIgnoreCase).Count()!=x.Assets.Length)throw new InvalidDataException("Vyberte 1 až 100 rôznych meradiel.");
-        EnsureReceipts(path);using var db=Open(path);using var tx=db.BeginTransaction();
         var rows=new List<DataRow>();
         foreach(var asset in x.Assets)
         {
@@ -90,12 +113,6 @@ internal static partial class LocalRecords
         }
         var dept=Long(rows[0],"department_id");
         if(rows.Any(r=>Long(r,"department_id")!=dept))throw new InvalidDataException("Jeden príjem musí patriť jednému oddeleniu.");
-        var year=x.Date.Year;
-        Exec(db,tx,"INSERT OR IGNORE INTO receipt_sequence(year,next_number) VALUES($y,1)",("$y",year));
-        long seq=Convert.ToInt64(Scalar(db,tx,"SELECT next_number FROM receipt_sequence WHERE year=$y",("$y",year)));
-        string number;
-        do{number=$"{year}-{seq++:D6}";}while(Convert.ToInt64(Scalar(db,tx,"SELECT COUNT(*) FROM receipt WHERE receipt_number=$n",("$n",number)))>0);
-        Exec(db,tx,"UPDATE receipt_sequence SET next_number=$n WHERE year=$y",("$n",seq),("$y",year));
         Exec(db,tx,"INSERT INTO receipt(receipt_number,received_on,department_id,handed_by,instrument_name,quantity,manufacturer_type,requested_action,intake_condition,damage_notes,received_by,workflow_state,notes,source_row) VALUES($n,$date,$d,$h,$name,$q,$m,$action,$condition,$damage,$by,'V dielni',$notes,0)",
             ("$n",number),("$date",Day(x.Date)),("$d",dept),("$h",x.Handed.Trim()),("$name",string.Join(", ",rows.Select(r=>Str(r,"name")).Distinct())),("$q",rows.Count),("$m",string.Join(", ",rows.Select(r=>Str(r,"manufacturer")+" "+Str(r,"model")).Distinct())),("$action",x.Action),("$condition",x.Condition),("$damage",x.Damage),("$by",x.Received.Trim()),("$notes",x.Notes));
         long receipt=Convert.ToInt64(Scalar(db,tx,"SELECT last_insert_rowid()"));
@@ -104,9 +121,9 @@ internal static partial class LocalRecords
             long id=Long(row,"id");
             Exec(db,tx,"INSERT INTO receipt_instrument VALUES($r,$i)",("$r",receipt),("$i",id));
             Exec(db,tx,"INSERT INTO receipt_work(receipt_id,instrument_id,state) VALUES($r,$i,'received')",("$r",receipt),("$i",id));
-            Event(db,tx,receipt,id,null,"received","Príjem");
+            Event(db,tx,receipt,id,null,"received","Príjem",delta);
         }
-        Audit(db,tx,"receipt",number,"create",null,x);tx.Commit();return number;
+        Audit(db,tx,"receipt",number,"create",null,x);
     }
     static void UpdateReceiptHeader(SqliteConnection db,SqliteTransaction tx,long receipt)
     {
@@ -130,31 +147,55 @@ internal static partial class LocalRecords
     }
     internal static void TransitionReceipt(string path,long receipt,long instrument,long revision,string next,string reason,long? calibration)
     {
-        Required(reason,"Poznámka / dôvod");
         EnsureReceipts(path);using var db=Open(path);using var tx=db.BeginTransaction();
+        var row=Item(db,tx,receipt,instrument);
+        CheckRevision(row,revision);
+        var delta=NextDelta(db,tx,receipt,row) with{Transition=new(next,reason,next=="ready"?CalibrationKey(db,tx,instrument,calibration):null)};
+        ApplyReceipt(db,tx,delta);
+        tx.Commit();
+    }
+    static void StoreTransitionReceipt(SqliteConnection db,SqliteTransaction tx,ReceiptDelta delta,long receipt,long instrument,long revision,string next,string reason,long? calibration)
+    {
+        Required(reason,"Poznámka / dôvod");
         var row=Item(db,tx,receipt,instrument);CheckRevision(row,revision);var old=Str(row,"state");
         if(!NextReceiptStates(old).Contains(next))throw new InvalidOperationException("Nepovolená zmena stavu.");
         if(next=="ready")ValidateCalibration(db,tx,row,calibration);
         Exec(db,tx,"UPDATE receipt_work SET state=$s,revision=revision+1,calibration_id=CASE WHEN $s='ready' THEN $c ELSE calibration_id END WHERE receipt_id=$r AND instrument_id=$i",("$s",next),("$c",calibration),("$r",receipt),("$i",instrument));
-        Event(db,tx,receipt,instrument,old,next,reason);
+        Event(db,tx,receipt,instrument,old,next,reason,delta);
         UpdateReceiptHeader(db,tx,receipt);
-        Audit(db,tx,"receipt",Str(row,"receipt_number"),"transition",Snapshot(row),new{instrument,next,reason,calibration});tx.Commit();
+        Audit(db,tx,"receipt",Str(row,"receipt_number"),"transition",Snapshot(row),new{instrument,next,reason,calibration});
     }
     internal static void EditReceipt(string path,long receipt,long instrument,long revision,string handed,string received,string condition,string damage,string notes,string reason)
     {
-        Required(handed,"Odovzdal");Required(received,"Prevzal");Required(condition,"Stav pri príjme");Required(reason,"Dôvod zmeny");
         EnsureReceipts(path);using var db=Open(path);using var tx=db.BeginTransaction();
+        var row=Item(db,tx,receipt,instrument);
+        CheckRevision(row,revision);
+        var delta=NextDelta(db,tx,receipt,row) with{Header=new(handed,received,condition,damage,notes,reason)};
+        ApplyReceipt(db,tx,delta);
+        tx.Commit();
+    }
+    static void StoreEditReceipt(SqliteConnection db,SqliteTransaction tx,ReceiptDelta delta,long receipt,long instrument,long revision,string handed,string received,string condition,string damage,string notes,string reason)
+    {
+        Required(handed,"Odovzdal");Required(received,"Prevzal");Required(condition,"Stav pri príjme");Required(reason,"Dôvod zmeny");
         var item=Item(db,tx,receipt,instrument);CheckRevision(item,revision);
         if(Convert.ToInt64(Scalar(db,tx,"SELECT COUNT(*) FROM receipt_work WHERE receipt_id=$r AND state IN ('released','cancelled')",("$r",receipt)))>0)throw new InvalidOperationException("Príjem s uzavretou položkou už nemožno bežne upravovať.");
         using var prior=ReceiptQuery(db,tx,"SELECT * FROM receipt WHERE id=$r",("$r",receipt));
         Exec(db,tx,"UPDATE receipt SET handed_by=$h,received_by=$b,intake_condition=$c,damage_notes=$d,notes=$n WHERE id=$r",("$h",handed),("$b",received),("$c",condition),("$d",damage),("$n",notes),("$r",receipt));
         Exec(db,tx,"UPDATE receipt_work SET revision=revision+1 WHERE receipt_id=$r",("$r",receipt));
-        Audit(db,tx,"receipt",Str(item,"receipt_number"),"edit",Snapshot(prior.Rows[0]),new{handed,received,condition,damage,notes,reason});tx.Commit();
+        Audit(db,tx,"receipt",Str(item,"receipt_number"),"edit",Snapshot(prior.Rows[0]),new{handed,received,condition,damage,notes,reason});
     }
     internal static void ReleaseReceipt(string path,long receipt,long instrument,long revision,DateOnly date,string issued,string returned,string note,bool acknowledge)
     {
-        Required(issued,"Vydal");Required(returned,"Prevzal späť");
         EnsureReceipts(path);using var db=Open(path);using var tx=db.BeginTransaction();
+        var row=Item(db,tx,receipt,instrument);
+        CheckRevision(row,revision);
+        var delta=NextDelta(db,tx,receipt,row) with{Release=new(date,issued,returned,note,acknowledge,Str(row,"metrological_state"))};
+        ApplyReceipt(db,tx,delta);
+        tx.Commit();
+    }
+    static void StoreReleaseReceipt(SqliteConnection db,SqliteTransaction tx,ReceiptDelta delta,long receipt,long instrument,long revision,DateOnly date,string issued,string returned,string note,bool acknowledge)
+    {
+        Required(issued,"Vydal");Required(returned,"Prevzal späť");
         var row=Item(db,tx,receipt,instrument);CheckRevision(row,revision);
         if(Str(row,"state")!="ready")throw new InvalidOperationException("Najprv nastavte stav Pripravené na výdaj.");
         if(date>DateOnly.FromDateTime(DateTime.Today)||string.CompareOrdinal(Day(date),Str(row,"received_on"))<0)throw new InvalidDataException("Neplatný dátum výdaja.");
@@ -165,9 +206,9 @@ internal static partial class LocalRecords
         bool risk=state!="valid"||due==null||due.Value<date;
         if(risk&&(!acknowledge||string.IsNullOrWhiteSpace(note)))throw new InvalidDataException("Potvrďte obmedzenie / NEPOUŽÍVAŤ a uveďte dôvod výdaja.");
         Exec(db,tx,"UPDATE receipt_work SET state='released',revision=revision+1,released_on=$d,released_by=$b,returned_to=$to,release_state=$s,release_note=$n WHERE receipt_id=$r AND instrument_id=$i",("$d",Day(date)),("$b",issued),("$to",returned),("$s",state),("$n",note),("$r",receipt),("$i",instrument));
-        Event(db,tx,receipt,instrument,"ready","released",note);
+        Event(db,tx,receipt,instrument,"ready","released",note,delta);
         UpdateReceiptHeader(db,tx,receipt);
-        Audit(db,tx,"receipt",Str(row,"receipt_number"),"release",Snapshot(row),new{instrument,date,issued,returned,note,state,acknowledge,cal});tx.Commit();
+        Audit(db,tx,"receipt",Str(row,"receipt_number"),"release",Snapshot(row),new{instrument,date,issued,returned,note,state,acknowledge,cal});
     }
     internal static void VerifyReceipts()
     {
@@ -178,6 +219,7 @@ internal static partial class LocalRecords
             AddInstrument(path,a);AddInstrument(path,a with{Asset="R-2"});
             var today=DateOnly.FromDateTime(DateTime.Today);
             var input=new ReceiptInput(["R-1","R-2"],today,"Demo","Demo","Interná kalibrácia","Bez zjavného poškodenia","","");
+            VerifyReceiptExchange(dir,a,input);
             AddReceipt(path,input);
             bool Rejected(Action action){try{action();return false;}catch(InvalidOperationException){return true;}catch(InvalidDataException){return true;}}
             if(!Rejected(()=>AddReceipt(path,input)))throw new Exception("Duplicate open receipt accepted.");

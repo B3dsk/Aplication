@@ -209,7 +209,7 @@ internal sealed partial class MainWindow
             }finally{busy=false;}
         }));
         Put(stack,Heading("Výmena záznamov medzi počítačmi (DEV)"));
-        Put(stack,Note("Prenos úprav, kalibrácií a príloh vrátane PDF. Zapnite na každom pracovisku len pre anonymizované testovacie dáta."));
+        Put(stack,Note("Prenos úprav, kalibrácií, príloh vrátane PDF a operácií príjmu a výdaja. Zapnite na každom pracovisku len pre anonymizované testovacie dáta."));
         var active=ExchangeEnabled(syncFolder,Database);
         Put(stack,ActionButton(active?"Vypnúť výmenu záznamov":"Zapnúť výmenu záznamov",()=>{
             CheckDataIdle();
@@ -217,7 +217,7 @@ internal sealed partial class MainWindow
             else{
                 var folder=RequireSyncFolder();
                 if(!File.Exists(Database))throw new InvalidOperationException("Najprv načítajte evidenciu meradiel.");
-                if(UiLanguage.Message(this,"Zdieľať aj doteraz zaznamenané zmeny a obsah príloh z tejto verzie? Súbory budú čitateľné pre každého s prístupom k priečinku.\r\n"+folder,
+                if(UiLanguage.Message(this,"Zdieľať aj zaznamenané zmeny, prílohy a operácie príjmu a výdaja vrátane mien? Súbory budú čitateľné pre každého s prístupom k priečinku.\r\n"+folder,
                     "Výmena záznamov (DEV)",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return Task.CompletedTask;
                 AtomicText(ExchangeFlag,ExchangeKey(folder,Database));
             }

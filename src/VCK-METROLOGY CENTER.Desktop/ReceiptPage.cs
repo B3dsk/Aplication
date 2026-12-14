@@ -2,7 +2,7 @@ using System.Data;
 namespace CckMc.Desktop;
 internal sealed partial class MainWindow
 {
-    string receiptFilter="Otvorené";
+    string receiptFilter="Otvorené",receiptSearch="";
     void ReceiptPage(TableLayoutPanel stack)
     {
         Put(stack,Note("Prijatie, spracovanie a výdaj jednotlivých meradiel. Vyberte položku a vykonajte požadovaný úkon."));
@@ -28,7 +28,7 @@ internal sealed partial class MainWindow
         if(orphan.Rows.Count>0)Put(stack,Note("Pozor: "+orphan.Rows.Count+" importovaných príjmov má nesúlad počtu a väzieb. Vyžadujú ručné overenie."));
         var filter=new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList,Width=200};
         filter.Items.AddRange(["Otvorené","Všetky","Vydané / stornované"]);filter.SelectedItem=receiptFilter;UiLanguage.Choice(filter);
-        var searchBox=new TextBox{PlaceholderText="Číslo príjmu, ID alebo názov",Width=250};
+        var searchBox=new TextBox{Text=receiptSearch,PlaceholderText="Číslo príjmu, ID alebo názov",Width=250};
         var filtersRow=new FlowLayoutPanel{AutoSize=true,WrapContents=true};filtersRow.Controls.Add(filter);filtersRow.Controls.Add(searchBox);Put(stack,filtersRow);
         var data=all.Copy();data.Columns.Add("Stav",typeof(string));data.Columns.Add("Metrologický stav",typeof(string));
         foreach(DataRow r in data.Rows){r["Stav"]=LocalRecords.ReceiptState(Convert.ToString(r["code"])??"");r["Metrologický stav"]=MetroText(Convert.ToString(r["metro"])??"");}
@@ -41,7 +41,8 @@ internal sealed partial class MainWindow
             receiptFilter=Convert.ToString(filter.SelectedItem)??"Otvorené";
             string status=receiptFilter=="Otvorené"?"code NOT IN ('released','cancelled')":receiptFilter=="Vydané / stornované"?"code IN ('released','cancelled')":"1=1";
             // Literal substring matching avoids DataView expression metacharacters.
-            var raw=searchBox.Text.Trim();
+            receiptSearch=searchBox.Text;
+            var raw=receiptSearch.Trim();
             data.DefaultView.RowFilter=status;
             if(raw.Length>0){
                 var keys=data.AsEnumerable().Where(r=>new[]{"Číslo príjmu","ID meradla","Meradlo"}.Any(k=>(Convert.ToString(r[k])??"").Contains(raw,StringComparison.CurrentCultureIgnoreCase))).Select(r=>$"(rid={r["rid"]} AND iid={r["iid"]})").ToArray();
