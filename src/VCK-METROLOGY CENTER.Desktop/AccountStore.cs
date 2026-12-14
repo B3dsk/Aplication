@@ -96,6 +96,16 @@ internal sealed class AccountStore(string path)
         Exec(db,tx,"UPDATE account SET department=$d,active=$a WHERE name_key=$k",("$d",u.Department),("$a",u.Active?1:0),("$k",Key(target)));
         Audit(db,tx,actor,"update",old,u);tx.Commit();
     }
+    internal void DeleteInactive(string actor,string target)
+    {
+        using var db=Open();using var tx=db.BeginTransaction();
+        var manager=Find(db,tx,actor);
+        if(manager is not {Active:true,Role:"admin"})throw new UnauthorizedAccessException("Odstránenie účtu je iba pre administrátora.");
+        var old=Find(db,tx,target)??throw new InvalidDataException("Účet neexistuje.");
+        if(old.Role=="admin"||Key(actor)==Key(target)||old.Active)throw new InvalidOperationException("Najprv deaktivujte účet. Administrátora nemožno odstrániť.");
+        Exec(db,tx,"DELETE FROM account WHERE name_key=$k",("$k",Key(target)));
+        Audit(db,tx,actor,"delete_account",old,old);tx.Commit();
+    }
     static void ReplaceSecret(SqliteConnection db,SqliteTransaction tx,AppUser u,string secret)
     {
         ValidateSecret(secret);var salt=RandomNumberGenerator.GetBytes(32);
@@ -133,6 +143,8 @@ internal sealed class AccountStore(string path)
             if(s.Authenticate("DemoDepartment",pass)!=null||s.Authenticate("DemoDepartment","New synthetic phrase 2026")==null)throw new Exception("Password reset regression.");
             s.Update("DemoAdmin","DemoDepartment","Demo B",false);
             if(s.Authenticate("DemoDepartment","New synthetic phrase 2026")!=null)throw new Exception("Inactive login accepted.");
+            s.DeleteInactive("DemoAdmin","DemoDepartment");
+            if(s.Current("DemoDepartment")!=null)throw new Exception("Account deletion regression.");
             var initial=new AccountStore(Path.Combine(dir,"initial.db"));initial.Bootstrap("admin","admin",initialDev:true);
             if(initial.Authenticate("admin","admin")==null)throw new Exception("Initial login regression.");
             initial.Change("admin","admin","New initial test phrase");
