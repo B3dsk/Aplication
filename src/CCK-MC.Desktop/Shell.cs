@@ -11,7 +11,7 @@ internal sealed partial class MainWindow
     readonly Panel surface=new(){Dock=DockStyle.Fill,AutoScroll=true,BackColor=Workspace};
     readonly Dictionary<string,Button> navButtons=new();
     string page="Dashboard";
-    readonly string[] pages=["Dashboard","Upozornenia","Meradlá","Kalibrácie","Certifikáty","Príjem / výdaj","Oddelenia","Nastavenia"];
+    readonly string[] pages=["Dashboard","Upozornenia","Meradlá","Kalibrácie","Externé kalibrácie","Certifikáty","Príjem / výdaj","Oddelenia","Nastavenia"];
     void BuildShell()
     {
         shell.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,190));
@@ -29,7 +29,7 @@ internal sealed partial class MainWindow
     void Navigate(string target)
     {
         if(busy&&target!=page)return;
-        if(!CanOpen(target)){UiLanguage.Message(this,"Na tento modul nemáte oprávnenie.","CCK-MC",MessageBoxButtons.OK,MessageBoxIcon.Warning);return;}
+        if((target=="Externé kalibrácie"&&!IsAdmin)||!CanOpen(target)){UiLanguage.Message(this,"Na tento modul nemáte oprávnenie.","CCK-MC",MessageBoxButtons.OK,MessageBoxIcon.Warning);return;}
         page=target;
         RefreshSidebar();
         tools.Visible=page=="Meradlá";
@@ -46,6 +46,7 @@ internal sealed partial class MainWindow
             {
                 case "Dashboard": Dashboard(stack);break;
                 case "Kalibrácie": CalibrationPage(stack);break;
+                case "Externé kalibrácie": ExternalCalibrationPage(stack);break;
                 case "Príjem / výdaj": ReceiptPage(stack);break;
                 case "Certifikáty": CertificatePage(stack);break;
                 case "Oddelenia": ReadPage(stack,"SELECT d.name AS 'Oddelenie',COUNT(i.id) AS 'Počet meradiel' FROM department d LEFT JOIN instrument i ON i.department_id=d.id GROUP BY d.id ORDER BY d.name","Prehľad priradenia meradiel.");break;
