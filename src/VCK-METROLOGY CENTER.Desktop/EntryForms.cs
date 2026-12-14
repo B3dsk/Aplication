@@ -37,11 +37,11 @@ internal sealed partial class MainWindow
             finally{certificateScanWorking=false;}
         };
         mirrorTimer.Tick+=async(s,e)=>{
-            if(testMode||!CanWrite||busy||mirrorWorking||mailWorking||certificateScanWorking||IsDisposed||string.IsNullOrWhiteSpace(syncFolder)||!File.Exists(Database))return;
+            if(testMode||busy||mirrorWorking||mailWorking||certificateScanWorking||IsDisposed||string.IsNullOrWhiteSpace(syncFolder)||!File.Exists(Database))return;
             busy=true;
             try{
-                var path=Database;var folder=RequireSyncFolder();
-                var result=await Task.Run(()=>LocalRecords.SyncNewInstruments(path,folder));
+                var path=Database;var folder=syncFolder;var publish=CanWrite;
+                var result=await Task.Run(()=>LocalRecords.SyncNewInstruments(path,folder,publish));
                 if(!IsDisposed){if(page=="Meradlá")LoadRows();state.Text=result;}
             }catch(Exception ex){if(!IsDisposed)state.Text="Sync DEV: "+ex.Message;}
             finally{busy=false;}
