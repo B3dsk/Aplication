@@ -120,6 +120,12 @@ internal sealed partial class MainWindow
             row["Stav termínu"]=Convert.ToString(row[stateColumn])=="retired"?"Vyradené":CckMc.Program.DueState(due,today) switch{"overdue"=>"Po termíne","due30"=>"Do 30 dní","due60"=>"31–60 dní","in_date"=>"Nad 60 dní",_=>"Neurčený"};
         }
     }
+    FileInfo? LatestSharedSnapshot()
+    {
+        if(string.IsNullOrWhiteSpace(syncFolder))return null;
+        var backups=Path.Combine(syncFolder,"Backups");
+        return Directory.Exists(backups)?new DirectoryInfo(backups).GetFiles("VCK-MC-*.db").OrderByDescending(f=>f.Name,StringComparer.Ordinal).FirstOrDefault():null;
+    }
     void Dashboard(TableLayoutPanel stack)
     {
         var syncCard=WorkspaceCard();
@@ -127,15 +133,28 @@ internal sealed partial class MainWindow
         var configured=!string.IsNullOrWhiteSpace(syncFolder);
         var available=configured&&Directory.Exists(syncFolder);
         Put(syncCard,Note(!configured?"● Spoločné úložisko nie je nastavené.":available?"● OneDrive – lokálne dostupné, cloudová synchronizácia neoverená.":"● Spoločné úložisko nedostupné."));
-        if(available&&IsAdmin)
+        if(available)
         {
             var backups=Path.Combine(syncFolder,"Backups");
             var latest=Directory.Exists(backups)?new DirectoryInfo(backups).GetFiles("VCK-MC-*.db").OrderByDescending(f=>f.LastWriteTimeUtc).FirstOrDefault():null;
             Put(syncCard,Note(latest==null?"Spoločná záloha zatiaľ nie je dostupná.":"Najnovšia lokálne dostupná záloha: "+latest.LastWriteTime.ToString("dd.MM.yyyy HH:mm:ss")));
         }
+        var syncStatus=Note("Kontrola spoločnej zálohy každých 15 sekúnd.");
+        Put(syncCard,syncStatus);
+        var syncTimer=new System.Windows.Forms.Timer{Interval=15000};
+        void CheckSnapshot(){
+            if(busy||mirrorWorking||mailWorking||testMode)return;
+            try{
+                var latest=LatestSharedSnapshot();
+                syncStatus.Text=latest==null?"Spoločná záloha nie je dostupná.":"Dostupná záloha: "+latest.LastWriteTime.ToString("dd.MM.yyyy HH:mm:ss")+" — načítajte cez Obnoviť údaje.";
+            }catch(Exception){syncStatus.Text="Spoločné úložisko nedostupné.";}
+        }
+        syncTimer.Tick+=(s,e)=>CheckSnapshot();
+        syncCard.Disposed+=(s,e)=>syncTimer.Dispose();
+        if(!testMode)syncTimer.Start();
         Put(syncCard,Note("Prehľad načítaný: "+DateTime.Now.ToString("dd.MM.yyyy HH:mm:ss")));
         var syncActions=new FlowLayoutPanel{AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,WrapContents=true};
-        syncActions.Controls.Add(ActionButton("Obnoviť údaje",()=>{Navigate("Dashboard");return Task.CompletedTask;}));
+        syncActions.Controls.Add(ActionButton("Obnoviť údaje",async()=>{if(IsAdmin){var latest=LatestSharedSnapshot();if(latest!=null){await LoadSharedSnapshot(latest.FullName);return;}}Navigate("Dashboard");}));
         if(IsAdmin)syncActions.Controls.Add(ActionButton("Správa synchronizácie",()=>{Navigate("Databáza");return Task.CompletedTask;}));
         Put(syncCard,syncActions);
         Put(stack,syncCard);
