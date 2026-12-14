@@ -13,7 +13,7 @@ internal static class CertificateMatcher
 {
     internal const int MaximumFiles=100;
     const int MaxText=1_000_000;
-    static readonly Regex SerialLabel=new(@"(?<![\p{L}\p{N}])(?:serial\s*(?:number|no\.?|nr\.?)|sériové\s*číslo|výrobné\s*číslo|výrobní\s*číslo|seriennummer|serien[- ]?nr\.?|s\s*/\s*n)\s*[:#=]?\s*([A-Z0-9][A-Z0-9._/\-]{0,99})(?![A-Z0-9._/\-])",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant,TimeSpan.FromSeconds(2));
+    static readonly Regex SerialLabel=new(@"(?<![\p{L}\p{N}])(?:serial\s*(?:number|no\.?|nr\.?)|sériové\s*číslo|výrobné\s*číslo(?:\s*[,/]\s*evidenčné\s*číslo)?|výrobní\s*číslo(?:\s*[,/]\s*evidenční\s*číslo)?|seriennummer|serien[- ]?nr\.?|s\s*/\s*n)\s*[:#=]?\s*([A-Z0-9][A-Z0-9._/\-]{0,99})(?![A-Z0-9._/\-])",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant,TimeSpan.FromSeconds(2));
     static readonly Regex AssetLabel=new(@"(?<![\p{L}\p{N}])(?:asset\s*(?:id|number|no\.?)|maximo\s*(?:asset\s*)?(?:number|id)|id\s*meradla|id\s*měřidla)\s*[:#=]?\s*([A-Z0-9][A-Z0-9._/\-]{0,99})(?![A-Z0-9._/\-])",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant,TimeSpan.FromSeconds(2));
     static string Key(string value)=>value.Trim().Normalize().ToUpperInvariant();
     static string[] Values(Regex re,string text)=>re.Matches(text).Select(m=>Key(m.Groups[1].Value)).Distinct(StringComparer.Ordinal).ToArray();
@@ -87,6 +87,7 @@ internal static class CertificateMatcher
         BatchCandidate M(string text)=>Match("demo.pdf","HASH",text,assets);
         if(!M("Serial number: SN-123\nAsset ID: A-1").Automatic||M("Serial number: SN-1234").Asset!="A-2")throw new Exception("Exact serial match failed");
         if(M("Serial number: SN-123\nAsset ID: A-2").Automatic||M("Serial number: SN-123\nS/N: SN-1234").Automatic||M("Serial number: 456").Automatic||M("Certificate SN-123").Automatic||M("").Automatic)throw new Exception("Unsafe match accepted");
+        if(!M("Výrobné číslo, evidenčné číslo : SN-123, -").Automatic)throw new Exception("Combined serial label failed");
         if(M("Sériové číslo: SN-123").Asset!="A-1"||M("Seriennummer: SN-123").Asset!="A-1")throw new Exception("Multilingual match failed");
         if(Match("demo.pdf","HASH","S/N: SN-123",assets.Append(new BatchAsset("A-4","SN-123","valid")).ToArray()).Automatic)throw new Exception("Duplicate serial accepted");
         var builder=new UglyToad.PdfPig.Writer.PdfDocumentBuilder();
