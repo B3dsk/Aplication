@@ -79,7 +79,7 @@ internal sealed partial class MainWindow
         string? created=null;bool switched=false;
         try
         {
-            var folder=ValidateLocalDirectory(Path.Combine(DataDirectory,"dataset-"+Guid.NewGuid().ToString("N")));
+            var folder=ValidateLocalDirectory(Path.Combine(root,"dataset-"+Guid.NewGuid().ToString("N")));
             created=folder;
             var target=Path.Combine(folder,"VCK-MC.db");
             var result=await Task.Run(()=>CckMc.Program.ImportWorkbook(source,target));
