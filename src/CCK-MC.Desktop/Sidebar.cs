@@ -5,7 +5,7 @@ internal sealed partial class MainWindow
 {
     // These profiles customize navigation, not authorization. Only local DEV admin is active.
     sealed record MenuProfile(string[] Modules,bool QuickSummary);
-    static readonly string[] OptionalModules=["Upozornenia","Meradlá","Kalibrácie","Certifikáty","Príjem / výdaj","Oddelenia","Nastavenia"];
+    static readonly string[] OptionalModules=["Upozornenia","Meradlá","Kalibrácie","Externé kalibrácie","Certifikáty","Príjem / výdaj","Oddelenia","Nastavenia"];
     static readonly Color SideBackground=Color.FromArgb(234,241,247);
     readonly Dictionary<string,MenuProfile> menuProfiles=new(StringComparer.Ordinal);
     readonly System.Windows.Forms.Timer sidebarTimer=new(){Interval=60000};
@@ -20,7 +20,7 @@ internal sealed partial class MainWindow
     string MenuPath=>Path.Combine(root,"menu-profiles.json");
     static string[] AllowedMenu(string role)=>role switch{
         "admin"=>OptionalModules,
-        "workshop"=>OptionalModules.Where(x=>x!="Nastavenia").ToArray(),
+        "workshop"=>OptionalModules.Where(x=>x!="Nastavenia"&&x!="Externé kalibrácie").ToArray(),
         "department"=>["Upozornenia","Meradlá","Kalibrácie","Certifikáty"],
         _=>[]};
     static MenuProfile DefaultMenu(string role)=>role switch{
@@ -97,6 +97,7 @@ internal sealed partial class MainWindow
                 case "Upozornenia": g.DrawArc(p,6,3,12,16,180,180);L(6,11,4,18);L(18,11,20,18);L(4,18,20,18);L(10,21,14,21);break;
                 case "Meradlá": R(2,7,20,10);for(int i=5;i<22;i+=4)L(i,7,i,i%8==5?13:10);break;
                 case "Kalibrácie": g.DrawArc(p,3,4,18,18,180,180);L(3,13,3,20);L(21,13,21,20);L(3,20,21,20);L(12,15,17,8);E(10,13,4,4);break;
+                case "Externé kalibrácie": R(2,5,12,12);R(14,9,7,8);E(5,16,5,5);E(16,16,5,5);break;
                 case "Certifikáty": R(5,2,14,19);L(8,6,16,6);L(8,10,16,10);E(10,13,5,5);break;
                 case "Príjem / výdaj": L(3,7,21,7);L(17,3,21,7);L(17,11,21,7);L(21,17,3,17);L(7,13,3,17);L(7,21,3,17);break;
                 case "Oddelenia": R(5,3,14,19);for(int y=6;y<18;y+=5){R(8,y,2,2);R(14,y,2,2);}break;
@@ -163,7 +164,7 @@ internal sealed partial class MainWindow
         var profile=MenuFor(CurrentRole);
         foreach(var (key,b) in navButtons)
         {
-            b.Visible=CanOpen(key)&&(key is "Dashboard" or "Admin zóna" or "Používatelia" or "Môj účet"||profile.Modules.Contains(key));
+            b.Visible=(key!="Externé kalibrácie"||IsAdmin)&&CanOpen(key)&&(key is "Dashboard" or "Admin zóna" or "Používatelia" or "Môj účet"||profile.Modules.Contains(key));
             bool selected=key==page||(key=="Admin zóna"&&page is "Editor menu" or "Editor dashboardu" or "Databáza" or "Audit trail" or "Import / Export");
             selected=selected||(key=="Nastavenia"&&page=="Nastavenia upozornení");
             b.BackColor=selected?DesktopThemes.Current.Accent:DesktopThemes.Back(SideBackground);b.ForeColor=selected?Color.White:DesktopThemes.Fore(Ink);
