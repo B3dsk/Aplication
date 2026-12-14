@@ -204,24 +204,7 @@ internal sealed partial class MainWindow
             if(UiLanguage.Message(this,"Vytvoriť novú zálohu databázy v spoločnom úložisku? Obsahuje údaje evidencie.","SharePoint SYNC",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
             busy=true;
             try{
-                var result=await Task.Run(()=>{
-                    var temp=Path.Combine(Path.GetTempPath(),"vck-"+Guid.NewGuid().ToString("N")+".db");
-                    try{
-                        using(var src=new SqliteConnection(new SqliteConnectionStringBuilder{DataSource=source,Mode=SqliteOpenMode.ReadOnly,Pooling=false}.ToString()))
-                        using(var dst=new SqliteConnection(new SqliteConnectionStringBuilder{DataSource=temp,Pooling=false}.ToString())){
-                            src.Open();dst.Open();src.BackupDatabase(dst);
-                            using var check=dst.CreateCommand();check.CommandText="PRAGMA integrity_check";if(!Equals(check.ExecuteScalar(),"ok"))throw new InvalidDataException("SQLite integrity check failed.");
-                        }
-                        var backups=Path.Combine(folder,"Backups");Directory.CreateDirectory(backups);
-                        var target=Path.Combine(backups,"VCK-MC-"+DateTime.UtcNow.ToString("yyyyMMdd-HHmmss")+"-"+Guid.NewGuid().ToString("N")+".db");
-                        var pending=target+".pending";
-                        try{
-                            File.Copy(temp,pending,false);
-                            File.Move(pending,target,false);
-                            return target;
-                        }finally{if(File.Exists(pending))File.Delete(pending);}
-                    }finally{if(File.Exists(temp))File.Delete(temp);}
-                });
+                var result=await PublishSharedSnapshot(source,folder);
                 UiLanguage.Message(this,"Záloha vytvorená: "+result+"\r\nStav synchronizácie overte v OneDrive.","SharePoint SYNC",MessageBoxButtons.OK,MessageBoxIcon.Information);
             }finally{busy=false;}
         }));
@@ -242,6 +225,27 @@ internal sealed partial class MainWindow
         Put(stack,Heading("Reset databázy – vývojové testovanie"));
         Put(stack,Note("Reset vyžaduje nový XLSX. Pri zrušení alebo chybe importu zostane pôvodná DB aktívna. Po úspechu sa prepne na novú DB; staré certifikáty a audit ostávajú v pôvodnom priečinku. Nie je to produkčné mazanie."));
         var reset=ActionButton("RESET DB – nový import",()=>ImportFromFile(true));reset.ForeColor=Color.DarkRed;Put(stack,reset);
+    }
+    static async Task<string> PublishSharedSnapshot(string source,string folder)
+    {
+        return await Task.Run(()=>{
+                    var temp=Path.Combine(Path.GetTempPath(),"vck-"+Guid.NewGuid().ToString("N")+".db");
+                    try{
+                        using(var src=new SqliteConnection(new SqliteConnectionStringBuilder{DataSource=source,Mode=SqliteOpenMode.ReadOnly,Pooling=false}.ToString()))
+                        using(var dst=new SqliteConnection(new SqliteConnectionStringBuilder{DataSource=temp,Pooling=false}.ToString())){
+                            src.Open();dst.Open();src.BackupDatabase(dst);
+                            using var check=dst.CreateCommand();check.CommandText="PRAGMA integrity_check";if(!Equals(check.ExecuteScalar(),"ok"))throw new InvalidDataException("SQLite integrity check failed.");
+                        }
+                        var backups=Path.Combine(folder,"Backups");Directory.CreateDirectory(backups);
+                        var target=Path.Combine(backups,"VCK-MC-"+DateTime.UtcNow.ToString("yyyyMMdd-HHmmss")+"-"+Guid.NewGuid().ToString("N")+".db");
+                        var pending=target+".pending";
+                        try{
+                            File.Copy(temp,pending,false);
+                            File.Move(pending,target,false);
+                            return target;
+                        }finally{if(File.Exists(pending))File.Delete(pending);}
+                    }finally{if(File.Exists(temp))File.Delete(temp);}
+                });
     }
     async Task LoadSharedSnapshot(string snapshot)
     {
