@@ -106,6 +106,25 @@ internal sealed partial class MainWindow
         RequireAdmin();
         Put(stack,ActionButton("Späť do nastavení",()=>{Navigate("Nastavenia");return Task.CompletedTask;}));
         Put(stack,Note("Lokálny DEV režim – každý počítač má vlastnú evidenciu. Centrálne viacužívateľské pripojenie zatiaľ nie je aktívne."));
+        Put(stack,Heading("Spoločné úložisko OneDrive / SharePoint"));
+        Put(stack,Note("Priraďte koreňový priečinok VCK-MC. Zatiaľ slúži na spoločné súbory a zálohy, nie na živú evidenciu."));
+        Put(stack,Note(string.IsNullOrWhiteSpace(syncFolder)?"Spoločný priečinok nie je nastavený.":syncFolder));
+        Put(stack,ActionButton("Priradiť spoločný priečinok OneDrive",()=>{
+            CheckDataIdle();
+            using var picker=new FolderBrowserDialog{Description=UiLanguage.T("Spoločný synchronizovaný priečinok"),ShowNewFolderButton=false};
+            if(Directory.Exists(syncFolder))picker.SelectedPath=syncFolder;
+            if(picker.ShowDialog(this)!=DialogResult.OK)return Task.CompletedTask;
+            var previous=syncFolder;
+            try{
+                syncFolder=Path.GetFullPath(picker.SelectedPath);
+                var folder=RequireSyncFolder();
+                foreach(var name in new[]{"Database","Certificates","External_Calibrations","Documents","Backups","Exports"})
+                    if(!Directory.Exists(Path.Combine(folder,name)))throw new InvalidDataException("Vyberte pripravený koreňový priečinok VCK-MC.");
+                SaveDataOptions(activeDataDirectory,sharePointLink);
+            }catch{syncFolder=previous;throw;}
+            Navigate("Databáza");return Task.CompletedTask;
+        }));
+        Put(stack,Heading("Lokálna evidencia – testovanie"));
         Put(stack,Note("Aktívna DB: "+Database));
         Put(stack,ActionButton("Zvoliť iný lokálny dátový priečinok",()=>{
             CheckDataIdle();
