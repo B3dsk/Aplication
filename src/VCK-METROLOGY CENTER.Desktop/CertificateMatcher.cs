@@ -15,13 +15,19 @@ internal static class CertificateMatcher
     const int MaxText=1_000_000;
     static readonly Regex SerialLabel=new(@"(?<![\p{L}\p{N}])(?:serial\s*(?:number|no\.?|nr\.?)|sériové\s*číslo|výrobné\s*číslo(?:\s*[,/]\s*evidenčné\s*číslo)?|výrobní\s*číslo(?:\s*[,/]\s*evidenční\s*číslo)?|seriennummer|serien[- ]?nr\.?|s\s*/\s*n)\s*[:#=]?\s*([A-Z0-9][A-Z0-9._/\-]{0,99})(?![A-Z0-9._/\-])",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant,TimeSpan.FromSeconds(2));
     static readonly Regex AssetLabel=new(@"(?<![\p{L}\p{N}])(?:asset\s*(?:id|number|no\.?)|maximo\s*(?:asset\s*)?(?:number|id)|id\s*meradla|id\s*měřidla)\s*[:#=]?\s*([A-Z0-9][A-Z0-9._/\-]{0,99})(?![A-Z0-9._/\-])",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant,TimeSpan.FromSeconds(2));
+    static readonly Regex ToolSerial=new(@"(?<![\p{L}\p{N}])tool\s*(?:s\s*/\s*n|serial\s*(?:number|no\.?|nr\.?))\s*[:#=]?\s*([A-Z0-9][A-Z0-9._/\-]{0,99})(?![A-Z0-9._/\-])",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant,TimeSpan.FromSeconds(2));
+    static readonly Regex TestObject=new(@"\btest\s+object\s*:",RegexOptions.IgnoreCase,TimeSpan.FromSeconds(2));
+    static readonly Regex ReferenceSection=new(@"\breference\s+equipment\b",RegexOptions.IgnoreCase,TimeSpan.FromSeconds(2));
+    static readonly Regex CmkHeading=new(@"\bcm\s*/\s*cmk\s+test\b",RegexOptions.IgnoreCase,TimeSpan.FromSeconds(2));
+    static readonly Regex CmkReference=new(@"\b(?:measuring\s+device|transducer)\b",RegexOptions.IgnoreCase,TimeSpan.FromSeconds(2));
+    static readonly Regex TestCertificateNumber=new(@"\bcertificate\s*(?:nr\.?|no\.?|number)\s*[:#]?\s*([A-Z0-9][A-Z0-9/.-]{1,99})",RegexOptions.IgnoreCase,TimeSpan.FromSeconds(2));
     static string Key(string value)=>value.Trim().Normalize().ToUpperInvariant();
     static string[] Values(Regex re,string text)=>re.Matches(text).Select(m=>Key(m.Groups[1].Value)).Distinct(StringComparer.Ordinal).ToArray();
     static readonly Regex CertificateLabel=new(@"(?:k\s*a\s*l\s*i\s*b\s*r\s*a\s*č\s*n\s*[ýí]\s+c\s*e\s*r\s*t\s*i\s*f\s*i\s*k\s*á\s*t|calibration\s+certificate)\s*(?:č\.?|no\.?|number|#)\s*[:.]?\s*([0-9][A-Z0-9/.-]{1,99})",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant,TimeSpan.FromSeconds(2));
     internal static BatchCandidate Match(string path,string hash,string text,BatchAsset[] assets)
     {
         var result=MatchSerial(path,hash,text,assets);
-        var numbers=Values(CertificateLabel,text);
+        var numbers=Values(CertificateLabel,text).Concat(Values(TestCertificateNumber,text)).Distinct(StringComparer.Ordinal).ToArray();
         if(numbers.Length>1)return result with {Automatic=false,Status="Ručná kontrola",Detail="Viac čísel certifikátu."};
         if(numbers.Length==0)return result;
         var full=numbers[0];var shortNumber=full.Split('/')[0];
@@ -33,7 +39,19 @@ internal static class CertificateMatcher
     static BatchCandidate MatchSerial(string path,string hash,string text,BatchAsset[] assets)
     {
         if(string.IsNullOrWhiteSpace(text))return new(path,hash,"",null,"Vyžaduje OCR","Dokument nemá čitateľnú textovú vrstvu.",false);
-        var serials=Values(SerialLabel,text);var assetIds=Values(AssetLabel,text);var serial=string.Join(", ",serials);
+        var subject=text;
+        var test=TestObject.Match(text);
+        var cmk=CmkHeading.Match(text);
+        if(test.Success){
+            var end=ReferenceSection.Match(text,test.Index+test.Length);
+            if(!end.Success)return new(path,hash,"",null,"Ručná kontrola","Chýba hranica referenčných zariadení.",false);
+            subject=text.Substring(test.Index,end.Index-test.Index);
+        }else if(cmk.Success){
+            var end=CmkReference.Match(text,cmk.Index+cmk.Length);
+            if(!end.Success)return new(path,hash,"",null,"Ručná kontrola","Chýba hranica referenčných zariadení.",false);
+            subject=text.Substring(cmk.Index,end.Index-cmk.Index);
+        }
+        var serials=Values(SerialLabel,subject).Concat(Values(ToolSerial,subject)).Distinct(StringComparer.Ordinal).ToArray();var assetIds=Values(AssetLabel,subject);var serial=string.Join(", ",serials);
         if(serials.Length!=1||assetIds.Length>1)return new(path,hash,serial,null,"Ručná kontrola",serials.Length==0?"Sériové číslo sa nenašlo.":"Viac identifikátorov v dokumente.",false);
         var matches=assets.Where(a=>!string.IsNullOrWhiteSpace(a.Serial)&&Key(a.Serial)==serials[0]).ToArray();
         if(matches.Length!=1)return new(path,hash,serial,null,"Ručná kontrola",matches.Length==0?"Sériové číslo nie je v evidencii.":"Sériové číslo nie je jednoznačné.",false);
@@ -106,6 +124,11 @@ internal static class CertificateMatcher
         var cert=Match("00123.pdf","HASH","K A L I B R A Č N Ý C E R T I F I K Á T\nč. 00123/6-TEST/26\nVýrobné číslo, evidenčné číslo: SN-123, -",assets);
         if(!cert.Automatic||cert.CertificateNumber!="00123/6-TEST/26"||cert.CertificateShort!="00123"||cert.Asset!="A-1")throw new Exception("Certificate identity failed");
         if(Match("00999.pdf","HASH","Calibration certificate No. 00123/6-TEST/26\nSerial number: SN-123",assets).Automatic)throw new Exception("Certificate filename mismatch accepted");
+        if(!M("Test Certificate\nCertificate nr X12345\nTest object: Power tool\nSerial number: SN-123\nReference Equipment:\nSerial Number: SN-1234").Automatic)throw new Exception("Test object serial selection failed");
+        if(!M("Cm/Cmk Test\nTool S/N: SN-123\nMeasuring device\nSerial number: SN-1234\nTransducer\nSerial number: 456").Automatic)throw new Exception("Tool serial selection failed");
+        if(M("Test object: Power tool\nReference Equipment:\nSerial Number: SN-123").Automatic)throw new Exception("Reference serial accepted");
+        if(M("Cm/Cmk Test\nTool S/N: UNKNOWN\nMeasuring device\nSerial number: SN-123").Automatic)throw new Exception("Reference fallback accepted");
+        if(M("Test Certificate\nCertificate nr X12345\nTest object: Power tool\nSerial number: SN-123\nReference Equipment:").CertificateNumber!="X12345")throw new Exception("Alphanumeric certificate number failed");
         var builder=new UglyToad.PdfPig.Writer.PdfDocumentBuilder();
         var page=builder.AddPage(UglyToad.PdfPig.Content.PageSize.A4);
         var font=builder.AddStandard14Font(UglyToad.PdfPig.Fonts.Standard14Fonts.Standard14Font.Helvetica);
