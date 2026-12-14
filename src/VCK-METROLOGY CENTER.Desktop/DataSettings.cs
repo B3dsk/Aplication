@@ -318,25 +318,21 @@ internal sealed partial class MainWindow
             }finally{busy=false;if(!switched&&Directory.Exists(folder)){try{Directory.Delete(folder,true);}catch(IOException){}catch(UnauthorizedAccessException){}}}
             Navigate(page);
     }
-    // Each workstation selects its own synced path after authentication.
+    // Never guess a shared library from a personal OneDrive root.
     void ConfigureSharedStorageOnStartup()
     {
         if(testMode)return;
-        if(!string.IsNullOrWhiteSpace(syncFolder)&&Directory.Exists(syncFolder))return;
-        if(UiLanguage.Message(this,"Vyberte spoločný synchronizovaný priečinok VCK-MC. Lokálna databáza zostáva aktívna; živá synchronizácia evidencie zatiaľ nie je dostupná.","VCK Metrology Center",MessageBoxButtons.OKCancel,MessageBoxIcon.Information)!=DialogResult.OK)return;
-        using var picker=new FolderBrowserDialog{Description=UiLanguage.T("Spoločný synchronizovaný priečinok"),ShowNewFolderButton=false};
-        if(picker.ShowDialog(this)!=DialogResult.OK)return;
-        var previous=syncFolder;
-        try{
-            syncFolder=Path.GetFullPath(picker.SelectedPath);
-            var folder=RequireSyncFolder();
-            foreach(var name in new[]{"Database","Certificates","External_Calibrations","Documents","Backups","Exports"})
-                Directory.CreateDirectory(Path.Combine(folder,name));
-            SaveDataOptions(activeDataDirectory,sharePointLink);
-        }catch(Exception ex){
-            syncFolder=previous;
-            UiLanguage.Message(this,ex.Message,"VCK Metrology Center",MessageBoxButtons.OK,MessageBoxIcon.Warning);
+        if(!string.IsNullOrWhiteSpace(syncFolder)&&Directory.Exists(syncFolder)){
+            try{RequireSyncFolder();return;}catch(Exception ex){
+                state.Text="Spoločné úložisko: "+ex.Message;
+            }
         }
+        var corporate=Environment.GetEnvironmentVariable("OneDriveCommercial");
+        var available=!string.IsNullOrWhiteSpace(corporate)&&Directory.Exists(corporate);
+        UiLanguage.Message(this,
+            (available?"Firemný OneDrive je lokálne dostupný.":"Firemný OneDrive sa nepodarilo lokálne overiť.")+
+            "\r\nSpoločný priečinok VCK-MC nie je dostupný. Prihláste sa do aplikácie ako administrátor, nastavte spoločný priečinok v Nastavenia → Databáza a reštartujte aplikáciu. Lokálne údaje zostávajú zachované.",
+            "VCK Metrology Center",MessageBoxButtons.OK,MessageBoxIcon.Warning);
     }
     string RequireSyncFolder()
     {
