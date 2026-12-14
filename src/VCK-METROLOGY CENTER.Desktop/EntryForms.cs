@@ -372,12 +372,44 @@ internal sealed partial class MainWindow
             LocalCertificateFiles.Save(DataDirectory,a,path);
         });
     }
+    async Task ImportSharedCertificates()
+    {
+        RequireWrite();
+        var folder=Path.Combine(RequireSyncFolder(),"Certificates");
+        var database=Database;
+        if(!Directory.Exists(folder))throw new DirectoryNotFoundException(folder);
+        if(!File.Exists(database))throw new InvalidOperationException("Najprv načítajte evidenciu meradiel.");
+        await AfterWrite(()=>{
+            LocalRecords.Ensure(database);
+            using var db=new SqliteConnection(new SqliteConnectionStringBuilder{DataSource=database,Mode=SqliteOpenMode.ReadOnly,Pooling=false}.ToString());
+            db.Open();
+            var assets=new List<BatchAsset>();
+            using(var cmd=db.CreateCommand()){
+                cmd.CommandText="SELECT asset_id,coalesce(serial,''),metrological_state FROM instrument";
+                using var reader=cmd.ExecuteReader();
+                while(reader.Read())assets.Add(new BatchAsset(reader.GetString(0),reader.GetString(1),reader.GetString(2)));
+            }
+            var hashes=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            using(var cmd=db.CreateCommand()){
+                cmd.CommandText="SELECT sha256 FROM local_attachment";
+                using var reader=cmd.ExecuteReader();while(reader.Read())hashes.Add(reader.GetString(0));
+            }
+            db.Close();
+            var options=new EnumerationOptions{RecurseSubdirectories=true,IgnoreInaccessible=false,AttributesToSkip=FileAttributes.ReparsePoint};
+            foreach(var file in Directory.EnumerateFiles(folder,"*.pdf",options)){
+                var candidate=CertificateMatcher.Inspect(file,assets.ToArray(),hashes,CancellationToken.None);
+                if(candidate.Automatic&&candidate.Asset!=null)
+                    LocalRecords.Attach(database,candidate.Asset,null,"certificate","Shared folder import",file);
+            }
+        });
+    }
     void CertificatePage(TableLayoutPanel stack)
     {
         if(CanWrite){
             var actions=new FlowLayoutPanel{AutoSize=true,WrapContents=true,Dock=DockStyle.Fill};
             actions.Controls.Add(ActionButton("+ Nahrať certifikát / prílohu",()=>UploadAttachment()));
             actions.Controls.Add(ActionButton("Automatické hromadné priradenie",BatchCertificates));
+            actions.Controls.Add(ActionButton("Načítať certifikáty zo spoločného priečinka",ImportSharedCertificates));
             Put(stack,actions);
         }
         Put(stack,Note("TEST: dokumenty sú v lokálnej databáze aj v priečinku Dokumenty/Meradla podľa ID meradla. SharePoint nie je pripojený."));
