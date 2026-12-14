@@ -4,10 +4,11 @@ using Microsoft.Data.Sqlite;
 namespace CckMc.Desktop;
 internal sealed partial class MainWindow
 {
-    sealed record DataOptions(string? Directory,string SharePointLink,string CertificateFolder="",string DocumentFolder="");
+    sealed record DataOptions(string? Directory,string SharePointLink,string CertificateFolder="",string DocumentFolder="",string CertificateLink="",string DocumentLink="",string ExternalCalibrationLink="");
     string? activeDataDirectory;
     string sharePointLink="";
     string certificateFolder="",documentFolder="";
+    string certificateLink="",documentLink="",externalCalibrationLink="";
     string DataOptionsPath=>Path.Combine(root,"data-source.json");
     static bool IsSharePointLink(string value)=>Uri.TryCreate(value,UriKind.Absolute,out var uri)
         &&uri.Scheme=="https"&&uri.UserInfo.Length==0&&uri.IsDefaultPort
@@ -38,13 +39,16 @@ internal sealed partial class MainWindow
             if(options.Directory!=null)activeDataDirectory=ValidateLocalDirectory(options.Directory);
             sharePointLink=IsSharePointLink(options.SharePointLink)?options.SharePointLink:"";
             certificateFolder=options.CertificateFolder??"";documentFolder=options.DocumentFolder??"";
+            certificateLink=IsSharePointLink(options.CertificateLink??"")?options.CertificateLink:"";
+            documentLink=IsSharePointLink(options.DocumentLink??"")?options.DocumentLink:"";
+            externalCalibrationLink=IsSharePointLink(options.ExternalCalibrationLink??"")?options.ExternalCalibrationLink:"";
         }catch(Exception ex){
             UiLanguage.Message(this,"Konfiguráciu zdroja nemožno načítať: "+ex.Message+"\r\nPoužíva sa pôvodný lokálny priečinok. Skontrolujte Nastavenia.","CCK-MC",MessageBoxButtons.OK,MessageBoxIcon.Warning);
         }
     }
     void SaveDataOptions(string? directory,string link)
     {
-        if(!testMode)AtomicText(DataOptionsPath,JsonSerializer.Serialize(new DataOptions(directory,link,certificateFolder,documentFolder)));
+        if(!testMode)AtomicText(DataOptionsPath,JsonSerializer.Serialize(new DataOptions(directory,link,certificateFolder,documentFolder,certificateLink,documentLink,externalCalibrationLink)));
         activeDataDirectory=directory;sharePointLink=link;
     }
     void CheckDataIdle()
@@ -157,6 +161,33 @@ internal sealed partial class MainWindow
                 Process.Start(new ProcessStartInfo(get()){UseShellExecute=true});return Task.CompletedTask;
             }));
         }
+        void LinkSetting(string caption,Func<string> get,Action<string> set)
+        {
+            Put(stack,Note(caption));
+            var field=new TextBox{Text=get(),MaxLength=4096};Put(stack,field);
+            Put(stack,ActionButton("Uložiť SharePoint odkaz",()=>{
+                CheckDataIdle();
+                var value=field.Text.Trim();
+                if(value.Length>0&&!IsSharePointLink(value))throw new InvalidDataException("Vyžaduje sa HTTPS odkaz na podporovanú firemnú doménu SharePoint.");
+                var previous=get();
+                try{set(value);SaveDataOptions(activeDataDirectory,sharePointLink);}
+                catch{set(previous);throw;}
+                state.Text="Zdroj uložený.";return Task.CompletedTask;
+            }));
+            Put(stack,ActionButton("Otvoriť zdroj na SharePointe",()=>{
+                var value=field.Text.Trim();
+                if(!IsSharePointLink(value))throw new InvalidDataException("Zadajte platný SharePoint odkaz.");
+                Process.Start(new ProcessStartInfo(value){UseShellExecute=true});return Task.CompletedTask;
+            }));
+            Put(stack,ActionButton("Overiť formát odkazu",()=>{
+                if(!IsSharePointLink(field.Text.Trim()))throw new InvalidDataException("Zadajte platný SharePoint odkaz.");
+                UiLanguage.Message(this,"Formát odkazu je platný. Dostupnosť a oprávnenia overte v prehliadači.","CCK-MC",MessageBoxButtons.OK,MessageBoxIcon.Information);
+                return Task.CompletedTask;
+            }));
+        }
+        LinkSetting("SharePoint – certifikáty",()=>certificateLink,v=>certificateLink=v);
+        LinkSetting("SharePoint – ostatné dokumenty",()=>documentLink,v=>documentLink=v);
+        LinkSetting("SharePoint – externé kalibrácie",()=>externalCalibrationLink,v=>externalCalibrationLink=v);
         FolderSetting("Priečinok certifikátov",()=>certificateFolder,v=>certificateFolder=v);
         FolderSetting("Priečinok ostatných dokumentov",()=>documentFolder,v=>documentFolder=v);
         Put(stack,Heading("Reset databázy – vývojové testovanie"));
@@ -167,7 +198,7 @@ internal sealed partial class MainWindow
     {
         if(!IsSharePointLink("https://example.sharepoint.com/sites/demo/test.xlsx")||!IsSharePointLink("https://intranet.volvocars.net/:x:/r/sites/demo/Shared%20Documents/test.xlsx?web=1")||IsSharePointLink("https://intranet.volvocars.net.evil.test/x")||IsSharePointLink("https://intranet.volvocars.net@evil.test/x")||IsSharePointLink("http://intranet.volvocars.net/x")||IsSharePointLink("http://example.sharepoint.com/test.xlsx")||IsSharePointLink("https://example.sharepoint.com.evil.test/x")||IsSharePointLink("file:///C:/test.xlsx"))
             throw new InvalidOperationException("SharePoint link validation regression.");
-        var value=new DataOptions(null,"https://example.sharepoint.com/sites/demo/test.xlsx");
+        var value=new DataOptions(null,"https://example.sharepoint.com/sites/demo/test.xlsx","","","https://example.sharepoint.com/sites/demo/certificates","https://example.sharepoint.com/sites/demo/documents","https://example.sharepoint.com/sites/demo/external");
         if(JsonSerializer.Deserialize<DataOptions>(JsonSerializer.Serialize(value))!=value)throw new InvalidOperationException("Data settings serialization regression.");
     }
 }
