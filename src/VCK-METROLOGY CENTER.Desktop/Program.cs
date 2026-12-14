@@ -128,7 +128,7 @@ internal sealed partial class MainWindow : Form
         empty.Visible=true;
         ApplyZoom(100);
         ResumeLayout(true);
-        if(!testMode){Directory.CreateDirectory(root);LoadDataSettings();LoadAlertSettings();LoadMailSettings();LoadDashboardProfiles();LoadMenuProfiles();LoadSidebarWidth();LoadZoom();if(CanWrite)StartMirrorTimer();if(IsAdmin)StartMailTimer();StartSidebarTimer();}
+        if(!testMode){Directory.CreateDirectory(root);LoadDataSettings();LoadAlertSettings();LoadMailSettings();LoadDashboardProfiles();LoadMenuProfiles();LoadSidebarWidth();LoadZoom();if(CanOpen("Meradlá"))StartMirrorTimer();if(IsAdmin)StartMailTimer();StartSidebarTimer();}
         Navigate("Dashboard");
         UiLanguage.Apply(this);
         ApplyCurrentTheme();

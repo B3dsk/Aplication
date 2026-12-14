@@ -22,3 +22,15 @@ Pilot umožňuje import do novej lokálnej databázy, prezeranie, hľadanie a ru
 
 ## Aktualizácie od verzie 0.1
 Spúšťač kontroluje kanál desktop-dev pri každom štarte. V Nastaveniach vyberte „Skontrolovať aktualizácie“. Porovnáva sa poradové číslo zostavenia GitHub Actions, takže novšia zostava môže mať rovnakú verziu. Po potvrdení reštartu spúšťač zopakuje kontrolu, overí SHA-256 a otvorí aplikáciu v pôvodnom režime. Pri režime 2 treba opäť potvrdiť spustenie servera. Pri nedostupnom GitHube sa môže spustiť posledná overená lokálna kópia. Staršie spúšťače vyžadujú ručné opätovné spustenie.
+
+## Výmena nových meradiel medzi pracoviskami v DEV
+
+Na každom počítači nastavte lokálnu evidenciu a rovnaký dôveryhodný spoločný priečinok. Počas behu aplikácie sa ďalšia kontrola spustí 15 sekúnd po dokončení predchádzajúceho cyklu. Import prijíma len nové meradlá. Úpravy, zmazania a kalibrácie sa týmto postupom neprenášajú.
+
+- Administrátor a dielňa odosielajú vlastné nové meradlá a prijímajú nové meradlá z ostatných pracovísk.
+- Oddelenie prijíma do lokálnej databázy iba meradlá s názvom svojho oddelenia. Neodosiela súbory a nespúšťa export Excelu, import certifikátov ani zálohovanie.
+- Manažér kvality sa výmeny nezúčastňuje.
+
+Prijaté záznamy majú v audite operáciu `sync-create`. Pri rozdielnych údajoch s rovnakým ID skontrolujte pôvodné evidencie. Aplikácia existujúce meradlo neprepíše. Ak sú pri prvom prijatí dve rôzne verzie, vynechá obe a oznámi konflikt.
+
+Súbory v `Sync/InstrumentCreates-v1` obsahujú čitateľné údaje všetkých oddelení. Filter aplikácie neobmedzuje priamy prístup cez súborový systém. Používajte iba anonymizované údaje. Kontrolný súčet overí obsah súboru, pôvod odosielateľa neoveruje.

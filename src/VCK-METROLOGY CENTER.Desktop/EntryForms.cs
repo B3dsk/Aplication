@@ -7,46 +7,64 @@ internal sealed partial class MainWindow
 {
     readonly System.Windows.Forms.Timer mirrorTimer=new(){Interval=15000};
     bool mirrorWorking;
-    bool certificateScanWorking;
     DateTime nextCertificateScanUtc=DateTime.MinValue;
     readonly Dictionary<string,string> certificateScanCache=new(StringComparer.OrdinalIgnoreCase);
     void StartMirrorTimer()
     {
+        // A single awaited cycle prevents Excel work from starving the other jobs.
         mirrorTimer.Tick+=async(s,e)=>{
-            if(busy||mirrorWorking||!File.Exists(Database))return;
-            mirrorWorking=true;
-            try{
-                if(await Task.Run(()=>LocalRecords.Pending(Database))){
-                    await Task.Run(()=>LocalRecords.Sync(Database,Mirror));
-                    if(!IsDisposed&&!busy)state.Text="Excelová evidencia aktualizovaná.";
-                }
-            }catch{if(!IsDisposed&&!busy)state.Text="Excel čaká na synchronizáciu – ďalší pokus automaticky.";}
-            finally{mirrorWorking=false;}
-        };
-        mirrorTimer.Tick+=async(s,e)=>{
-            if(busy||mirrorWorking||mailWorking||IsDisposed)return;
-            try{var status=await TryAutoPublish();if(!IsDisposed&&status.Length>0)state.Text=status;}
+            if(testMode||busy||mirrorWorking||mailWorking||IsDisposed||!Enabled||!File.Exists(Database))return;
+            mirrorTimer.Stop();
+            try{await RunSyncCycle();}
             catch(Exception ex){if(!IsDisposed)state.Text="Synchronizácia: "+ex.Message;}
-        };
-        mirrorTimer.Tick+=async(s,e)=>{
-            if(testMode||!CanWrite||busy||mirrorWorking||mailWorking||certificateScanWorking||!Enabled||IsDisposed||DateTime.UtcNow<nextCertificateScanUtc||string.IsNullOrWhiteSpace(syncFolder)||!File.Exists(Database))return;
-            certificateScanWorking=true;
-            nextCertificateScanUtc=DateTime.UtcNow.AddMinutes(1);
-            try{await ScanSharedCertificates(false);}
-            catch(Exception ex){if(!IsDisposed)state.Text="Certifikáty: "+ex.Message;}
-            finally{certificateScanWorking=false;}
-        };
-        mirrorTimer.Tick+=async(s,e)=>{
-            if(testMode||busy||mirrorWorking||mailWorking||certificateScanWorking||IsDisposed||string.IsNullOrWhiteSpace(syncFolder)||!File.Exists(Database))return;
-            busy=true;
-            try{
-                var path=Database;var folder=syncFolder;var publish=CanWrite;
-                var result=await Task.Run(()=>LocalRecords.SyncNewInstruments(path,folder,publish));
-                if(!IsDisposed){if(page=="Meradlá")LoadRows();state.Text=result;}
-            }catch(Exception ex){if(!IsDisposed)state.Text="Sync DEV: "+ex.Message;}
-            finally{busy=false;}
+            finally{if(!IsDisposed&&!Disposing)mirrorTimer.Start();}
         };
         mirrorTimer.Start();
+    }
+    async Task RunSyncCycle()
+    {
+        var path=Database;
+        var messages=new List<string>();
+        bool Ready()=>!IsDisposed&&!Disposing&&Enabled&&!busy&&!mailWorking&&Database==path;
+        if(!string.IsNullOrWhiteSpace(syncFolder)){
+            busy=true;
+            try{
+                var folder=RequireSyncFolder();
+                var role=CurrentRole;
+                var department=currentUser.Department;
+                var result=await Task.Run(()=>LocalRecords.SyncNewInstruments(path,folder,role,department));
+                if(IsDisposed)return;
+                if(result.Imported>0){
+                    if(page is "Dashboard" or "Kalibrácie" or "Upozornenia")Navigate(page);
+                    else{
+                        if(page=="Meradlá")LoadRows();
+                        RefreshSidebarCounts();
+                    }
+                }
+                if(result.Imported+result.Errors+result.Conflicts>0)
+                    messages.Add($"Sync DEV – nové meradlá: {result.Imported}, konflikty: {result.Conflicts}, chyby: {result.Errors}");
+            }catch(Exception ex){messages.Add("Sync DEV: "+ex.Message);}
+            finally{busy=false;}
+        }
+        if(CanWrite&&Ready()&&DateTime.UtcNow>=nextCertificateScanUtc&&!string.IsNullOrWhiteSpace(syncFolder)){
+            nextCertificateScanUtc=DateTime.UtcNow.AddMinutes(1);
+            try{await ScanSharedCertificates(false);}
+            catch(Exception ex){messages.Add("Certifikáty: "+ex.Message);}
+        }
+        if(CanWrite&&Ready()){
+            mirrorWorking=true;
+            try{
+                var mirror=Mirror;
+                if(await Task.Run(()=>{if(!LocalRecords.Pending(path))return false;LocalRecords.Sync(path,mirror);return true;}))
+                    messages.Add("Excelová evidencia aktualizovaná.");
+            }catch{messages.Add("Excel čaká na synchronizáciu – ďalší pokus automaticky.");}
+            finally{mirrorWorking=false;}
+        }
+        if(IsAdmin&&Ready()){
+            try{var status=await TryAutoPublish();if(status.Length>0)messages.Add(status);}
+            catch(Exception ex){messages.Add("Záloha: "+ex.Message);}
+        }
+        if(!IsDisposed&&messages.Count>0)state.Text=string.Join("  •  ",messages);
     }
     async Task AfterWrite(Action write)
     {
@@ -399,10 +417,11 @@ internal sealed partial class MainWindow
         RequireWrite();
         var folder=Path.Combine(RequireSyncFolder(),"Certificates");
         var database=Database;
+        if(!manual&&!Directory.Exists(folder))return;
         if(!Directory.Exists(folder))throw new DirectoryNotFoundException(folder);
         if(!File.Exists(database))throw new InvalidOperationException("Najprv načítajte evidenciu meradiel.");
-        if(!manual&&!Directory.Exists(folder))return;
-        await AfterWrite(()=>{
+        bool changed=false;
+        void Scan(){
             LocalRecords.Ensure(database);
             using var db=new SqliteConnection(new SqliteConnectionStringBuilder{DataSource=database,Mode=SqliteOpenMode.ReadOnly,Pooling=false}.ToString());
             db.Open();
@@ -426,11 +445,19 @@ internal sealed partial class MainWindow
                 var key=database+"|"+assetKey+"|"+info.Length+"|"+info.LastWriteTimeUtc.Ticks;
                 if(!manual&&certificateScanCache.TryGetValue(file,out var previous)&&previous==key)continue;
                 var candidate=CertificateMatcher.Inspect(file,assetArray,hashes,CancellationToken.None);
-                if(candidate.Automatic&&candidate.Asset!=null)
+                if(candidate.Automatic&&candidate.Asset!=null){
                     LocalRecords.Attach(database,candidate.Asset,null,"certificate","Shared folder import",file);
+                    changed=true;
+                }
                 if(candidate.Status!="Chyba čítania")certificateScanCache[file]=key;
             }
-        });
+        }
+        if(manual){await AfterWrite(Scan);return;}
+        busy=true;
+        try{
+            await Task.Run(Scan);
+            if(changed&&!IsDisposed&&page=="Certifikáty")Navigate(page);
+        }finally{busy=false;}
     }
     void CertificatePage(TableLayoutPanel stack)
     {

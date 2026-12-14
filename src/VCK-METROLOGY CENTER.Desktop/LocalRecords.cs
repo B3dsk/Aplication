@@ -67,51 +67,78 @@ internal static partial class LocalRecords
     static void Audit(SqliteConnection db,SqliteTransaction tx,string type,string key,string action,object? oldValue,object newValue)
     =>Exec(db,tx,"INSERT INTO audit_log(occurred_at,actor,entity_type,entity_key,action,old_value,new_value) VALUES($time,$actor,$type,$key,$action,$old,$new)",
         ("$time",DateTimeOffset.UtcNow.ToString("O")),("$actor",SessionActor),("$type",type),("$key",key),("$action",action),("$old",oldValue==null?null:JsonSerializer.Serialize(oldValue)),("$new",JsonSerializer.Serialize(newValue)));
-    internal static string SyncNewInstruments(string path,string shared,bool publish=true)
+    internal readonly record struct ExchangeResult(int Imported,int Conflicts,int Errors);
+    internal static ExchangeResult SyncNewInstruments(string path,string shared,string role,string department)
     {
-        Ensure(path);
+        bool publish=role is "admin" or "workshop";
+        if(!publish&&(role!="department"||string.IsNullOrWhiteSpace(department)))return default;
         var folder=Path.Combine(shared,"Sync","InstrumentCreates-v1");
         if(publish)Directory.CreateDirectory(folder);
-        if(!Directory.Exists(folder))return "Sync DEV – spoločný priečinok zatiaľ nedostupný.";
+        if(!Directory.Exists(folder))return default;
+        Ensure(path);
+        var known=new Dictionary<string,InstrumentInput?>();
         var outgoing=new List<InstrumentInput>();
         using(var db=Open(path))
-        using(var cmd=Cmd(db,null,"SELECT a.new_value FROM audit_log a JOIN instrument i ON i.asset_id=a.entity_key WHERE a.entity_type='instrument' AND a.action='create'"))
-        using(var reader=cmd.ExecuteReader())
+        using(var cmd=Cmd(db,null,"""
+            SELECT i.asset_id,a.new_value,a.action FROM instrument i
+            LEFT JOIN audit_log a ON a.entity_type='instrument' AND a.entity_key=i.asset_id
+              AND a.action IN ('create','sync-create')
+            """))
+        using(var reader=cmd.ExecuteReader()){
             while(reader.Read()){
-                var input=JsonSerializer.Deserialize<InstrumentInput>(reader.GetString(0));
-                if(input!=null)outgoing.Add(input);
+                var asset=Key(reader.GetString(0));
+                var input=reader.IsDBNull(1)?null:JsonSerializer.Deserialize<InstrumentInput>(reader.GetString(1));
+                known[asset]=input;
+                if(publish&&input!=null&&reader.GetString(2)=="create")outgoing.Add(input);
             }
-        foreach(var input in publish?outgoing:Enumerable.Empty<InstrumentInput>()){
-            var bytes=JsonSerializer.SerializeToUtf8Bytes(input);
-            var hash=Convert.ToHexString(SHA256.HashData(bytes));
-            var target=Path.Combine(folder,hash+".json");
-            if(File.Exists(target))continue;
-            var temp=target+"."+Guid.NewGuid().ToString("N")+".pending";
-            try{File.WriteAllBytes(temp,bytes);try{File.Move(temp,target);}catch(IOException) when(File.Exists(target)){}}
-            finally{if(File.Exists(temp))File.Delete(temp);}
         }
-        int imported=0,conflicts=0,errors=0;
+        int imported=0,errors=0;
+        // Release SQLite before touching a potentially slow network share.
+        foreach(var input in outgoing){
+            try{PublishCreation(folder,input);}
+            catch(IOException){errors++;}
+            catch(UnauthorizedAccessException){errors++;}
+        }
+        var conflicts=new HashSet<string>();
+        var pending=new Dictionary<string,InstrumentInput>();
         foreach(var file in Directory.EnumerateFiles(folder,"*.json")){
             try{
-                if(new FileInfo(file).Length>65536){errors++;continue;}
-                var bytes=File.ReadAllBytes(file);
+                using var stream=File.OpenRead(file);
+                if(stream.Length>65536){errors++;continue;}
+                var bytes=new byte[(int)stream.Length];
+                stream.ReadExactly(bytes);
                 if(!string.Equals(Path.GetFileNameWithoutExtension(file),Convert.ToHexString(SHA256.HashData(bytes)),StringComparison.OrdinalIgnoreCase)){errors++;continue;}
                 var input=JsonSerializer.Deserialize<InstrumentInput>(bytes);
                 if(input==null){errors++;continue;}
-                var asset=Key(input.Asset);
-                using(var db=Open(path))
-                using(var cmd=Cmd(db,null,"SELECT COUNT(*) FROM instrument WHERE asset_id=$asset",("$asset",asset))){
-                    if(Convert.ToInt64(cmd.ExecuteScalar())>0){
-                        if(outgoing.Any(x=>Key(x.Asset)==asset&&x!=input))conflicts++;
-                        continue;
-                    }
+                if(!publish&&!string.Equals(department,input.Department?.Trim(),StringComparison.Ordinal))continue;
+                var asset=Key(Required(input.Asset,"ID"));
+                if(known.TryGetValue(asset,out var existing)){
+                    if(existing!=input)conflicts.Add(asset);
+                    continue;
                 }
-                AddInstrument(path,input);imported++;
+                if(!pending.TryAdd(asset,input)&&pending[asset]!=input)conflicts.Add(asset);
             }catch(Exception){errors++;}
         }
-        return $"Sync DEV – nové meradlá: {imported}, konflikty: {conflicts}, chyby: {errors}";
+        // Never let directory enumeration order decide between conflicting creations.
+        foreach(var (asset,input) in pending){
+            if(conflicts.Contains(asset))continue;
+            try{AddInstrument(path,input,received:true);imported++;}
+            catch(Exception){errors++;}
+        }
+        return new(imported,conflicts.Count,errors);
     }
-    internal static void AddInstrument(string path,InstrumentInput x)
+    static void PublishCreation(string folder,InstrumentInput input)
+    {
+        var bytes=JsonSerializer.SerializeToUtf8Bytes(input);
+        var hash=Convert.ToHexString(SHA256.HashData(bytes));
+        var target=Path.Combine(folder,hash+".json");
+        if(File.Exists(target))return;
+        var temp=target+"."+Guid.NewGuid().ToString("N")+".pending";
+        try{File.WriteAllBytes(temp,bytes);try{File.Move(temp,target);}catch(IOException) when(File.Exists(target)){}}
+        finally{if(File.Exists(temp))File.Delete(temp);}
+    }
+    internal static void AddInstrument(string path,InstrumentInput x)=>AddInstrument(path,x,received:false);
+    static void AddInstrument(string path,InstrumentInput x,bool received)
     {
         var asset=Key(Required(x.Asset,"ID"));var name=Required(x.Name,"Názov");var maker=Required(x.Maker,"Výrobca");
         var department=Required(x.Department,"Oddelenie");Required(x.Range,"Merací rozsah");Required(x.Purpose,"Účel");Required(x.Owner,"Zodpovedná osoba");Required(x.Category,"Kategória");
@@ -127,7 +154,7 @@ internal static partial class LocalRecords
         INSERT INTO instrument(asset_id,name,manufacturer,serial,serial_key,model,department_id,measurement_range,purpose,responsible_person,category,usage_state,calibration_mode,line,station,interval_months,operational_check_months,intermediate_check_months,metrological_state,needs_review,source_row)
         VALUES($asset,$name,$maker,$serial,$serialKey,$model,$dep,$range,$purpose,$owner,$category,$usage,$mode,$line,$station,$interval,$op,$mid,'unreviewed',1,0)
         """,("$asset",asset),("$name",name),("$maker",maker),("$serial",serial.Length==0?null:serial),("$serialKey",serial.Length==0?null:Key(serial)),("$model",x.Model.Trim()),("$dep",dep),("$range",x.Range.Trim()),("$purpose",x.Purpose.Trim()),("$owner",x.Owner.Trim()),("$category",x.Category.Trim()),("$usage",x.Usage),("$mode",x.Mode),("$line",x.Line.Trim()),("$station",x.Station.Trim()),("$interval",x.Interval),("$op",x.Operational),("$mid",x.Intermediate));
-        Audit(db,tx,"instrument",asset,"create",null,x);tx.Commit();
+        Audit(db,tx,"instrument",asset,received?"sync-create":"create",null,x);tx.Commit();
     }
     internal static void AddCalibration(string path,CalibrationInput x)
     {
@@ -197,12 +224,51 @@ internal static partial class LocalRecords
         using(var db=Open(path))Exec(db,null,"UPDATE local_excel_sync SET published=max(published,$rev) WHERE id=1",("$rev",revision));
         return output;
     }
+    static void VerifyExchange(string dir,InstrumentInput input)
+    {
+        var shared=Path.Combine(dir,"shared");
+        var files=Path.Combine(shared,"Sync","InstrumentCreates-v1");
+        var admin=Path.Combine(dir,"admin.db");
+        var shop=Path.Combine(dir,"shop.db");
+        var viewer=Path.Combine(dir,"viewer.db");
+        Ensure(viewer,true);
+        AddInstrument(viewer,input with{Asset="PRIVATE"});
+        SyncNewInstruments(viewer,shared,"department","Demo");
+        if(Directory.Exists(files))throw new Exception("Viewer created a shared directory");
+        AddInstrument(admin,input);
+        AddInstrument(admin,input with{Asset="OTHER",Department="Other"});
+        SyncNewInstruments(admin,shared,"admin","");
+        AddInstrument(shop,input with{Asset="SHOP"});
+        if(SyncNewInstruments(shop,shared,"workshop","")!=new ExchangeResult(2,0,0)
+            ||SyncNewInstruments(admin,shared,"admin","")!=new ExchangeResult(1,0,0))
+            throw new Exception("Bidirectional exchange failed");
+        if(SyncNewInstruments(viewer,shared,"quality","")!=default
+            ||SyncNewInstruments(viewer,shared,"department","")!=default
+            ||SyncNewInstruments(viewer,shared,"department","Demo")!=new ExchangeResult(2,0,0)
+            ||SyncNewInstruments(viewer,shared,"department","Demo")!=default
+            ||Directory.GetFiles(files,"*.json").Length!=3)
+            throw new Exception("Viewer scope, permissions or replay failed");
+        using(var db=Open(viewer))
+        using(var cmd=Cmd(db,null,"SELECT COUNT(*) FROM instrument WHERE asset_id='OTHER'"))
+            if(Convert.ToInt64(cmd.ExecuteScalar())!=0)throw new Exception("Cross-department import");
+        var other=Path.Combine(dir,"other-shared");
+        SyncNewInstruments(shop,other,"workshop","");
+        if(Directory.GetFiles(other,"*.json",SearchOption.AllDirectories).Length!=1)
+            throw new Exception("Received records republished");
+        PublishCreation(files,input with{Asset="CLASH",Name="One"});
+        PublishCreation(files,input with{Asset="CLASH",Name="Two"});
+        PublishCreation(files,input with{Name="Conflicting name"});
+        File.WriteAllText(Path.Combine(files,"bad.json"),"{}");
+        if(SyncNewInstruments(shop,shared,"workshop","")!=new ExchangeResult(0,2,1))
+            throw new Exception("Conflicting or corrupted creation accepted");
+    }
     internal static void SelfTest()
     {
         var dir=Path.Combine(Path.GetTempPath(),"cckmc-test-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(dir);
         try{
             var db=Path.Combine(dir,"test.db");
             var input=new InstrumentInput("DEMO-1","Test","Maker","","","Demo","0–10","Test","Demo","Test","active","internal","","",12,null,null);
+            VerifyExchange(dir,input);
             AddInstrument(db,input);
             bool duplicate=false;try{AddInstrument(db,input);}catch(SqliteException ex) when(ex.SqliteErrorCode==19){duplicate=true;}
             if(!duplicate)throw new Exception("Duplicate instrument accepted");

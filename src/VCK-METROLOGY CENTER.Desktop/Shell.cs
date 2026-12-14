@@ -149,15 +149,7 @@ internal sealed partial class MainWindow
                 syncStatus.Text=latest==null?"Spoločná záloha nie je dostupná.":"Dostupná záloha: "+latest.LastWriteTime.ToString("dd.MM.yyyy HH:mm:ss")+" — načítajte cez Obnoviť údaje.";
             }catch(Exception){syncStatus.Text="Spoločné úložisko nedostupné.";}
         }
-        syncTimer.Tick+=async(s,e)=>{
-            if(busy||mirrorWorking||mailWorking)return;
-            try{
-                var published=await TryAutoPublish();
-                if(syncStatus.IsDisposed)return;
-                CheckSnapshot();
-                if(published.Length>0)syncStatus.Text=published;
-            }catch(Exception ex){if(!syncStatus.IsDisposed)syncStatus.Text="Synchronizácia: "+ex.Message;}
-        };
+        syncTimer.Tick+=(s,e)=>CheckSnapshot();
         syncCard.Disposed+=(s,e)=>syncTimer.Dispose();
         if(!testMode)syncTimer.Start();
         Put(syncCard,Note("Prehľad načítaný: "+DateTime.Now.ToString("dd.MM.yyyy HH:mm:ss")));
