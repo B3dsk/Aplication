@@ -4,10 +4,10 @@ using Microsoft.Data.Sqlite;
 namespace CckMc.Desktop;
 internal sealed partial class MainWindow
 {
-    sealed record DataOptions(string? Directory,string SharePointLink,string CertificateFolder="",string DocumentFolder="",string CertificateLink="",string DocumentLink="",string ExternalCalibrationLink="",string ListLink="");
+    sealed record DataOptions(string? Directory,string SharePointLink,string CertificateFolder="",string DocumentFolder="",string CertificateLink="",string DocumentLink="",string ExternalCalibrationLink="",string ListLink="",string SyncFolder="");
     string? activeDataDirectory;
     string sharePointLink="";
-    string certificateFolder="",documentFolder="";
+    string certificateFolder="",documentFolder="",syncFolder="";
     string certificateLink="",documentLink="",externalCalibrationLink="",listLink="";
     string DataOptionsPath=>Path.Combine(root,"data-source.json");
     static bool IsSharePointLink(string value)=>Uri.TryCreate(value,UriKind.Absolute,out var uri)
@@ -42,14 +42,14 @@ internal sealed partial class MainWindow
             certificateLink=IsSharePointLink(options.CertificateLink??"")?options.CertificateLink:"";
             documentLink=IsSharePointLink(options.DocumentLink??"")?options.DocumentLink:"";
             externalCalibrationLink=IsSharePointLink(options.ExternalCalibrationLink??"")?options.ExternalCalibrationLink:"";
-            listLink=IsSharePointLink(options.ListLink??"")?options.ListLink:"";
+            syncFolder=options.SyncFolder??"";
         }catch(Exception ex){
             UiLanguage.Message(this,"Konfiguráciu zdroja nemožno načítať: "+ex.Message+"\r\nPoužíva sa pôvodný lokálny priečinok. Skontrolujte Nastavenia.","CCK-MC",MessageBoxButtons.OK,MessageBoxIcon.Warning);
         }
     }
     void SaveDataOptions(string? directory,string link)
     {
-        if(!testMode)AtomicText(DataOptionsPath,JsonSerializer.Serialize(new DataOptions(directory,link,certificateFolder,documentFolder,certificateLink,documentLink,externalCalibrationLink,listLink)));
+        if(!testMode)AtomicText(DataOptionsPath,JsonSerializer.Serialize(new DataOptions(directory,link,certificateFolder,documentFolder,certificateLink,documentLink,externalCalibrationLink,"",syncFolder)));
         activeDataDirectory=directory;sharePointLink=link;
     }
     void CheckDataIdle()
@@ -191,24 +191,49 @@ internal sealed partial class MainWindow
         LinkSetting("SharePoint – externé kalibrácie",()=>externalCalibrationLink,v=>externalCalibrationLink=v);
         FolderSetting("Priečinok certifikátov",()=>certificateFolder,v=>certificateFolder=v);
         FolderSetting("Priečinok ostatných dokumentov",()=>documentFolder,v=>documentFolder=v);
-        Put(stack,Heading("SharePoint LIVE – test pripojenia"));
-        Put(stack,Note("Experimentálne čítanie REST API. Lokálna databáza zostáva aktívna."));
-        var listField=new TextBox{Text=listLink,MaxLength=4096};Put(stack,listField);
-        Put(stack,ActionButton("Uložiť odkaz na SharePoint List",()=>{
-            CheckDataIdle();var value=listField.Text.Trim();
-            if(value.Length>0)SharePointProbe.ItemsEndpoint(value);
-            var old=listLink;try{listLink=value;SaveDataOptions(activeDataDirectory,sharePointLink);}catch{listLink=old;throw;}
+        Put(stack,Heading("SharePoint SYNC – spoločné úložisko"));
+        Put(stack,Note("Lokálna databáza zostáva aktívna. Publikovanie vytvára samostatné zálohy, nie živú spoločnú SQLite databázu."));
+        FolderSetting("Spoločný synchronizovaný priečinok",()=>syncFolder,v=>syncFolder=v);
+        Put(stack,ActionButton("Pripraviť úložisko a overiť lokálny zápis",()=>{
+            CheckDataIdle();var folder=RequireSyncFolder();
+            foreach(var name in new[]{"Database","Certificates","External_Calibrations","Documents","Backups","Exports"})Directory.CreateDirectory(Path.Combine(folder,name));
+            var probe=Path.Combine(folder,".vck-test-"+Guid.NewGuid().ToString("N")+".txt");
+            try{File.WriteAllText(probe,"VCK-MC");if(File.ReadAllText(probe)!="VCK-MC")throw new IOException("Test zápisu zlyhal.");}finally{if(File.Exists(probe))File.Delete(probe);}
+            UiLanguage.Message(this,"Lokálny zápis funguje. Stav synchronizácie overte v OneDrive.","SharePoint SYNC",MessageBoxButtons.OK,MessageBoxIcon.Information);
             return Task.CompletedTask;
         }));
-        Put(stack,ActionButton("Test REST API – čítanie",async()=>{
-            CheckDataIdle();
-            using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(25));
-            var result=await SharePointProbe.ReadAsync(listField.Text.Trim(),timeout.Token);
-            UiLanguage.Message(this,result,"SharePoint REST API",MessageBoxButtons.OK,MessageBoxIcon.Information);
+        Put(stack,ActionButton("Publikovať zálohu databázy",async()=>{
+            CheckDataIdle();var folder=RequireSyncFolder();var source=Database;
+            if(!File.Exists(source))throw new FileNotFoundException("Lokálna databáza neexistuje.");
+            if(UiLanguage.Message(this,"Vytvoriť novú zálohu databázy v spoločnom úložisku? Obsahuje údaje evidencie.","SharePoint SYNC",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
+            busy=true;
+            try{
+                var result=await Task.Run(()=>{
+                    var temp=Path.Combine(Path.GetTempPath(),"vck-"+Guid.NewGuid().ToString("N")+".db");
+                    try{
+                        using(var src=new SqliteConnection(new SqliteConnectionStringBuilder{DataSource=source,Mode=SqliteOpenMode.ReadOnly,Pooling=false}.ToString()))
+                        using(var dst=new SqliteConnection(new SqliteConnectionStringBuilder{DataSource=temp,Pooling=false}.ToString())){
+                            src.Open();dst.Open();src.BackupDatabase(dst);
+                            using var check=dst.CreateCommand();check.CommandText="PRAGMA integrity_check";if(!Equals(check.ExecuteScalar(),"ok"))throw new InvalidDataException("SQLite integrity check failed.");
+                        }
+                        var backups=Path.Combine(folder,"Backups");Directory.CreateDirectory(backups);
+                        var target=Path.Combine(backups,"CCK-MC-"+DateTime.UtcNow.ToString("yyyyMMdd-HHmmss")+"-"+Guid.NewGuid().ToString("N")+".db");
+                        File.Copy(temp,target,false);return target;
+                    }finally{if(File.Exists(temp))File.Delete(temp);}
+                });
+                UiLanguage.Message(this,"Záloha vytvorená: "+result+"\r\nStav synchronizácie overte v OneDrive.","SharePoint SYNC",MessageBoxButtons.OK,MessageBoxIcon.Information);
+            }finally{busy=false;}
         }));
         Put(stack,Heading("Reset databázy – vývojové testovanie"));
         Put(stack,Note("Reset vyžaduje nový XLSX. Pri zrušení alebo chybe importu zostane pôvodná DB aktívna. Po úspechu sa prepne na novú DB; staré certifikáty a audit ostávajú v pôvodnom priečinku. Nie je to produkčné mazanie."));
         var reset=ActionButton("RESET DB – nový import",()=>ImportFromFile(true));reset.ForeColor=Color.DarkRed;Put(stack,reset);
+    }
+    string RequireSyncFolder()
+    {
+        if(string.IsNullOrWhiteSpace(syncFolder)||!Directory.Exists(syncFolder))throw new DirectoryNotFoundException("Vyberte spoločný priečinok.");
+        var full=Path.GetFullPath(syncFolder);
+        if(full.Equals(Path.GetFullPath(DataDirectory),StringComparison.OrdinalIgnoreCase))throw new InvalidDataException("Vyberte iný priečinok ako aktívna DB.");
+        return full;
     }
     static void VerifyDataSettings()
     {
