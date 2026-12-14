@@ -67,11 +67,12 @@ internal static partial class LocalRecords
     static void Audit(SqliteConnection db,SqliteTransaction tx,string type,string key,string action,object? oldValue,object newValue)
     =>Exec(db,tx,"INSERT INTO audit_log(occurred_at,actor,entity_type,entity_key,action,old_value,new_value) VALUES($time,$actor,$type,$key,$action,$old,$new)",
         ("$time",DateTimeOffset.UtcNow.ToString("O")),("$actor",SessionActor),("$type",type),("$key",key),("$action",action),("$old",oldValue==null?null:JsonSerializer.Serialize(oldValue)),("$new",JsonSerializer.Serialize(newValue)));
-    internal static string SyncNewInstruments(string path,string shared)
+    internal static string SyncNewInstruments(string path,string shared,bool publish=true)
     {
         Ensure(path);
         var folder=Path.Combine(shared,"Sync","InstrumentCreates-v1");
-        Directory.CreateDirectory(folder);
+        if(publish)Directory.CreateDirectory(folder);
+        if(!Directory.Exists(folder))return "Sync DEV – spoločný priečinok zatiaľ nedostupný.";
         var outgoing=new List<InstrumentInput>();
         using(var db=Open(path))
         using(var cmd=Cmd(db,null,"SELECT a.new_value FROM audit_log a JOIN instrument i ON i.asset_id=a.entity_key WHERE a.entity_type='instrument' AND a.action='create'"))
@@ -80,7 +81,7 @@ internal static partial class LocalRecords
                 var input=JsonSerializer.Deserialize<InstrumentInput>(reader.GetString(0));
                 if(input!=null)outgoing.Add(input);
             }
-        foreach(var input in outgoing){
+        foreach(var input in publish?outgoing:Enumerable.Empty<InstrumentInput>()){
             var bytes=JsonSerializer.SerializeToUtf8Bytes(input);
             var hash=Convert.ToHexString(SHA256.HashData(bytes));
             var target=Path.Combine(folder,hash+".json");
