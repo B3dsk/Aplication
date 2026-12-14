@@ -57,6 +57,21 @@ internal sealed partial class MainWindow : Form
     readonly FlowLayoutPanel filters = new() { Dock=DockStyle.Fill, AutoSize=true, AutoSizeMode=AutoSizeMode.GrowAndShrink, WrapContents=true, Margin=Padding.Empty, Padding=Padding.Empty };
     readonly TextBox search = new() { PlaceholderText="ID, názov alebo sériové číslo", Margin=new Padding(0,4,12,4), Anchor=AnchorStyles.Left };
     readonly Panel content = new() { Dock=DockStyle.Fill, BackColor=Color.White, Margin=new Padding(12,8,12,8) };
+    readonly Dictionary<string,int> registerWidths=new(StringComparer.Ordinal);
+    bool restoringRegisterWidths;
+    void EnableRegisterResize(){
+        restoringRegisterWidths=true;
+        try{
+            grid.AllowUserToResizeColumns=true;
+            grid.AutoSizeColumnsMode=DataGridViewAutoSizeColumnsMode.None;
+            grid.ColumnHeadersBorderStyle=DataGridViewHeaderBorderStyle.Single;
+            foreach(DataGridViewColumn column in grid.Columns){
+                column.AutoSizeMode=DataGridViewAutoSizeColumnMode.None;
+                column.Resizable=DataGridViewTriState.True;
+                if(registerWidths.TryGetValue(column.Name,out int width))column.Width=Math.Max(column.MinimumWidth,width);
+            }
+        }finally{restoringRegisterWidths=false;}
+    }
     readonly DataGridView grid = new() { Dock=DockStyle.Fill, ReadOnly=true, AllowUserToAddRows=false, AllowUserToDeleteRows=false, AllowUserToResizeRows=false, AutoSizeColumnsMode=DataGridViewAutoSizeColumnsMode.DisplayedCells, AutoSizeRowsMode=DataGridViewAutoSizeRowsMode.AllCells, ColumnHeadersHeightSizeMode=DataGridViewColumnHeadersHeightSizeMode.AutoSize, SelectionMode=DataGridViewSelectionMode.FullRowSelect, MultiSelect=false, RowHeadersVisible=false, BackgroundColor=Color.White, BorderStyle=BorderStyle.None, EnableHeadersVisualStyles=false };
     readonly Label empty = new() { Dock=DockStyle.Fill, TextAlign=ContentAlignment.MiddleCenter, ForeColor=Muted, Padding=new Padding(16), Text="Zatiaľ nemáte načítané meradlá.\r\nOtvorte Nastavenia → Databáza a importujte testovací Excel." };
     readonly Panel footer = new() { Dock=DockStyle.Fill, AutoSize=true, AutoSizeMode=AutoSizeMode.GrowAndShrink, BackColor=Color.FromArgb(239,244,248), Padding=new Padding(12,8,12,8), Margin=Padding.Empty };
@@ -133,6 +148,8 @@ internal sealed partial class MainWindow : Form
         grid.AlternatingRowsDefaultCellStyle.BackColor=Color.FromArgb(246,249,251);
         grid.GridColor=Color.FromArgb(225,232,237);
         grid.CellBorderStyle=DataGridViewCellBorderStyle.SingleHorizontal;
+        grid.ColumnWidthChanged+=(_,e)=>{if(!restoringRegisterWidths&&e.Column!=null&&grid.AutoSizeColumnsMode==DataGridViewAutoSizeColumnsMode.None)registerWidths[e.Column.Name]=e.Column.Width;};
+        grid.ColumnHeaderMouseDoubleClick+=(_,e)=>{if(e.ColumnIndex>=0){var c=grid.Columns[e.ColumnIndex];c.Width=Math.Clamp(c.GetPreferredWidth(DataGridViewAutoSizeColumnMode.AllCells,true),c.MinimumWidth,1200);}};
         grid.Visible=false;
         empty.Visible=true;
         ApplyZoom(100);
@@ -233,8 +250,10 @@ internal sealed partial class MainWindow : Form
             using var reader=cmd.ExecuteReader();var table=new DataTable();table.Load(reader);
             AddNextCalibration(table);
             AddDueStatus(table,"Stav");
-            grid.DataSource=table;UiLanguage.Apply(grid);
-            ArrangeRegister(grid);
+            restoringRegisterWidths=true;
+            try{grid.DataSource=table;UiLanguage.Apply(grid);ArrangeRegister(grid);}
+            finally{restoringRegisterWidths=false;}
+            EnableRegisterResize();
             var next=grid.Columns["Nasledujúca kalibrácia"];
             if(next!=null){next.DefaultCellStyle.Format="dd.MM.yyyy";next.DefaultCellStyle.NullValue="Neurčená";next.SortMode=DataGridViewColumnSortMode.Automatic;}
             if(table.Rows.Count==0)ShowEmpty("Žiadne meradlá nezodpovedajú aktuálnemu vyhľadávaniu.");
