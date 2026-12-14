@@ -64,6 +64,14 @@ internal sealed partial class MainWindow
         bar.Controls.Add(ActionButton("+ Pridať používateľa",()=>{CreateUser();return Task.CompletedTask;}));
         bar.Controls.Add(ActionButton("Upraviť / deaktivovať",()=>{EditUser(Pick());return Task.CompletedTask;}));
         bar.Controls.Add(ActionButton("Reset hesla",()=>{ResetUser(Pick());return Task.CompletedTask;}));
+        if(IsAdmin)bar.Controls.Add(ActionButton("Odstrániť deaktivovaný účet",()=>{
+            var user=Pick();
+            if(user.Active||user.Role=="admin")throw new InvalidOperationException("Najprv deaktivujte účet. Administrátora nemožno odstrániť.");
+            if(MessageBox.Show(this,"Odstrániť účet "+user.Name+"? História auditu zostane zachovaná.","VCK-MC",MessageBoxButtons.YesNo,MessageBoxIcon.Warning)==DialogResult.Yes){
+                Accounts.DeleteInactive(currentUser.Name,user.Name);Navigate("Používatelia");
+            }
+            return Task.CompletedTask;
+        }));
         Put(stack,selected);Put(stack,bar);
         var table=new DataTable();foreach(var c in new[]{"Používateľ","Rola","Oddelenie","Stav"})table.Columns.Add(c);
         foreach(var u in users)table.Rows.Add(u.Name,RoleName(u.Role),u.Department,u.Active?"Aktívny":"Deaktivovaný");
