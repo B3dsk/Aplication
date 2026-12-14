@@ -7,17 +7,17 @@ namespace CckMc;
 /// <summary>Full offline mirror for authorized workshop/IT users only.</summary>
 public static class ExcelMirror
 {
-    const string FileName="CCK-MC_Evidencia.xlsx";
-    const string Marker="CCK-MC GENERATED MIRROR v1";
+    const string FileName="VCK-MC.xlsx";
+    const string Marker="VCK-MC GENERATED MIRROR v1";
     public static string Publish(string database,string directory)
     {
         if(!File.Exists(database)) throw new FileNotFoundException("Databáza neexistuje.");
         var root=Path.GetFullPath(directory);
         Directory.CreateDirectory(root);
         var target=Path.Combine(root,FileName);
-        var previous=Path.Combine(root,"CCK-MC_Evidencia.predchadzajuca.xlsx");
-        var temp=Path.Combine(root,$".cckmc-{Guid.NewGuid():N}.xlsx");
-        using var gate=new FileStream(Path.Combine(root,".cckmc-mirror.lock"),FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None);
+        var previous=Path.Combine(root,"VCK-MC.predchadzajuca.xlsx");
+        var temp=Path.Combine(root,$".vckmc-{Guid.NewGuid():N}.xlsx");
+        using var gate=new FileStream(Path.Combine(root,".vckmc-mirror.lock"),FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None);
         // Never overwrite an arbitrary or manually substituted workbook.
         if(File.Exists(target))
         {
