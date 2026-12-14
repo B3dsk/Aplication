@@ -4,9 +4,10 @@ using Microsoft.Data.Sqlite;
 namespace CckMc.Desktop;
 internal sealed partial class MainWindow
 {
-    sealed record DataOptions(string? Directory,string SharePointLink);
+    sealed record DataOptions(string? Directory,string SharePointLink,string CertificateFolder="",string DocumentFolder="");
     string? activeDataDirectory;
     string sharePointLink="";
+    string certificateFolder="",documentFolder="";
     string DataOptionsPath=>Path.Combine(root,"data-source.json");
     static bool IsSharePointLink(string value)=>Uri.TryCreate(value,UriKind.Absolute,out var uri)
         &&uri.Scheme=="https"&&uri.UserInfo.Length==0&&uri.IsDefaultPort
@@ -36,13 +37,14 @@ internal sealed partial class MainWindow
             var options=JsonSerializer.Deserialize<DataOptions>(File.ReadAllText(DataOptionsPath))??throw new InvalidDataException();
             if(options.Directory!=null)activeDataDirectory=ValidateLocalDirectory(options.Directory);
             sharePointLink=IsSharePointLink(options.SharePointLink)?options.SharePointLink:"";
+            certificateFolder=options.CertificateFolder??"";documentFolder=options.DocumentFolder??"";
         }catch(Exception ex){
             UiLanguage.Message(this,"Konfiguráciu zdroja nemožno načítať: "+ex.Message+"\r\nPoužíva sa pôvodný lokálny priečinok. Skontrolujte Nastavenia.","CCK-MC",MessageBoxButtons.OK,MessageBoxIcon.Warning);
         }
     }
     void SaveDataOptions(string? directory,string link)
     {
-        if(!testMode)AtomicText(DataOptionsPath,JsonSerializer.Serialize(new DataOptions(directory,link)));
+        if(!testMode)AtomicText(DataOptionsPath,JsonSerializer.Serialize(new DataOptions(directory,link,certificateFolder,documentFolder)));
         activeDataDirectory=directory;sharePointLink=link;
     }
     void CheckDataIdle()
@@ -134,6 +136,29 @@ internal sealed partial class MainWindow
             Process.Start(new ProcessStartInfo(value){UseShellExecute=true});return Task.CompletedTask;
         }));
         Put(stack,ActionButton("Importovať XLSX (aj zo synchronizovanej knižnice)",Import));
+        Put(stack,Heading("Úložisko certifikátov a dokumentov"));
+        Put(stack,Note("Vyberte lokálne synchronizované priečinky SharePoint / OneDrive. Nastavenie zatiaľ neurčuje automatický presun dokumentov."));
+        void FolderSetting(string caption,Func<string> get,Action<string> set)
+        {
+            Put(stack,Note(caption));
+            var field=new TextBox{Text=get(),ReadOnly=true};Put(stack,field);
+            Put(stack,ActionButton("Vybrať priečinok",()=>{
+                CheckDataIdle();
+                using var picker=new FolderBrowserDialog{Description=UiLanguage.T(caption)};
+                if(Directory.Exists(get()))picker.SelectedPath=get();
+                if(picker.ShowDialog(this)!=DialogResult.OK)return Task.CompletedTask;
+                var previous=get();
+                try{set(Path.GetFullPath(picker.SelectedPath));SaveDataOptions(activeDataDirectory,sharePointLink);}
+                catch{set(previous);throw;}
+                field.Text=get();return Task.CompletedTask;
+            }));
+            Put(stack,ActionButton("Otvoriť priečinok",()=>{
+                if(!Directory.Exists(get()))throw new DirectoryNotFoundException();
+                Process.Start(new ProcessStartInfo(get()){UseShellExecute=true});return Task.CompletedTask;
+            }));
+        }
+        FolderSetting("Priečinok certifikátov",()=>certificateFolder,v=>certificateFolder=v);
+        FolderSetting("Priečinok ostatných dokumentov",()=>documentFolder,v=>documentFolder=v);
         Put(stack,Heading("Reset databázy – vývojové testovanie"));
         Put(stack,Note("Reset vyžaduje nový XLSX. Pri zrušení alebo chybe importu zostane pôvodná DB aktívna. Po úspechu sa prepne na novú DB; staré certifikáty a audit ostávajú v pôvodnom priečinku. Nie je to produkčné mazanie."));
         var reset=ActionButton("RESET DB – nový import",()=>ImportFromFile(true));reset.ForeColor=Color.DarkRed;Put(stack,reset);
