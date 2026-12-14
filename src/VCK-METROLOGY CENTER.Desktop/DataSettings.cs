@@ -214,7 +214,12 @@ internal sealed partial class MainWindow
                         }
                         var backups=Path.Combine(folder,"Backups");Directory.CreateDirectory(backups);
                         var target=Path.Combine(backups,"VCK-MC-"+DateTime.UtcNow.ToString("yyyyMMdd-HHmmss")+"-"+Guid.NewGuid().ToString("N")+".db");
-                        File.Copy(temp,target,false);return target;
+                        var pending=target+".pending";
+                        try{
+                            File.Copy(temp,pending,false);
+                            File.Move(pending,target,false);
+                            return target;
+                        }finally{if(File.Exists(pending))File.Delete(pending);}
                     }finally{if(File.Exists(temp))File.Delete(temp);}
                 });
                 UiLanguage.Message(this,"Záloha vytvorená: "+result+"\r\nStav synchronizácie overte v OneDrive.","SharePoint SYNC",MessageBoxButtons.OK,MessageBoxIcon.Information);
