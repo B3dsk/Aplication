@@ -67,6 +67,49 @@ internal static partial class LocalRecords
     static void Audit(SqliteConnection db,SqliteTransaction tx,string type,string key,string action,object? oldValue,object newValue)
     =>Exec(db,tx,"INSERT INTO audit_log(occurred_at,actor,entity_type,entity_key,action,old_value,new_value) VALUES($time,$actor,$type,$key,$action,$old,$new)",
         ("$time",DateTimeOffset.UtcNow.ToString("O")),("$actor",SessionActor),("$type",type),("$key",key),("$action",action),("$old",oldValue==null?null:JsonSerializer.Serialize(oldValue)),("$new",JsonSerializer.Serialize(newValue)));
+    internal static string SyncNewInstruments(string path,string shared)
+    {
+        Ensure(path);
+        var folder=Path.Combine(shared,"Sync","InstrumentCreates-v1");
+        Directory.CreateDirectory(folder);
+        var outgoing=new List<InstrumentInput>();
+        using(var db=Open(path))
+        using(var cmd=Cmd(db,null,"SELECT a.new_value FROM audit_log a JOIN instrument i ON i.asset_id=a.entity_key WHERE a.entity_type='instrument' AND a.action='create'"))
+        using(var reader=cmd.ExecuteReader())
+            while(reader.Read()){
+                var input=JsonSerializer.Deserialize<InstrumentInput>(reader.GetString(0));
+                if(input!=null)outgoing.Add(input);
+            }
+        foreach(var input in outgoing){
+            var bytes=JsonSerializer.SerializeToUtf8Bytes(input);
+            var hash=Convert.ToHexString(SHA256.HashData(bytes));
+            var target=Path.Combine(folder,hash+".json");
+            if(File.Exists(target))continue;
+            var temp=target+"."+Guid.NewGuid().ToString("N")+".pending";
+            try{File.WriteAllBytes(temp,bytes);try{File.Move(temp,target);}catch(IOException) when(File.Exists(target)){}}
+            finally{if(File.Exists(temp))File.Delete(temp);}
+        }
+        int imported=0,conflicts=0,errors=0;
+        foreach(var file in Directory.EnumerateFiles(folder,"*.json")){
+            try{
+                if(new FileInfo(file).Length>65536){errors++;continue;}
+                var bytes=File.ReadAllBytes(file);
+                if(!string.Equals(Path.GetFileNameWithoutExtension(file),Convert.ToHexString(SHA256.HashData(bytes)),StringComparison.OrdinalIgnoreCase)){errors++;continue;}
+                var input=JsonSerializer.Deserialize<InstrumentInput>(bytes);
+                if(input==null){errors++;continue;}
+                var asset=Key(input.Asset);
+                using(var db=Open(path))
+                using(var cmd=Cmd(db,null,"SELECT COUNT(*) FROM instrument WHERE asset_id=$asset",("$asset",asset))){
+                    if(Convert.ToInt64(cmd.ExecuteScalar())>0){
+                        if(outgoing.Any(x=>Key(x.Asset)==asset&&x!=input))conflicts++;
+                        continue;
+                    }
+                }
+                AddInstrument(path,input);imported++;
+            }catch(Exception){errors++;}
+        }
+        return $"Sync DEV – nové meradlá: {imported}, konflikty: {conflicts}, chyby: {errors}";
+    }
     internal static void AddInstrument(string path,InstrumentInput x)
     {
         var asset=Key(Required(x.Asset,"ID"));var name=Required(x.Name,"Názov");var maker=Required(x.Maker,"Výrobca");
