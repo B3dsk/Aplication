@@ -37,7 +37,7 @@ internal sealed partial class MainWindow
             finally{certificateScanWorking=false;}
         };
         mirrorTimer.Tick+=async(s,e)=>{
-            if(testMode||!IsAdmin||busy||mirrorWorking||mailWorking||certificateScanWorking||IsDisposed||string.IsNullOrWhiteSpace(syncFolder)||!File.Exists(Database))return;
+            if(testMode||!CanWrite||busy||mirrorWorking||mailWorking||certificateScanWorking||IsDisposed||string.IsNullOrWhiteSpace(syncFolder)||!File.Exists(Database))return;
             busy=true;
             try{
                 var path=Database;var folder=RequireSyncFolder();
