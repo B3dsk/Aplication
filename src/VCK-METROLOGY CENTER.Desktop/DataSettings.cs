@@ -231,9 +231,15 @@ internal sealed partial class MainWindow
         Put(stack,ActionButton("Obnoviť stav spoločného úložiska",()=>{Navigate("Databáza");return Task.CompletedTask;}));
         Put(stack,ActionButton("Načítať spoločnú zálohu",async()=>{
             CheckDataIdle();
-            var backups=Path.Combine(RequireSyncFolder(),"Backups");
-            using var picker=new OpenFileDialog{InitialDirectory=backups,Filter="VCK-MC (*.db)|VCK-MC-*.db",CheckFileExists=true};
-            if(picker.ShowDialog(this)!=DialogResult.OK)return;
+            using var picker=new OpenFileDialog{InitialDirectory=Path.Combine(RequireSyncFolder(),"Backups"),Filter="VCK-MC (*.db)|VCK-MC-*.db",CheckFileExists=true};
+            if(picker.ShowDialog(this)==DialogResult.OK)await LoadSharedSnapshot(picker.FileName);
+        }));
+        Put(stack,Heading("Reset databázy – vývojové testovanie"));
+        Put(stack,Note("Reset vyžaduje nový XLSX. Pri zrušení alebo chybe importu zostane pôvodná DB aktívna. Po úspechu sa prepne na novú DB; staré certifikáty a audit ostávajú v pôvodnom priečinku. Nie je to produkčné mazanie."));
+        var reset=ActionButton("RESET DB – nový import",()=>ImportFromFile(true));reset.ForeColor=Color.DarkRed;Put(stack,reset);
+    }
+    async Task LoadSharedSnapshot(string snapshot)
+    {
             if(UiLanguage.Message(this,"Prepnúť na vybranú zálohu? Aktuálna lokálna evidencia zostane zachovaná. Nepublikované zmeny sa nezlúčia.","VCK Metrology Center",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
             CheckDataIdle();busy=true;
             var folder=ValidateLocalDirectory(Path.Combine(root,"dataset-"+Guid.NewGuid().ToString("N")));
@@ -241,8 +247,8 @@ internal sealed partial class MainWindow
             try{
                 Directory.CreateDirectory(folder);
                 await Task.Run(()=>{
-                    if(File.Exists(picker.FileName+"-wal")||File.Exists(picker.FileName+"-journal"))throw new InvalidDataException("Active SQLite journal.");
-                    File.Copy(picker.FileName,target,false);
+                    if(File.Exists(snapshot+"-wal")||File.Exists(snapshot+"-journal"))throw new InvalidDataException("Active SQLite journal.");
+                    File.Copy(snapshot,target,false);
                     using var db=new SqliteConnection(new SqliteConnectionStringBuilder{DataSource=target,Mode=SqliteOpenMode.ReadOnly,Pooling=false}.ToString());
                     db.Open();using var cmd=db.CreateCommand();cmd.CommandText="PRAGMA integrity_check";
                     using(var reader=cmd.ExecuteReader()){if(!reader.Read()||reader.GetString(0)!="ok"||reader.Read())throw new InvalidDataException("SQLite integrity check failed.");}
@@ -250,11 +256,7 @@ internal sealed partial class MainWindow
                 });
                 SaveDataOptions(folder,sharePointLink);switched=true;
             }finally{busy=false;if(!switched&&Directory.Exists(folder)){try{Directory.Delete(folder,true);}catch(IOException){}catch(UnauthorizedAccessException){}}}
-            Navigate("Databáza");
-        }));
-        Put(stack,Heading("Reset databázy – vývojové testovanie"));
-        Put(stack,Note("Reset vyžaduje nový XLSX. Pri zrušení alebo chybe importu zostane pôvodná DB aktívna. Po úspechu sa prepne na novú DB; staré certifikáty a audit ostávajú v pôvodnom priečinku. Nie je to produkčné mazanie."));
-        var reset=ActionButton("RESET DB – nový import",()=>ImportFromFile(true));reset.ForeColor=Color.DarkRed;Put(stack,reset);
+            Navigate(page);
     }
     // Each workstation selects its own synced path after authentication.
     void ConfigureSharedStorageOnStartup()
