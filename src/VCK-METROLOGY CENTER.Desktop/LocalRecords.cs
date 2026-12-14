@@ -105,7 +105,7 @@ internal static partial class LocalRecords
         }
         var conflicts=new HashSet<string>();
         var pending=new Dictionary<string,InstrumentInput>();
-        foreach(var file in Directory.EnumerateFiles(folder,"*.json")){
+        foreach(var file in ExchangeFiles(folder,"*.json")){
             try{
                 using var stream=File.OpenRead(file);
                 if(stream.Length>65536){errors++;continue;}
@@ -135,7 +135,7 @@ internal static partial class LocalRecords
     {
         var bytes=JsonSerializer.SerializeToUtf8Bytes(input);
         var hash=Convert.ToHexString(SHA256.HashData(bytes));
-        var target=Path.Combine(folder,hash+".json");
+        var target=ExchangePath(folder,hash+".json",true);
         if(File.Exists(target))return;
         PublishBytes(target,bytes);
     }
@@ -259,7 +259,7 @@ internal static partial class LocalRecords
             ||SyncNewInstruments(viewer,shared,"department","")!=default
             ||SyncNewInstruments(viewer,shared,"department","Demo")!=new ExchangeResult(2,0,0)
             ||SyncNewInstruments(viewer,shared,"department","Demo")!=default
-            ||Directory.GetFiles(files,"*.json").Length!=3)
+            ||ExchangeFiles(files,"*.json").Count()!=3)
             throw new Exception("Viewer scope, permissions or replay failed");
         using(var db=Open(viewer))
         using(var cmd=Cmd(db,null,"SELECT COUNT(*) FROM instrument WHERE asset_id='OTHER'"))
