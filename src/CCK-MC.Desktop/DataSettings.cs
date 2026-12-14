@@ -4,11 +4,11 @@ using Microsoft.Data.Sqlite;
 namespace CckMc.Desktop;
 internal sealed partial class MainWindow
 {
-    sealed record DataOptions(string? Directory,string SharePointLink,string CertificateFolder="",string DocumentFolder="",string CertificateLink="",string DocumentLink="",string ExternalCalibrationLink="");
+    sealed record DataOptions(string? Directory,string SharePointLink,string CertificateFolder="",string DocumentFolder="",string CertificateLink="",string DocumentLink="",string ExternalCalibrationLink="",string ListLink="");
     string? activeDataDirectory;
     string sharePointLink="";
     string certificateFolder="",documentFolder="";
-    string certificateLink="",documentLink="",externalCalibrationLink="";
+    string certificateLink="",documentLink="",externalCalibrationLink="",listLink="";
     string DataOptionsPath=>Path.Combine(root,"data-source.json");
     static bool IsSharePointLink(string value)=>Uri.TryCreate(value,UriKind.Absolute,out var uri)
         &&uri.Scheme=="https"&&uri.UserInfo.Length==0&&uri.IsDefaultPort
@@ -42,13 +42,14 @@ internal sealed partial class MainWindow
             certificateLink=IsSharePointLink(options.CertificateLink??"")?options.CertificateLink:"";
             documentLink=IsSharePointLink(options.DocumentLink??"")?options.DocumentLink:"";
             externalCalibrationLink=IsSharePointLink(options.ExternalCalibrationLink??"")?options.ExternalCalibrationLink:"";
+            listLink=IsSharePointLink(options.ListLink??"")?options.ListLink:"";
         }catch(Exception ex){
             UiLanguage.Message(this,"Konfiguráciu zdroja nemožno načítať: "+ex.Message+"\r\nPoužíva sa pôvodný lokálny priečinok. Skontrolujte Nastavenia.","CCK-MC",MessageBoxButtons.OK,MessageBoxIcon.Warning);
         }
     }
     void SaveDataOptions(string? directory,string link)
     {
-        if(!testMode)AtomicText(DataOptionsPath,JsonSerializer.Serialize(new DataOptions(directory,link,certificateFolder,documentFolder,certificateLink,documentLink,externalCalibrationLink)));
+        if(!testMode)AtomicText(DataOptionsPath,JsonSerializer.Serialize(new DataOptions(directory,link,certificateFolder,documentFolder,certificateLink,documentLink,externalCalibrationLink,listLink)));
         activeDataDirectory=directory;sharePointLink=link;
     }
     void CheckDataIdle()
@@ -190,6 +191,21 @@ internal sealed partial class MainWindow
         LinkSetting("SharePoint – externé kalibrácie",()=>externalCalibrationLink,v=>externalCalibrationLink=v);
         FolderSetting("Priečinok certifikátov",()=>certificateFolder,v=>certificateFolder=v);
         FolderSetting("Priečinok ostatných dokumentov",()=>documentFolder,v=>documentFolder=v);
+        Put(stack,Heading("SharePoint LIVE – test pripojenia"));
+        Put(stack,Note("Experimentálne čítanie REST API. Lokálna databáza zostáva aktívna."));
+        var listField=new TextBox{Text=listLink,MaxLength=4096};Put(stack,listField);
+        Put(stack,ActionButton("Uložiť odkaz na SharePoint List",()=>{
+            CheckDataIdle();var value=listField.Text.Trim();
+            if(value.Length>0)SharePointProbe.ItemsEndpoint(value);
+            var old=listLink;try{listLink=value;SaveDataOptions(activeDataDirectory,sharePointLink);}catch{listLink=old;throw;}
+            return Task.CompletedTask;
+        }));
+        Put(stack,ActionButton("Test REST API – čítanie",async()=>{
+            CheckDataIdle();
+            using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(25));
+            var result=await SharePointProbe.ReadAsync(listField.Text.Trim(),timeout.Token);
+            UiLanguage.Message(this,result,"SharePoint REST API",MessageBoxButtons.OK,MessageBoxIcon.Information);
+        }));
         Put(stack,Heading("Reset databázy – vývojové testovanie"));
         Put(stack,Note("Reset vyžaduje nový XLSX. Pri zrušení alebo chybe importu zostane pôvodná DB aktívna. Po úspechu sa prepne na novú DB; staré certifikáty a audit ostávajú v pôvodnom priečinku. Nie je to produkčné mazanie."));
         var reset=ActionButton("RESET DB – nový import",()=>ImportFromFile(true));reset.ForeColor=Color.DarkRed;Put(stack,reset);
