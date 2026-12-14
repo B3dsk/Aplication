@@ -38,6 +38,10 @@ internal static partial class LocalRecords
         }
         using var conn=Open(path);using var tx=conn.BeginTransaction();
         Exec(conn,tx,"""
+        CREATE TABLE IF NOT EXISTS dev_changes(
+          digest TEXT PRIMARY KEY,asset TEXT NOT NULL,is_edit INTEGER NOT NULL,
+          outgoing INTEGER NOT NULL,payload BLOB NOT NULL);
+        CREATE INDEX IF NOT EXISTS dev_by_asset ON dev_changes(asset,is_edit);
         CREATE TABLE IF NOT EXISTS local_attachment(
           id INTEGER PRIMARY KEY,
           instrument_id INTEGER NOT NULL REFERENCES instrument(id),
@@ -133,9 +137,7 @@ internal static partial class LocalRecords
         var hash=Convert.ToHexString(SHA256.HashData(bytes));
         var target=Path.Combine(folder,hash+".json");
         if(File.Exists(target))return;
-        var temp=target+"."+Guid.NewGuid().ToString("N")+".pending";
-        try{File.WriteAllBytes(temp,bytes);try{File.Move(temp,target);}catch(IOException) when(File.Exists(target)){}}
-        finally{if(File.Exists(temp))File.Delete(temp);}
+        PublishBytes(target,bytes);
     }
     internal static void AddInstrument(string path,InstrumentInput x)=>AddInstrument(path,x,received:false);
     static void AddInstrument(string path,InstrumentInput x,bool received)
@@ -158,11 +160,16 @@ internal static partial class LocalRecords
     }
     internal static void AddCalibration(string path,CalibrationInput x)
     {
+        Ensure(path);using var db=Open(path);using var tx=db.BeginTransaction();
+        StoreCalibration(db,tx,x,false);
+        tx.Commit();
+    }
+    static void StoreCalibration(SqliteConnection db,SqliteTransaction tx,CalibrationInput x,bool received)
+    {
         var performer=Required(x.Performer,"Vykonal");var cert=Required(x.Certificate,"Číslo certifikátu");
         if(x.Date>DateOnly.FromDateTime(DateTime.Today)||x.Date.Year<1900)throw new InvalidDataException("Dátum kalibrácie nie je platný.");
         if(x.Mode is not ("internal" or "external"))throw new InvalidDataException("Vyberte typ kalibrácie.");
         string state=x.Result switch{"Vyhovuje"=>"valid","Vyhovuje s obmedzením"=>"restricted","Nevyhovuje"=>"failed",_=>throw new InvalidDataException("Neplatný výsledok.")};
-        Ensure(path);using var db=Open(path);using var tx=db.BeginTransaction();
         long id;string? last;string oldState;string? oldMode;string? oldResult;string? oldCertificate;
         using(var c=Cmd(db,tx,"SELECT id,last_calibration,metrological_state,calibration_mode,source_result,certificate_number FROM instrument WHERE asset_id=$asset",("$asset",x.Asset)))
         using(var r=c.ExecuteReader()){
@@ -177,21 +184,26 @@ internal static partial class LocalRecords
         bool current=last==null||string.CompareOrdinal(date,last)>=0;
         Exec(db,tx,"INSERT INTO calibration(instrument_id,calibration_date,performer,result,certificate_number,source) VALUES($id,$date,$performer,$result,$cert,$source)",("$id",id),("$date",date),("$performer",performer),("$result",x.Result),("$cert",cert),("$source","manual-"+x.Mode));
         if(current)Exec(db,tx,"UPDATE instrument SET last_calibration=$date,metrological_state=$state,calibration_mode=$mode,source_result=$result,certificate_number=$cert WHERE id=$id",("$date",date),("$state",state),("$mode",x.Mode),("$result",x.Result),("$cert",cert),("$id",id));
-        Audit(db,tx,"calibration",x.Asset,"record",null,x);
+        Audit(db,tx,"calibration",x.Asset,received?"sync-record":"record",null,x);
         if(current)Audit(db,tx,"instrument",x.Asset,"calibration_update",new{last,oldState,oldMode,oldResult,oldCertificate},new{last=date,state,mode=x.Mode,result=x.Result,certificate=cert});
-        tx.Commit();
+        if(!received)Track(db,tx,new Change(Identify(db,tx,x.Asset),Calibration:x),false);
     }
     internal static void Attach(string path,string asset,long? calibration,string kind,string description,string source)
     {
-        if(kind is not ("certificate" or "attachment"))throw new InvalidDataException("Neplatný druh prílohy.");
-        var name=Path.GetFileName(source);var ext=Path.GetExtension(name);
-        if(!Allowed.Contains(ext)||(kind=="certificate"&&!ext.Equals(".pdf",StringComparison.OrdinalIgnoreCase)))throw new InvalidDataException("Certifikát musí byť PDF; iné prílohy: PNG/JPG/TXT/XLSX/DOCX/PDF.");
         byte[] bytes;
         using(var f=new FileStream(source,FileMode.Open,FileAccess.Read,FileShare.Read))
         {if(f.Length<1||f.Length>MaxAttachment)throw new InvalidDataException("Súbor musí mať 1 B až 20 MB.");bytes=new byte[(int)f.Length];f.ReadExactly(bytes);}
+        Ensure(path);using var db=Open(path);using var tx=db.BeginTransaction();
+        StoreAttachment(db,tx,asset,calibration,kind,description,Path.GetFileName(source),bytes,false);
+        tx.Commit();
+    }
+    static void StoreAttachment(SqliteConnection db,SqliteTransaction tx,string asset,long? calibration,string kind,string description,string name,byte[] bytes,bool received)
+    {
+        if(kind is not ("certificate" or "attachment"))throw new InvalidDataException("Neplatný druh prílohy.");
+        var ext=Path.GetExtension(name);
+        if(!Allowed.Contains(ext)||(kind=="certificate"&&!ext.Equals(".pdf",StringComparison.OrdinalIgnoreCase)))throw new InvalidDataException("Certifikát musí byť PDF; iné prílohy: PNG/JPG/TXT/XLSX/DOCX/PDF.");
         if(ext.Equals(".pdf",StringComparison.OrdinalIgnoreCase)&&!bytes.AsSpan().StartsWith("%PDF-"u8))throw new InvalidDataException("Súbor nemá platnú PDF hlavičku.");
         var hash=Convert.ToHexString(SHA256.HashData(bytes));
-        Ensure(path);using var db=Open(path);using var tx=db.BeginTransaction();
         using var find=Cmd(db,tx,"SELECT id FROM instrument WHERE asset_id=$asset",("$asset",asset));
         if(find.ExecuteScalar() is not long id)throw new InvalidDataException("Meradlo neexistuje.");
         if(calibration.HasValue)
@@ -202,7 +214,8 @@ internal static partial class LocalRecords
         using(var duplicate=Cmd(db,tx,"SELECT COUNT(*) FROM local_attachment WHERE instrument_id=$id AND sha256=$hash",("$id",id),("$hash",hash)))
             if((long)duplicate.ExecuteScalar()!>0)throw new InvalidDataException("Dokument je už priradený k tomuto meradlu. Duplicita preskočená.");
         Exec(db,tx,"INSERT INTO local_attachment(instrument_id,calibration_id,kind,filename,description,uploaded_at,actor,sha256,content) VALUES($id,$cal,$kind,$name,$desc,$time,$actor,$hash,$data)",("$id",id),("$cal",calibration),("$kind",kind),("$name",name),("$desc",description.Trim()),("$time",DateTimeOffset.UtcNow.ToString("O")),("$actor",SessionActor),("$hash",hash),("$data",bytes));
-        Audit(db,tx,"attachment",asset,"upload",null,new{calibration,kind,name,description,hash,size=bytes.Length});tx.Commit();
+        Audit(db,tx,"attachment",asset,received?"sync-upload":"upload",null,new{calibration,kind,name,description,hash,size=bytes.Length});
+        if(!received)TrackFile(db,tx,asset,hash);
     }
     internal static (string Name,byte[] Bytes) ReadAttachment(string path,long id)
     {
@@ -269,6 +282,7 @@ internal static partial class LocalRecords
             var db=Path.Combine(dir,"test.db");
             var input=new InstrumentInput("DEMO-1","Test","Maker","","","Demo","0–10","Test","Demo","Test","active","internal","","",12,null,null);
             VerifyExchange(dir,input);
+            VerifyRecordExchange(dir,input);
             AddInstrument(db,input);
             bool duplicate=false;try{AddInstrument(db,input);}catch(SqliteException ex) when(ex.SqliteErrorCode==19){duplicate=true;}
             if(!duplicate)throw new Exception("Duplicate instrument accepted");

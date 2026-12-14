@@ -290,13 +290,15 @@ internal sealed partial class MainWindow
         }
         dialog.Section("Akcie");
         string? action=null;
-        if(CanWrite){dialog.AddAction("Nová kalibrácia",()=>{action="cal";dialog.Close();});
+        if(CanWrite){
+        dialog.AddAction("Upraviť meradlo",()=>{action="edit";dialog.Close();});
+        dialog.AddAction("Nová kalibrácia",()=>{action="cal";dialog.Close();});
         dialog.AddAction("Priložiť súbor",()=>{action="upload";dialog.Close();});}
         dialog.AddAction("Certifikáty a prílohy",()=>{action="cert";dialog.Close();});
         dialog.ShowDialog(this);
         if(action=="cert")Navigate("Certifikáty");
         else if(action!=null)BeginInvoke(new Action(async()=>{
-            try{if(action=="cal")await NewCalibration(asset);else await UploadAttachment(asset);}
+            try{if(action=="edit")await EditInstrument(asset);else if(action=="cal")await NewCalibration(asset);else await UploadAttachment(asset);}
             catch(Exception ex){UiLanguage.Message(this,ex.Message,"VCK-METROLOGY CENTER",MessageBoxButtons.OK,MessageBoxIcon.Error);}
         }));
     }

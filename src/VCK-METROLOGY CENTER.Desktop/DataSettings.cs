@@ -107,7 +107,7 @@ internal sealed partial class MainWindow
         Put(stack,ActionButton("Späť do nastavení",()=>{Navigate("Nastavenia");return Task.CompletedTask;}));
         Put(stack,Note("Lokálny DEV režim – každý počítač má vlastnú evidenciu. Centrálne viacužívateľské pripojenie zatiaľ nie je aktívne."));
         Put(stack,Heading("Spoločné úložisko OneDrive / SharePoint"));
-        Put(stack,Note("Priraďte koreňový priečinok VCK-MC. Zatiaľ slúži na spoločné súbory a zálohy, nie na živú evidenciu."));
+        Put(stack,Note("Priraďte koreňový priečinok VCK-MC. Nové meradlá sa prenášajú automaticky. Ďalšie zmeny môžete zapnúť samostatne."));
         Put(stack,Note(string.IsNullOrWhiteSpace(syncFolder)?"Spoločný priečinok nie je nastavený.":syncFolder));
         Put(stack,ActionButton("Priradiť spoločný priečinok OneDrive",()=>{
             CheckDataIdle();
@@ -208,6 +208,22 @@ internal sealed partial class MainWindow
                 UiLanguage.Message(this,"Záloha vytvorená: "+result+"\r\nStav synchronizácie overte v OneDrive.","SharePoint SYNC",MessageBoxButtons.OK,MessageBoxIcon.Information);
             }finally{busy=false;}
         }));
+        Put(stack,Heading("Výmena záznamov medzi počítačmi (DEV)"));
+        Put(stack,Note("Prenos úprav, kalibrácií a príloh vrátane PDF. Zapnite na každom pracovisku len pre anonymizované testovacie dáta."));
+        var active=ExchangeEnabled(syncFolder,Database);
+        Put(stack,ActionButton(active?"Vypnúť výmenu záznamov":"Zapnúť výmenu záznamov",()=>{
+            CheckDataIdle();
+            if(active)File.Delete(ExchangeFlag);
+            else{
+                var folder=RequireSyncFolder();
+                if(!File.Exists(Database))throw new InvalidOperationException("Najprv načítajte evidenciu meradiel.");
+                if(UiLanguage.Message(this,"Zdieľať aj doteraz zaznamenané zmeny a obsah príloh z tejto verzie? Súbory budú čitateľné pre každého s prístupom k priečinku.\r\n"+folder,
+                    "Výmena záznamov (DEV)",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return Task.CompletedTask;
+                AtomicText(ExchangeFlag,ExchangeKey(folder,Database));
+            }
+            Navigate("Databáza");
+            return Task.CompletedTask;
+        }));
         var autoPublish=new CheckBox{Text="Automatické zálohovanie – hlavný počítač (DEV)",AutoSize=true,Checked=File.Exists(AutoPublishFlag)};
         Put(stack,autoPublish);
         autoPublish.CheckedChanged+=(s,e)=>{
@@ -236,6 +252,10 @@ internal sealed partial class MainWindow
         Put(stack,Note("Reset vyžaduje nový XLSX. Pri zrušení alebo chybe importu zostane pôvodná DB aktívna. Po úspechu sa prepne na novú DB; staré certifikáty a audit ostávajú v pôvodnom priečinku. Nie je to produkčné mazanie."));
         var reset=ActionButton("RESET DB – nový import",()=>ImportFromFile(true));reset.ForeColor=Color.DarkRed;Put(stack,reset);
     }
+    string ExchangeFlag=>Path.Combine(root,"record-exchange-dev.txt");
+    static string ExchangeKey(string folder,string path)=>Path.GetFullPath(folder)+"\n"+Path.GetFullPath(path);
+    bool ExchangeEnabled(string folder,string path)=>!testMode&&!string.IsNullOrWhiteSpace(folder)&&File.Exists(ExchangeFlag)
+        &&string.Equals(File.ReadAllText(ExchangeFlag),ExchangeKey(folder,path),StringComparison.OrdinalIgnoreCase);
     string AutoPublishFlag=>Path.Combine(root,"auto-publish-dev.txt");
     string lastPublishedFingerprint="";
     async Task<string> TryAutoPublish()

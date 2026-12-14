@@ -32,15 +32,21 @@ internal sealed partial class MainWindow
                 var folder=RequireSyncFolder();
                 var role=CurrentRole;
                 var department=currentUser.Department;
+                bool extended=ExchangeEnabled(folder,path);
                 var result=await Task.Run(()=>LocalRecords.SyncNewInstruments(path,folder,role,department));
+                var affected=new HashSet<string>();
+                var updates=extended?await Task.Run(()=>LocalRecords.SyncChanges(path,folder,role,department,affected)):default;
                 if(IsDisposed)return;
-                if(result.Imported>0){
-                    if(page is "Dashboard" or "Kalibrácie" or "Upozornenia")Navigate(page);
+                if(result.Imported+updates.Imported>0){
+                    if(page is "Dashboard" or "Kalibrácie" or "Upozornenia" or "Certifikáty")Navigate(page);
                     else{
                         if(page=="Meradlá")LoadRows();
                         RefreshSidebarCounts();
                     }
                 }
+                if(updates!=default)
+                    messages.Add($"Prijaté zmeny: {updates.Imported}, konflikty alebo čakajúce väzby: {updates.Conflicts}, chyby: {updates.Errors}");
+                if(affected.Count>0)messages.Add("Skontrolujte ID: "+string.Join(", ",affected.Order().Take(5)));
                 if(result.Imported+result.Errors+result.Conflicts>0)
                     messages.Add($"Sync DEV – nové meradlá: {result.Imported}, konflikty: {result.Conflicts}, chyby: {result.Errors}");
             }catch(Exception ex){messages.Add("Sync DEV: "+ex.Message);}
@@ -373,6 +379,38 @@ internal sealed partial class MainWindow
             }catch(Exception ex){UiLanguage.Message(this,ex.Message,"VCK-METROLOGY CENTER",MessageBoxButtons.OK,MessageBoxIcon.Warning);f.DialogResult=DialogResult.None;}
         }
         return null;
+    }
+    async Task EditInstrument(string asset)
+    {
+        RequireWrite();
+        var path=Database;
+        var before=LocalRecords.GetProfile(path,asset);
+        var x=before.Values;
+        using var form=new EntryDialog("Upraviť meradlo",uiZoom);
+        form.ReadField("asset","ID meradla",asset);
+        form.TextField("name","Názov *",x.Name);
+        form.TextField("maker","Výrobca *",x.Maker);
+        form.TextField("model","Model",x.Model);
+        form.TextField("range","Merací rozsah",x.Range);
+        form.TextField("interval","Kalibračný interval (mesiace)",x.Interval?.ToString()??"");
+        form.Section("Priradenie a použitie");
+        form.TextField("purpose","Účel použitia",x.Purpose);
+        form.TextField("owner","Zodpovedná osoba",x.Owner);
+        form.TextField("category","Kategória",x.Category);
+        form.TextField("line","Linka / KC",x.Line);
+        form.TextField("station","Stanica",x.Station);
+        while(form.ShowDialog(this)==DialogResult.OK){
+            try{
+                var next=new LocalRecords.Profile(form.Value("name"),form.Value("maker"),form.Value("model"),
+                    form.Value("range"),form.Value("purpose"),form.Value("owner"),form.Value("category"),
+                    form.Value("line"),form.Value("station"),form.Interval("interval"));
+                if(next!=x)await AfterWrite(()=>LocalRecords.SaveProfile(path,asset,before,next));
+                return;
+            }catch(InvalidDataException ex){
+                UiLanguage.Message(this,ex.Message,"Upraviť meradlo",MessageBoxButtons.OK,MessageBoxIcon.Warning);
+                form.DialogResult=DialogResult.None;
+            }
+        }
     }
     async Task NewCalibration(string? asset=null)
     {

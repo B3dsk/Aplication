@@ -25,7 +25,7 @@ Spúšťač kontroluje kanál desktop-dev pri každom štarte. V Nastaveniach vy
 
 ## Výmena nových meradiel medzi pracoviskami v DEV
 
-Na každom počítači nastavte lokálnu evidenciu a rovnaký dôveryhodný spoločný priečinok. Počas behu aplikácie sa ďalšia kontrola spustí 15 sekúnd po dokončení predchádzajúceho cyklu. Import prijíma len nové meradlá. Úpravy, zmazania a kalibrácie sa týmto postupom neprenášajú.
+Na každom počítači nastavte lokálnu evidenciu a rovnaký dôveryhodný spoločný priečinok. Počas behu aplikácie sa ďalšia kontrola spustí 15 sekúnd po dokončení predchádzajúceho cyklu. Základná výmena prijíma len nové meradlá. Rozšírenú výmenu možno zapnúť podľa postupu nižšie. Zmazania sa neprenášajú.
 
 - Administrátor a dielňa odosielajú vlastné nové meradlá a prijímajú nové meradlá z ostatných pracovísk.
 - Oddelenie prijíma do lokálnej databázy iba meradlá s názvom svojho oddelenia. Neodosiela súbory a nespúšťa export Excelu, import certifikátov ani zálohovanie.
@@ -34,3 +34,13 @@ Na každom počítači nastavte lokálnu evidenciu a rovnaký dôveryhodný spol
 Prijaté záznamy majú v audite operáciu `sync-create`. Pri rozdielnych údajoch s rovnakým ID skontrolujte pôvodné evidencie. Aplikácia existujúce meradlo neprepíše. Ak sú pri prvom prijatí dve rôzne verzie, vynechá obe a oznámi konflikt.
 
 Súbory v `Sync/InstrumentCreates-v1` obsahujú čitateľné údaje všetkých oddelení. Filter aplikácie neobmedzuje priamy prístup cez súborový systém. Používajte iba anonymizované údaje. Kontrolný súčet overí obsah súboru, pôvod odosielateľa neoveruje.
+
+## Voliteľná výmena úprav, kalibrácií a príloh
+
+V režime DEV musí správca na každom počítači otvoriť správu synchronizácie v časti **Databáza** a zvoliť **Zapnúť výmenu záznamov**. Súhlas je lokálny pre kombináciu ciest k databáze a spoločnému priečinku. Vypnutie zastaví rozšírenú výmenu na danom PC. Súbory už uložené v spoločnom priečinku zostanú zachované. Výmena nových meradiel funguje samostatne.
+
+1. V zozname **Meradlá** otvorte dvojklikom kartu. V časti **Akcie → Upraviť meradlo** môže správca alebo dielňa zmeniť popis, výrobcu, model, rozsah, účel, zodpovednú osobu, kategóriu, linku, stanicu a interval. ID, oddelenie a sériové číslo zostávajú pevné.
+2. Všetky pracoviská musia mať zhodné ID, oddelenie a sériové číslo meradla. Od tejto verzie sa pri ukladaní vytvára lokálny záznam na prenos aj počas vypnutej výmeny. Po zapnutí sa prenesú aj tieto čakajúce záznamy. Historické kalibrácie a dokumenty uložené pred nasadením sa spätne neexportujú.
+3. Na výmenu slúži `Sync/Records-v1`. Správca a dielňa odosielajú aj prijímajú, oddelenie iba prijíma svoje údaje. Dáta a prílohy v priečinku nie sú šifrované. Používajte výhradne anonymizované testovacie údaje a obmedzte prístup k priečinku. SHA-256 kontroluje obsah, neoveruje odosielateľa.
+4. Pri súbežných úpravách rovnakej verzie alebo viacerých odlišných kalibráciách v rovnaký deň zostane lokálny stav zachovaný. Stavový riadok ukazuje počet a prvých päť dotknutých ID. Porovnajte na pracoviskách kartu, históriu a audit. Konflikty sa automaticky neprepisujú. Pri chýbajúcej väzbe systém skúsi prenos v nasledujúcom cykle znova.
+5. Prepojenie prílohy s kalibráciou kontroluje dátum, číslo certifikátu, výsledok aj vykonávateľa. Príjem a výdaj touto výmenou zatiaľ neprechádzajú.

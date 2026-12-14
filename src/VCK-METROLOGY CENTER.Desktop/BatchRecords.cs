@@ -37,6 +37,7 @@ internal static partial class LocalRecords
         }
         Exec(db,tx,"INSERT INTO local_attachment(instrument_id,calibration_id,kind,filename,description,uploaded_at,actor,sha256,content,certificate_number,certificate_short,detected_serial) VALUES($id,$cal,$kind,$name,$desc,$time,$actor,$hash,$data,$cert,$short,$serial)",("$id",id),("$cal",calibrationId),("$cert",item.CertificateNumber),("$short",item.CertificateShort),("$serial",item.Serial),("$kind",kind),("$name",name),("$desc",string.IsNullOrEmpty(item.CertificateNumber)?"Batch import":"Certificate: "+item.CertificateNumber+" | Short: "+item.CertificateShort+" | Serial: "+item.Serial),("$time",DateTimeOffset.UtcNow.ToString("O")),("$actor",SessionActor),("$hash",hash),("$data",bytes));
         Audit(db,tx,"attachment",asset,"batch_upload",null,new{kind,name,hash,automatic,detectedSerial=item.Serial,certificateNumber=item.CertificateNumber,certificateShort=item.CertificateShort,size=bytes.Length});
+        TrackFile(db,tx,asset,hash);
         tx.Commit();
     }
 }

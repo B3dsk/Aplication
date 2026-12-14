@@ -1,0 +1,238 @@
+using Microsoft.Data.Sqlite;
+using System.Security.Cryptography;
+using System.Text.Json;
+
+namespace CckMc.Desktop;
+internal static partial class LocalRecords
+{
+    internal sealed record Profile(string Name,string Maker,string Model,string Range,string Purpose,
+        string Owner,string Category,string Line,string Station,int? Interval);
+    internal sealed record ProfileVersion(Profile Values,string Revision);
+    sealed record Identity(string Asset,string Department,string Serial);
+    sealed record Edit(ProfileVersion Before,Profile After);
+    sealed record Document(string Hash,string Name,string Kind,string Description,string Number,
+        string ShortNumber,string Serial,string? CalibrationDate,string? CalibrationNumber,string Performer,string Result);
+    sealed record Change(Identity Target,Edit? Edit=null,CalibrationInput? Calibration=null,Document? Document=null);
+
+    static Identity Identify(SqliteConnection db,SqliteTransaction tx,string asset)
+    {
+        using var c=Cmd(db,tx,"SELECT d.name,coalesce(i.serial,'') FROM instrument i JOIN department d ON d.id=i.department_id WHERE i.asset_id=$a",("$a",asset));
+        using var r=c.ExecuteReader();
+        if(!r.Read())throw new InvalidOperationException("Meradlo zatiaľ nie je dostupné.");
+        return new(asset,r.GetString(0),r.GetString(1));
+    }
+
+    static ProfileVersion ReadProfile(SqliteConnection db,SqliteTransaction tx,string asset)
+    {
+        using var c=Cmd(db,tx,"""
+            SELECT name,manufacturer,model,measurement_range,purpose,responsible_person,category,line,station,interval_months,
+              coalesce((SELECT digest FROM dev_changes WHERE asset=$a AND is_edit=1 ORDER BY rowid DESC LIMIT 1),'')
+            FROM instrument WHERE asset_id=$a
+            """,("$a",asset));
+        using var r=c.ExecuteReader();
+        if(!r.Read())throw new InvalidOperationException("Meradlo neexistuje.");
+        string S(int i)=>r.IsDBNull(i)?"":r.GetString(i);
+        return new(new(S(0),S(1),S(2),S(3),S(4),S(5),S(6),S(7),S(8),r.IsDBNull(9)?null:r.GetInt32(9)),S(10));
+    }
+    internal static ProfileVersion GetProfile(string path,string asset)
+    {
+        Ensure(path);using var db=Open(path);using var tx=db.BeginTransaction();
+        return ReadProfile(db,tx,asset);
+    }
+    internal static void SaveProfile(string path,string asset,ProfileVersion before,Profile after)
+    {
+        if(before.Values==after)return;
+        using var db=Open(path);using var tx=db.BeginTransaction();
+        var change=new Change(Identify(db,tx,asset),new Edit(before,after));
+        ApplyEdit(db,tx,asset,change.Edit!,false);
+        Track(db,tx,change,false);
+        tx.Commit();
+    }
+    static void ApplyEdit(SqliteConnection db,SqliteTransaction tx,string asset,Edit edit,bool received)
+    {
+        if(ReadProfile(db,tx,asset)!=edit.Before)
+            throw new InvalidOperationException("Údaje meradla sa zmenili. Otvorte kartu znova.");
+        var x=edit.After;
+        Required(x.Name,"Názov");Required(x.Maker,"Výrobca");
+        if(x.Interval is <1 or >1200 || (edit.Before.Values.Interval!=null&&x.Interval==null))
+            throw new InvalidDataException("Interval musí byť 1 až 1200 mesiacov.");
+        if(new[]{x.Model,x.Range,x.Purpose,x.Owner,x.Category,x.Line,x.Station}.Any(v=>v==null||v.Length>500))
+            throw new InvalidDataException("Neplatná dĺžka poľa.");
+        Exec(db,tx,"""
+            UPDATE instrument SET name=$n,manufacturer=$m,model=$model,measurement_range=$r,purpose=$p,
+              responsible_person=$owner,category=$cat,line=$l,station=$s,interval_months=$months WHERE asset_id=$a
+            """,("$a",asset),("$n",x.Name),("$m",x.Maker),("$model",x.Model),("$r",x.Range),("$p",x.Purpose),
+            ("$owner",x.Owner),("$cat",x.Category),("$l",x.Line),("$s",x.Station),("$months",x.Interval));
+        Audit(db,tx,"instrument",asset,received?"sync-edit":"edit",edit.Before.Values,x);
+    }
+
+    static string Digest(byte[] bytes)=>Convert.ToHexString(SHA256.HashData(bytes));
+    static void Track(SqliteConnection db,SqliteTransaction tx,Change change,bool received,string? digest=null)
+    {
+        var bytes=JsonSerializer.SerializeToUtf8Bytes(change);
+        if(bytes.Length>131072)throw new InvalidDataException("Príliš dlhý záznam.");
+        Exec(db,tx,"INSERT INTO dev_changes(digest,asset,is_edit,outgoing,payload) VALUES($h,$a,$e,$o,$p)",
+            ("$h",digest??Digest(bytes)),("$a",change.Target.Asset),("$e",change.Edit!=null),("$o",!received),("$p",bytes));
+    }
+
+    static void TrackFile(SqliteConnection db,SqliteTransaction tx,string asset,string hash)
+    {
+        using var c=Cmd(db,tx,"""
+            SELECT a.filename,a.kind,a.description,a.certificate_number,a.certificate_short,a.detected_serial,
+                   c.calibration_date,coalesce(c.certificate_number,''),coalesce(c.performer,''),coalesce(c.result,'')
+            FROM local_attachment a JOIN instrument i ON i.id=a.instrument_id
+            LEFT JOIN calibration c ON c.id=a.calibration_id WHERE i.asset_id=$a AND a.sha256=$h
+            """,("$a",asset),("$h",hash));
+        Document doc;
+        using(var r=c.ExecuteReader()){
+            if(!r.Read())throw new InvalidOperationException("Chýba príloha.");
+            string S(int i)=>r.IsDBNull(i)?"":r.GetString(i);
+            doc=new(hash,S(0),S(1),S(2),S(3),S(4),S(5),r.IsDBNull(6)?null:S(6),r.IsDBNull(6)?null:S(7),S(8),S(9));
+        }
+        Track(db,tx,new Change(Identify(db,tx,asset),Document:doc),false);
+    }
+
+    static void PublishBytes(string target,byte[] bytes)
+    {
+        if(File.Exists(target))return;
+        var temp=target+"."+Guid.NewGuid().ToString("N")+".pending";
+        try{File.WriteAllBytes(temp,bytes);try{File.Move(temp,target);}catch(IOException) when(File.Exists(target)){}}
+        finally{if(File.Exists(temp))File.Delete(temp);}
+    }
+
+    static byte[] Verified(string file,string digest,int limit)
+    {
+        using var input=File.OpenRead(file);
+        if(input.Length<1||input.Length>limit)throw new InvalidDataException();
+        var bytes=new byte[(int)input.Length];input.ReadExactly(bytes);
+        if(Digest(bytes)!=digest)throw new InvalidDataException();
+        return bytes;
+    }
+
+    static byte[] GetBlob(SqliteConnection db,Change change)
+    {
+        using var c=Cmd(db,null,"SELECT a.content FROM local_attachment a JOIN instrument i ON i.id=a.instrument_id WHERE i.asset_id=$a AND a.sha256=$h",
+            ("$a",change.Target.Asset),("$h",change.Document!.Hash));
+        if(c.ExecuteScalar() is not byte[] data||Digest(data)!=change.Document.Hash)throw new InvalidDataException();
+        return data;
+    }
+
+    static void ImportFile(SqliteConnection db,SqliteTransaction tx,string asset,Document file,byte[] data)
+    {
+        if(file.Name!=Path.GetFileName(file.Name)||file.Name.IndexOfAny(Path.GetInvalidFileNameChars())>=0||
+           file.Name.Contains('/')||file.Name.Contains('\\')||file.Name.Contains(':')||file.Name.Length>255)
+            throw new InvalidDataException();
+        long? link=null;
+        if(file.CalibrationDate!=null){
+            using var c=Cmd(db,tx,"""
+                SELECT c.id,coalesce(c.performer,''),coalesce(c.result,'') FROM calibration c JOIN instrument i ON c.instrument_id=i.id
+                WHERE i.asset_id=$a AND c.calibration_date=$d AND coalesce(c.certificate_number,'')=$n LIMIT 2
+                """,("$a",asset),("$d",file.CalibrationDate),("$n",file.CalibrationNumber));
+            using var r=c.ExecuteReader();
+            if(!r.Read())throw new InvalidOperationException("Čaká na kalibráciu.");
+            if(r.GetString(1)!=file.Performer||r.GetString(2)!=file.Result)
+                throw new InvalidOperationException("Nezhoduje sa výsledok alebo vykonávateľ kalibrácie.");
+            link=r.GetInt64(0);
+            if(r.Read())throw new InvalidOperationException("Nejednoznačná kalibrácia.");
+        }
+        using(var check=Cmd(db,tx,"SELECT a.calibration_id,a.kind FROM local_attachment a JOIN instrument i ON i.id=a.instrument_id WHERE i.asset_id=$a AND a.sha256=$h",("$a",asset),("$h",file.Hash)))
+        using(var r=check.ExecuteReader()){
+            if(r.Read()){
+                if((r.IsDBNull(0)?(long?)null:r.GetInt64(0))!=link||r.GetString(1)!=file.Kind)throw new InvalidOperationException();
+                return;
+            }
+        }
+        StoreAttachment(db,tx,asset,link,file.Kind,file.Description,file.Name,data,true);
+        Exec(db,tx,"UPDATE local_attachment SET certificate_number=$n,certificate_short=$s,detected_serial=$d WHERE sha256=$h AND instrument_id=(SELECT id FROM instrument WHERE asset_id=$a)",
+            ("$a",asset),("$h",file.Hash),("$n",file.Number),("$s",file.ShortNumber),("$d",file.Serial));
+    }
+    internal static ExchangeResult SyncChanges(string path,string shared,string role,string department,ISet<string>? affected=null)
+    {
+        bool publish=role is "admin" or "workshop";
+        if(!publish&&(role!="department"||string.IsNullOrWhiteSpace(department)))return default;
+        var folder=Path.Combine(shared,"Sync","Records-v1");
+        if(publish)Directory.CreateDirectory(folder);
+        if(!Directory.Exists(folder))return default;
+        Ensure(path);
+        using var db=Open(path);
+        int imported=0,errors=0,conflicts=0;
+        var seen=new HashSet<string>();
+        var outgoing=new List<(string Hash,byte[] Data)>();
+        using(var c=Cmd(db,null,"SELECT digest,outgoing,payload FROM dev_changes"))
+        using(var r=c.ExecuteReader()){
+            while(r.Read()){
+                var hash=r.GetString(0);seen.Add(hash);
+                if(publish&&r.GetBoolean(1))outgoing.Add((hash,(byte[])r.GetValue(2)));
+            }
+        }
+        foreach(var (hash,data) in outgoing){
+            try{
+                if(Digest(data)!=hash)throw new InvalidDataException();
+                var target=Path.Combine(folder,hash+".json");
+                var change=JsonSerializer.Deserialize<Change>(data)!;
+                if(change.Document is {} doc){
+                    var blob=Path.Combine(folder,doc.Hash+".bin");
+                    if(!File.Exists(blob))PublishBytes(blob,GetBlob(db,change));
+                }
+                PublishBytes(target,data);
+            }catch(Exception){errors++;}
+        }
+        var changes=new List<(string Hash,Change Item)>();
+        foreach(var file in Directory.EnumerateFiles(folder,"*.json")){
+            var hash=Path.GetFileNameWithoutExtension(file);
+            if(seen.Contains(hash))continue;
+            try{
+                var change=JsonSerializer.Deserialize<Change>(Verified(file,hash,131072));
+                if(change?.Target==null||new object?[]{change.Edit,change.Calibration,change.Document}.Count(x=>x!=null)!=1)
+                    throw new InvalidDataException();
+                if(!publish&&change.Target.Department!=department)continue;
+                changes.Add((hash,change));
+            }catch(Exception){errors++;}
+        }
+        // Resolve parent revisions first, regardless of OneDrive delivery order.
+        var forks=changes.Where(x=>x.Item.Edit!=null)
+            .GroupBy(x=>(x.Item.Target,x.Item.Edit!.Before.Revision)).Where(g=>g.Count()>1).Select(g=>g.Key).ToHashSet();
+        var dates=changes.Where(x=>x.Item.Calibration!=null)
+            .GroupBy(x=>(x.Item.Target,x.Item.Calibration!.Date)).Where(g=>g.Count()>1).Select(g=>g.Key).ToHashSet();
+        var deferred=new List<(string Hash,Change Item)>();
+        var pending=changes.OrderBy(x=>x.Item.Document!=null).ThenBy(x=>x.Item.Calibration?.Date).ToList();
+        do{
+            deferred.Clear();
+            foreach(var (hash,change) in pending){
+                try{
+                    var asset=change.Target.Asset;
+                    byte[]? bytes=null;
+                    if(change.Document is {} file){
+                        if(file.Hash.Length!=64||!file.Hash.All(Uri.IsHexDigit))throw new InvalidDataException();
+                        bytes=Verified(Path.Combine(folder,file.Hash+".bin"),file.Hash,MaxAttachment);
+                    }
+                    using var tx=db.BeginTransaction();
+                    if(Identify(db,tx,asset)!=change.Target)throw new InvalidOperationException();
+                    if(change.Edit is {} edit){
+                        if(forks.Contains((change.Target,edit.Before.Revision)))throw new InvalidOperationException();
+                        if(ReadProfile(db,tx,asset).Revision!=edit.Before.Revision){
+                            deferred.Add((hash,change));continue;
+                        }
+                        ApplyEdit(db,tx,asset,edit,true);
+                    }else if(change.Calibration is {} cal){
+                        if(cal.Asset!=asset||dates.Contains((change.Target,cal.Date)))throw new InvalidOperationException();
+                        using var c=Cmd(db,tx,"SELECT COUNT(*) FROM calibration c JOIN instrument i ON i.id=c.instrument_id WHERE i.asset_id=$a AND c.calibration_date=$d",
+                            ("$a",asset),("$d",cal.Date.ToString("yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture)));
+                        if(Convert.ToInt64(c.ExecuteScalar())!=0)throw new InvalidOperationException();
+                        StoreCalibration(db,tx,cal,true);
+                    }else ImportFile(db,tx,asset,change.Document!,bytes!);
+                    Track(db,tx,change,true,hash);
+                    tx.Commit();imported++;
+                }catch(InvalidOperationException){conflicts++;affected?.Add(change.Target.Asset);}
+                catch(Exception){errors++;affected?.Add(change.Target.Asset);}
+            }
+            if(deferred.Count==pending.Count){
+                conflicts+=deferred.Count;
+                foreach(var entry in deferred)affected?.Add(entry.Item.Target.Asset);
+                break;
+            }
+            pending=deferred.ToList();
+        }while(pending.Count>0);
+        return new(imported,conflicts,errors);
+    }
+}
