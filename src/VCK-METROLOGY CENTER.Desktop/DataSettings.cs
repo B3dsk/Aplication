@@ -208,6 +208,16 @@ internal sealed partial class MainWindow
                 UiLanguage.Message(this,"Záloha vytvorená: "+result+"\r\nStav synchronizácie overte v OneDrive.","SharePoint SYNC",MessageBoxButtons.OK,MessageBoxIcon.Information);
             }finally{busy=false;}
         }));
+        var autoPublish=new CheckBox{Text="Automatické zálohovanie – hlavný počítač (DEV)",AutoSize=true,Checked=File.Exists(AutoPublishFlag)};
+        Put(stack,autoPublish);
+        autoPublish.CheckedChanged+=(s,e)=>{
+            if(autoPublish.Checked){
+                RequireAdmin();
+                RequireSyncFolder();
+                if(UiLanguage.Message(this,"Zapnite iba na jednom hlavnom počítači. Automatické zálohy nezlučujú zmeny kolegov.","VCK-MC",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes){autoPublish.Checked=false;return;}
+                File.WriteAllText(AutoPublishFlag,RequireSyncFolder());
+            }else if(File.Exists(AutoPublishFlag))File.Delete(AutoPublishFlag);
+        };
         Put(stack,Heading("Aktuálnosť spoločnej evidencie"));
         if(!string.IsNullOrWhiteSpace(syncFolder))
         {
@@ -225,6 +235,27 @@ internal sealed partial class MainWindow
         Put(stack,Heading("Reset databázy – vývojové testovanie"));
         Put(stack,Note("Reset vyžaduje nový XLSX. Pri zrušení alebo chybe importu zostane pôvodná DB aktívna. Po úspechu sa prepne na novú DB; staré certifikáty a audit ostávajú v pôvodnom priečinku. Nie je to produkčné mazanie."));
         var reset=ActionButton("RESET DB – nový import",()=>ImportFromFile(true));reset.ForeColor=Color.DarkRed;Put(stack,reset);
+    }
+    string AutoPublishFlag=>Path.Combine(root,"auto-publish-dev.txt");
+    string lastPublishedFingerprint="";
+    async Task<string> TryAutoPublish()
+    {
+        if(testMode||!IsAdmin||busy||mirrorWorking||mailWorking||!File.Exists(AutoPublishFlag)||!File.Exists(Database))return "";
+        var folder=RequireSyncFolder();
+        if(!string.Equals(File.ReadAllText(AutoPublishFlag),folder,StringComparison.OrdinalIgnoreCase))return "Automatické zálohovanie: zmenené úložisko.";
+        var source=Database;
+        string Fingerprint(){
+            var db=new FileInfo(source);var wal=new FileInfo(source+"-wal");
+            return source+"|"+db.Length+"|"+db.LastWriteTimeUtc.Ticks+"|"+(wal.Exists?wal.Length+"|"+wal.LastWriteTimeUtc.Ticks:"");
+        }
+        var fingerprint=Fingerprint();
+        if(fingerprint==lastPublishedFingerprint)return "";
+        busy=true;
+        try{
+            await PublishSharedSnapshot(source,folder);
+            lastPublishedFingerprint=fingerprint;
+            return "Automatická záloha vytvorená: "+DateTime.Now.ToString("HH:mm:ss");
+        }finally{busy=false;}
     }
     static async Task<string> PublishSharedSnapshot(string source,string folder)
     {
