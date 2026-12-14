@@ -10,6 +10,7 @@ internal sealed partial class MainWindow
         if(pick.ShowDialog(this)!=DialogResult.OK)return;
         if(pick.FileNames.Length>CertificateMatcher.MaximumFiles)throw new InvalidDataException("Vyberte najviac 100 súborov naraz.");
         var db=Database;var directory=DataDirectory;var mirror=Mirror;
+        var shared=string.IsNullOrWhiteSpace(syncFolder)?null:RequireSyncFolder();
         busy=true;surface.Enabled=false;tools.Enabled=false;
         try{
             var assets=await Task.Run(()=>LocalRecords.BatchAssets(db));
@@ -91,7 +92,7 @@ internal sealed partial class MainWindow
                         if(CertificateMatcher.Hash(bytes)!=item.Hash)throw new InvalidDataException("Súbor sa zmenil.");
                         bool auto=item.Automatic&&item.Asset==asset;
                         LocalRecords.AttachBatch(db,asset,item,bytes,auto);stored++;
-                        try{LocalCertificateFiles.SaveBytes(directory,asset,Path.GetFileName(item.Path),bytes);}
+                        try{if(shared!=null)ArchiveSharedCertificate(shared,db,asset,item,bytes);else LocalCertificateFiles.SaveBytes(directory,asset,Path.GetFileName(item.Path),bytes);}
                         catch(Exception ex){rows.Add(Path.GetFileName(item.Path)+" – "+UiLanguage.T("Uložené v DB; kópia v priečinku zlyhala.")+" "+ex.Message);continue;}
                         rows.Add(Path.GetFileName(item.Path)+" → "+asset);
                     }catch(Exception ex){rows.Add(Path.GetFileName(item.Path)+" – "+UiLanguage.T(ex.Message));}
@@ -103,5 +104,31 @@ internal sealed partial class MainWindow
             var summary=new TextBox{Dock=DockStyle.Fill,Multiline=true,ReadOnly=true,ScrollBars=ScrollBars.Both,WordWrap=false,Text=report.stored+" / "+selected.Count+" "+UiLanguage.T("uložených dokumentov")+"\r\n\r\n"+string.Join("\r\n",report.rows)};
             result.Controls.Add(summary);result.ShowDialog(this);
         }finally{busy=false;surface.Enabled=true;tools.Enabled=true;Navigate("Certifikáty");}
+    }
+    static void ArchiveSharedCertificate(string rootFolder,string dbPath,string asset,BatchCandidate item,byte[] bytes)
+    {
+        static string Segment(string value)
+        {
+            var clean=new string(value.Select(c=>char.IsLetterOrDigit(c)||c=='-'||c=='_'?c:'_').ToArray()).Trim('_');
+            if(clean.Length>48)clean=clean[..48];
+            return "v_"+(clean.Length==0?"Unknown":clean);
+        }
+        using var db=new Microsoft.Data.Sqlite.SqliteConnection(new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder{DataSource=dbPath,Mode=Microsoft.Data.Sqlite.SqliteOpenMode.ReadOnly}.ToString());
+        db.Open();using var cmd=db.CreateCommand();
+        cmd.CommandText="SELECT coalesce(manufacturer,''),coalesce(serial,'') FROM instrument WHERE asset_id=$asset";
+        cmd.Parameters.AddWithValue("$asset",asset);
+        using var reader=cmd.ExecuteReader();
+        if(!reader.Read())throw new InvalidDataException("Meradlo neexistuje.");
+        var folder=Path.Combine(rootFolder,"Certificates",Segment(reader.GetString(0)),Segment(asset)+"_"+Segment(reader.GetString(1)),DateTime.UtcNow.Year.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        Directory.CreateDirectory(folder);
+        var hash=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes));
+        var target=Path.Combine(folder,DateTime.UtcNow.ToString("yyyy-MM-dd")+"_"+Segment(Path.GetFileNameWithoutExtension(item.Path))+"_"+hash+Path.GetExtension(item.Path).ToLowerInvariant());
+        if(File.Exists(target)){
+            if(!System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(target)).AsSpan().SequenceEqual(System.Security.Cryptography.SHA256.HashData(bytes)))throw new IOException("Konflikt dokumentu.");
+            return;
+        }
+        var temp=target+"."+Guid.NewGuid().ToString("N")+".tmp";
+        try{File.WriteAllBytes(temp,bytes);File.Move(temp,target,false);}
+        finally{if(File.Exists(temp))File.Delete(temp);}
     }
 }
