@@ -215,6 +215,26 @@ internal sealed partial class MainWindow
         Put(stack,Note("Reset vyžaduje nový XLSX. Pri zrušení alebo chybe importu zostane pôvodná DB aktívna. Po úspechu sa prepne na novú DB; staré certifikáty a audit ostávajú v pôvodnom priečinku. Nie je to produkčné mazanie."));
         var reset=ActionButton("RESET DB – nový import",()=>ImportFromFile(true));reset.ForeColor=Color.DarkRed;Put(stack,reset);
     }
+    // Each workstation selects its own synced path after authentication.
+    void ConfigureSharedStorageOnStartup()
+    {
+        if(testMode)return;
+        if(!string.IsNullOrWhiteSpace(syncFolder)&&Directory.Exists(syncFolder))return;
+        if(UiLanguage.Message(this,"Vyberte spoločný synchronizovaný priečinok VCK-MC. Lokálna databáza zostáva aktívna; živá synchronizácia evidencie zatiaľ nie je dostupná.","VCK Metrology Center",MessageBoxButtons.OKCancel,MessageBoxIcon.Information)!=DialogResult.OK)return;
+        using var picker=new FolderBrowserDialog{Description=UiLanguage.T("Spoločný synchronizovaný priečinok"),ShowNewFolderButton=false};
+        if(picker.ShowDialog(this)!=DialogResult.OK)return;
+        var previous=syncFolder;
+        try{
+            syncFolder=Path.GetFullPath(picker.SelectedPath);
+            var folder=RequireSyncFolder();
+            foreach(var name in new[]{"Database","Certificates","External_Calibrations","Documents","Backups","Exports"})
+                if(!Directory.Exists(Path.Combine(folder,name)))throw new InvalidDataException("Vyberte pripravený koreňový priečinok VCK-MC.");
+            SaveDataOptions(activeDataDirectory,sharePointLink);
+        }catch(Exception ex){
+            syncFolder=previous;
+            UiLanguage.Message(this,ex.Message,"VCK Metrology Center",MessageBoxButtons.OK,MessageBoxIcon.Warning);
+        }
+    }
     string RequireSyncFolder()
     {
         if(string.IsNullOrWhiteSpace(syncFolder)||!Directory.Exists(syncFolder))throw new DirectoryNotFoundException("Vyberte spoločný priečinok.");
