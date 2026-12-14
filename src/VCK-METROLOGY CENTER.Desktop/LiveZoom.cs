@@ -3,9 +3,7 @@ namespace CckMc.Desktop;
 internal sealed partial class MainWindow
 {
     const int MinZoom=50,MaxZoom=180,ZoomStep=5;
-    TrackBar? zoomSlider;
     Label? zoomValue;
-    bool updatingZoom;
     string ZoomPath=>Path.Combine(root,"ui-zoom.txt");
     static int NormalizeZoom(int value)=>Math.Clamp((int)(Math.Round(Math.Clamp(value,MinZoom,MaxZoom)/(double)ZoomStep)*ZoomStep),MinZoom,MaxZoom);
     void LoadZoom()
@@ -28,16 +26,11 @@ internal sealed partial class MainWindow
     }
     void RefreshZoomControls()
     {
-        updatingZoom=true;
-        try{
-            if(zoomSlider is {IsDisposed:false} slider && slider.Value!=uiZoom)slider.Value=uiZoom;
-            if(zoomValue is {IsDisposed:false} label)label.Text=uiZoom+" %";
-        }finally{updatingZoom=false;}
+        if(zoomValue is {IsDisposed:false} label)label.Text=uiZoom+" %";
     }
     void AddZoomSettings(TableLayoutPanel stack)
     {
         Put(stack,Heading("Vzhľad aplikácie"));
-        Put(stack,Note("Veľkosť rozhrania sa mení okamžite aj počas posúvania. Nastavenie sa ukladá automaticky. Rozsah 50–180 %."));
         var row=new FlowLayoutPanel{AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,WrapContents=true};
         zoomValue=new Label{Text=uiZoom+" %",AutoSize=true,Tag="metric",Margin=new Padding(8,5,8,5)};
         row.Controls.Add(zoomValue);
@@ -45,9 +38,6 @@ internal sealed partial class MainWindow
         row.Controls.Add(ActionButton("+ 5 %",()=>{ChangeZoom(uiZoom+5);return Task.CompletedTask;}));
         row.Controls.Add(ActionButton("Predvolené 100 %",()=>{ChangeZoom(100);return Task.CompletedTask;}));
         Put(stack,row);
-        zoomSlider=new TrackBar{Minimum=MinZoom,Maximum=MaxZoom,Value=uiZoom,TickFrequency=10,SmallChange=ZoomStep,LargeChange=10,AutoSize=true,AccessibleName="Veľkosť rozhrania v percentách"};
-        zoomSlider.ValueChanged+=(s,e)=>{if(!updatingZoom&&zoomSlider!=null)ChangeZoom(zoomSlider.Value);};
-        Put(stack,zoomSlider);
         Put(stack,Note("50 % — kompaktné    |    100 % — štandard    |    180 % — veľké. Skratky Ctrl + plus / mínus, Ctrl + 0 na obnovenie fungujú aj na ostatných stránkach."));
     }
     protected override bool ProcessCmdKey(ref Message msg,Keys keyData)
@@ -64,10 +54,10 @@ internal sealed partial class MainWindow
     {
         if(NormalizeZoom(0)!=50||NormalizeZoom(200)!=180||NormalizeZoom(103)!=105)throw new InvalidOperationException("Zoom range regression.");
         Navigate("Nastavenia");
-        if(zoomSlider==null||zoomValue==null)throw new InvalidOperationException("Live zoom controls missing.");
+        if(zoomValue==null)throw new InvalidOperationException("Live zoom controls missing.");
         foreach(int value in new[]{50,100,180,100})
         {
-            zoomSlider.Value=value;
+            ChangeZoom(value);
             Application.DoEvents();
             if(uiZoom!=value||zoomValue.Text!=value+" %"||Math.Abs(BodyPoints(value)-11f*value/100f)>0.01f)
                 throw new InvalidOperationException("Live zoom not applied.");
