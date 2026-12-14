@@ -214,7 +214,7 @@ internal sealed partial class MainWindow
     {
         Put(stack,Note("Excel je odvodený výstup. Evidencia sa načítava z databázy, nie z Excelu."));
         if(File.Exists(Database))Put(stack,Note(LocalRecords.Pending(Database)?"Zmeny čakajú na synchronizáciu.":"Žiadne čakajúce zmeny evidencie."));
-        var path=Path.Combine(Mirror,"CCK-MC_Evidencia.xlsx");
+        var path=Path.Combine(Mirror,"VCK-MC.xlsx");
         Put(stack,Note(File.Exists(path)?"Posledný súbor: "+File.GetLastWriteTime(path).ToString("dd.MM.yyyy HH:mm"):"Výstup zatiaľ neexistuje."));
         Put(stack,ActionButton("Import XLSX",Import));
         Put(stack,ActionButton("Vytvoriť aktuálny Excel",async()=>await Run(()=>ExcelMirror.Publish(Database,Mirror))));
