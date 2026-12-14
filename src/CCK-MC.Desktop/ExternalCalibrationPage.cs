@@ -42,7 +42,7 @@ internal sealed partial class MainWindow
         }
         var view=new DataGridView{DataSource=table,ReadOnly=true,AllowUserToAddRows=false,AllowUserToDeleteRows=false,MultiSelect=false,SelectionMode=DataGridViewSelectionMode.FullRowSelect,AutoSizeColumnsMode=DataGridViewAutoSizeColumnsMode.DisplayedCells,Height=260};
         view.Disposed+=(s,e)=>table.Dispose();Put(stack,view);
-        foreach(var pair in new[]{("Odoslať","sent"),("V laboratóriu","laboratory"),("Prevziať","returned"),("Zrušiť prípravu","cancelled")}){
+        foreach(var pair in new[]{("Odoslať","sent"),("V laboratóriu","laboratory"),("Prevziať","returned"),("Zrušiť prípravu","cancelled"),("Ukončiť po kontrole","closed")}){
             Put(stack,ActionButton(pair.Item1,()=>{
                 var row=view.CurrentRow??throw new InvalidOperationException("Select instrument.");
                 using var conn=OpenExternalCalibration();
@@ -79,7 +79,7 @@ internal sealed partial class MainWindow
             var g=e.Graphics!;var bounds=e.MarginBounds;float y=bounds.Top;
             g.DrawString("VCK METROLOGY CENTER — EK-"+id,heading,Brushes.Black,bounds.Left,y);y+=heading.GetHeight(g)+15;
             while(index<lines.Count){
-                float h=g.MeasureString(lines[index],body,bounds.Width).Height+8;
+                float h=Math.Min(bounds.Height-heading.GetHeight(g)-20,g.MeasureString(lines[index],body,bounds.Width).Height+8);
                 if(y+h>bounds.Bottom){e.HasMorePages=true;return;}
                 g.DrawString(lines[index++],body,Brushes.Black,new RectangleF(bounds.Left,y,bounds.Width,h));y+=h;
             }
