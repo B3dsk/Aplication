@@ -20,6 +20,11 @@ internal sealed partial class MainWindow
             }catch{if(!IsDisposed&&!busy)state.Text="Excel čaká na synchronizáciu – ďalší pokus automaticky.";}
             finally{mirrorWorking=false;}
         };
+        mirrorTimer.Tick+=async(s,e)=>{
+            if(busy||mirrorWorking||mailWorking||IsDisposed)return;
+            try{var status=await TryAutoPublish();if(!IsDisposed&&status.Length>0)state.Text=status;}
+            catch(Exception ex){if(!IsDisposed)state.Text="Synchronizácia: "+ex.Message;}
+        };
         mirrorTimer.Start();
     }
     async Task AfterWrite(Action write)
