@@ -122,6 +122,24 @@ internal sealed partial class MainWindow
     }
     void Dashboard(TableLayoutPanel stack)
     {
+        var syncCard=WorkspaceCard();
+        Put(syncCard,Heading("Synchronizácia údajov"));
+        var configured=!string.IsNullOrWhiteSpace(syncFolder);
+        var available=configured&&Directory.Exists(syncFolder);
+        Put(syncCard,Note(!configured?"● Spoločné úložisko nie je nastavené.":available?"● OneDrive – lokálne dostupné, cloudová synchronizácia neoverená.":"● Spoločné úložisko nedostupné."));
+        if(available&&IsAdmin)
+        {
+            var backups=Path.Combine(syncFolder,"Backups");
+            var latest=Directory.Exists(backups)?new DirectoryInfo(backups).GetFiles("VCK-MC-*.db").OrderByDescending(f=>f.LastWriteTimeUtc).FirstOrDefault():null;
+            Put(syncCard,Note(latest==null?"Spoločná záloha zatiaľ nie je dostupná.":"Najnovšia lokálne dostupná záloha: "+latest.LastWriteTime.ToString("dd.MM.yyyy HH:mm:ss")));
+        }
+        Put(syncCard,Note("Prehľad načítaný: "+DateTime.Now.ToString("dd.MM.yyyy HH:mm:ss")));
+        var syncActions=new FlowLayoutPanel{AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,WrapContents=true};
+        syncActions.Controls.Add(ActionButton("Obnoviť údaje",()=>{Navigate("Dashboard");return Task.CompletedTask;}));
+        if(IsAdmin)syncActions.Controls.Add(ActionButton("Správa synchronizácie",()=>{Navigate("Databáza");return Task.CompletedTask;}));
+        Put(syncCard,syncActions);
+        AddUpdateSettings(syncCard);
+        Put(stack,syncCard);
         // Dashboard uses the authenticated account and its restricted role profile.
         if(CurrentRole=="quality"){Put(stack,Note("Správa používateľských účtov."));Put(stack,ActionButton("Používatelia",()=>{Navigate("Používatelia");return Task.CompletedTask;}));return;}
         var profile=DashboardProfileFor(CurrentRole);
