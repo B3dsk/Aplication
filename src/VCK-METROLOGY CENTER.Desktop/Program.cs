@@ -63,7 +63,7 @@ internal sealed partial class MainWindow : Form
     readonly Label state = new() { AutoSize=true, Dock=DockStyle.Top, ForeColor=Ink, Text="Pripravené", Margin=Padding.Empty };
     readonly Dictionary<(float Points,FontStyle Style),Font> fonts = new();
     string DataDirectory => activeDataDirectory??root;
-    string Database => Path.Combine(DataDirectory,"CCK-MC.db");
+    string Database => Path.Combine(DataDirectory,"VCK-MC.db");
     string Mirror => Path.Combine(DataDirectory,"Excel");
     int uiZoom=100;
     Font BodyFont=>MakeFont(BodyPoints(uiZoom));
