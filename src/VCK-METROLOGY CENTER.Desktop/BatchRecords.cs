@@ -30,8 +30,8 @@ internal static partial class LocalRecords
         }
         using(var check=Cmd(db,tx,"SELECT COUNT(*) FROM local_attachment WHERE sha256=$hash",("$hash",hash)))
             if(Convert.ToInt64(check.ExecuteScalar())>0)throw new InvalidDataException("Rovnaký obsah už existuje alebo je vo výbere.");
-        Exec(db,tx,"INSERT INTO local_attachment(instrument_id,calibration_id,kind,filename,description,uploaded_at,actor,sha256,content) VALUES($id,NULL,$kind,$name,$desc,$time,$actor,$hash,$data)",("$id",id),("$kind",kind),("$name",name),("$desc","Batch import"),("$time",DateTimeOffset.UtcNow.ToString("O")),("$actor",SessionActor),("$hash",hash),("$data",bytes));
-        Audit(db,tx,"attachment",asset,"batch_upload",null,new{kind,name,hash,automatic,detectedSerial=item.Serial,size=bytes.Length});
+        Exec(db,tx,"INSERT INTO local_attachment(instrument_id,calibration_id,kind,filename,description,uploaded_at,actor,sha256,content) VALUES($id,NULL,$kind,$name,$desc,$time,$actor,$hash,$data)",("$id",id),("$kind",kind),("$name",name),("$desc",string.IsNullOrEmpty(item.CertificateNumber)?"Batch import":"Certificate: "+item.CertificateNumber+" | Short: "+item.CertificateShort+" | Serial: "+item.Serial),("$time",DateTimeOffset.UtcNow.ToString("O")),("$actor",SessionActor),("$hash",hash),("$data",bytes));
+        Audit(db,tx,"attachment",asset,"batch_upload",null,new{kind,name,hash,automatic,detectedSerial=item.Serial,certificateNumber=item.CertificateNumber,certificateShort=item.CertificateShort,size=bytes.Length});
         tx.Commit();
     }
 }
