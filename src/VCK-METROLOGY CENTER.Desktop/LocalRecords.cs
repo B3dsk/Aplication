@@ -128,6 +128,8 @@ internal static partial class LocalRecords
             using var check=Cmd(db,tx,"SELECT COUNT(*) FROM calibration WHERE id=$cal AND instrument_id=$id",("$cal",calibration),("$id",id));
             if((long)check.ExecuteScalar()!!=1)throw new InvalidDataException("Kalibrácia nepatrí k meradlu.");
         }
+        using(var duplicate=Cmd(db,tx,"SELECT COUNT(*) FROM local_attachment WHERE instrument_id=$id AND sha256=$hash",("$id",id),("$hash",hash)))
+            if((long)duplicate.ExecuteScalar()!>0)throw new InvalidDataException("Dokument je už priradený k tomuto meradlu. Duplicita preskočená.");
         Exec(db,tx,"INSERT INTO local_attachment(instrument_id,calibration_id,kind,filename,description,uploaded_at,actor,sha256,content) VALUES($id,$cal,$kind,$name,$desc,$time,$actor,$hash,$data)",("$id",id),("$cal",calibration),("$kind",kind),("$name",name),("$desc",description.Trim()),("$time",DateTimeOffset.UtcNow.ToString("O")),("$actor",SessionActor),("$hash",hash),("$data",bytes));
         Audit(db,tx,"attachment",asset,"upload",null,new{calibration,kind,name,description,hash,size=bytes.Length});tx.Commit();
     }
@@ -167,6 +169,9 @@ internal static partial class LocalRecords
                 if((string)c.ExecuteScalar()!="valid")throw new Exception("Historical calibration overwrote current state");
             var file=Path.Combine(dir,"demo.txt");File.WriteAllText(file,"synthetic test");
             Attach(db,"DEMO-1",null,"attachment","",file);
+            bool attachmentDuplicate=false;
+            try{Attach(db,"DEMO-1",null,"attachment","",file);}catch(InvalidDataException ex) when(ex.Message.Contains("Duplicita preskočená")){attachmentDuplicate=true;}
+            if(!attachmentDuplicate)throw new Exception("Duplicate attachment not reported");
             using(var conn=Open(db))using(var c=Cmd(conn,null,"SELECT id FROM local_attachment"))
                 if(System.Text.Encoding.UTF8.GetString(ReadAttachment(db,(long)c.ExecuteScalar()!).Bytes)!="synthetic test")throw new Exception("Attachment roundtrip failed");
             if(!Pending(db))throw new Exception("Sync pending missing");
