@@ -8,7 +8,7 @@ using UglyToad.PdfPig;
 using UglyToad.PdfPig.DocumentLayoutAnalysis.TextExtractor;
 namespace CckMc.Desktop;
 internal sealed record BatchAsset(string Id,string Serial,string State);
-internal sealed record BatchCandidate(string Path,string Hash,string Serial,string? Asset,string Status,string Detail,bool Automatic);
+internal sealed record BatchCandidate(string Path,string Hash,string Serial,string? Asset,string Status,string Detail,bool Automatic,string CertificateNumber="",string CertificateShort="");
 internal static class CertificateMatcher
 {
     internal const int MaximumFiles=100;
@@ -17,7 +17,20 @@ internal static class CertificateMatcher
     static readonly Regex AssetLabel=new(@"(?<![\p{L}\p{N}])(?:asset\s*(?:id|number|no\.?)|maximo\s*(?:asset\s*)?(?:number|id)|id\s*meradla|id\s*měřidla)\s*[:#=]?\s*([A-Z0-9][A-Z0-9._/\-]{0,99})(?![A-Z0-9._/\-])",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant,TimeSpan.FromSeconds(2));
     static string Key(string value)=>value.Trim().Normalize().ToUpperInvariant();
     static string[] Values(Regex re,string text)=>re.Matches(text).Select(m=>Key(m.Groups[1].Value)).Distinct(StringComparer.Ordinal).ToArray();
+    static readonly Regex CertificateLabel=new(@"(?:k\s*a\s*l\s*i\s*b\s*r\s*a\s*č\s*n\s*[ýí]\s+c\s*e\s*r\s*t\s*i\s*f\s*i\s*k\s*á\s*t|calibration\s+certificate)\s*(?:č\.?|no\.?|number|#)\s*[:.]?\s*([0-9][A-Z0-9/.-]{1,99})",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant,TimeSpan.FromSeconds(2));
     internal static BatchCandidate Match(string path,string hash,string text,BatchAsset[] assets)
+    {
+        var result=MatchSerial(path,hash,text,assets);
+        var numbers=Values(CertificateLabel,text);
+        if(numbers.Length>1)return result with {Automatic=false,Status="Ručná kontrola",Detail="Viac čísel certifikátu."};
+        if(numbers.Length==0)return result;
+        var full=numbers[0];var shortNumber=full.Split('/')[0];
+        var stem=Path.GetFileNameWithoutExtension(path);
+        result=result with {CertificateNumber=full,CertificateShort=shortNumber};
+        if(Regex.IsMatch(stem,@"^\d+$")&&stem!=shortNumber)return result with {Automatic=false,Status="Ručná kontrola",Detail="Názov PDF nesúhlasí s číslom certifikátu."};
+        return result;
+    }
+    static BatchCandidate MatchSerial(string path,string hash,string text,BatchAsset[] assets)
     {
         if(string.IsNullOrWhiteSpace(text))return new(path,hash,"",null,"Vyžaduje OCR","Dokument nemá čitateľnú textovú vrstvu.",false);
         var serials=Values(SerialLabel,text);var assetIds=Values(AssetLabel,text);var serial=string.Join(", ",serials);
@@ -90,6 +103,9 @@ internal static class CertificateMatcher
         if(!M("Výrobné číslo, evidenčné číslo : SN-123, -").Automatic)throw new Exception("Combined serial label failed");
         if(M("Sériové číslo: SN-123").Asset!="A-1"||M("Seriennummer: SN-123").Asset!="A-1")throw new Exception("Multilingual match failed");
         if(Match("demo.pdf","HASH","S/N: SN-123",assets.Append(new BatchAsset("A-4","SN-123","valid")).ToArray()).Automatic)throw new Exception("Duplicate serial accepted");
+        var cert=Match("00123.pdf","HASH","K A L I B R A Č N Ý C E R T I F I K Á T\nč. 00123/6-TEST/26\nVýrobné číslo, evidenčné číslo: SN-123, -",assets);
+        if(!cert.Automatic||cert.CertificateNumber!="00123/6-TEST/26"||cert.CertificateShort!="00123"||cert.Asset!="A-1")throw new Exception("Certificate identity failed");
+        if(Match("00999.pdf","HASH","Calibration certificate No. 00123/6-TEST/26\nSerial number: SN-123",assets).Automatic)throw new Exception("Certificate filename mismatch accepted");
         var builder=new UglyToad.PdfPig.Writer.PdfDocumentBuilder();
         var page=builder.AddPage(UglyToad.PdfPig.Content.PageSize.A4);
         var font=builder.AddStandard14Font(UglyToad.PdfPig.Fonts.Standard14Fonts.Standard14Font.Helvetica);
