@@ -7,6 +7,9 @@ internal sealed partial class MainWindow
 {
     readonly System.Windows.Forms.Timer mirrorTimer=new(){Interval=15000};
     bool mirrorWorking;
+    bool certificateScanWorking;
+    DateTime nextCertificateScanUtc=DateTime.MinValue;
+    readonly Dictionary<string,string> certificateScanCache=new(StringComparer.OrdinalIgnoreCase);
     void StartMirrorTimer()
     {
         mirrorTimer.Tick+=async(s,e)=>{
@@ -24,6 +27,14 @@ internal sealed partial class MainWindow
             if(busy||mirrorWorking||mailWorking||IsDisposed)return;
             try{var status=await TryAutoPublish();if(!IsDisposed&&status.Length>0)state.Text=status;}
             catch(Exception ex){if(!IsDisposed)state.Text="Synchronizácia: "+ex.Message;}
+        };
+        mirrorTimer.Tick+=async(s,e)=>{
+            if(testMode||!CanWrite||busy||mirrorWorking||mailWorking||certificateScanWorking||!Enabled||IsDisposed||DateTime.UtcNow<nextCertificateScanUtc||string.IsNullOrWhiteSpace(syncFolder)||!File.Exists(Database))return;
+            certificateScanWorking=true;
+            nextCertificateScanUtc=DateTime.UtcNow.AddMinutes(1);
+            try{await ScanSharedCertificates(false);}
+            catch(Exception ex){if(!IsDisposed)state.Text="Certifikáty: "+ex.Message;}
+            finally{certificateScanWorking=false;}
         };
         mirrorTimer.Start();
     }
@@ -372,13 +383,15 @@ internal sealed partial class MainWindow
             LocalCertificateFiles.Save(DataDirectory,a,path);
         });
     }
-    async Task ImportSharedCertificates()
+    Task ImportSharedCertificates()=>ScanSharedCertificates(true);
+    async Task ScanSharedCertificates(bool manual)
     {
         RequireWrite();
         var folder=Path.Combine(RequireSyncFolder(),"Certificates");
         var database=Database;
         if(!Directory.Exists(folder))throw new DirectoryNotFoundException(folder);
         if(!File.Exists(database))throw new InvalidOperationException("Najprv načítajte evidenciu meradiel.");
+        if(!manual&&!Directory.Exists(folder))return;
         await AfterWrite(()=>{
             LocalRecords.Ensure(database);
             using var db=new SqliteConnection(new SqliteConnectionStringBuilder{DataSource=database,Mode=SqliteOpenMode.ReadOnly,Pooling=false}.ToString());
@@ -395,11 +408,17 @@ internal sealed partial class MainWindow
                 using var reader=cmd.ExecuteReader();while(reader.Read())hashes.Add(reader.GetString(0));
             }
             db.Close();
+            var assetArray=assets.ToArray();
+            var assetKey=CertificateMatcher.Hash(System.Text.Encoding.UTF8.GetBytes(System.Text.Json.JsonSerializer.Serialize(assetArray)));
             var options=new EnumerationOptions{RecurseSubdirectories=true,IgnoreInaccessible=false,AttributesToSkip=FileAttributes.ReparsePoint};
             foreach(var file in Directory.EnumerateFiles(folder,"*.pdf",options)){
-                var candidate=CertificateMatcher.Inspect(file,assets.ToArray(),hashes,CancellationToken.None);
+                var info=new FileInfo(file);
+                var key=database+"|"+assetKey+"|"+info.Length+"|"+info.LastWriteTimeUtc.Ticks;
+                if(!manual&&certificateScanCache.TryGetValue(file,out var previous)&&previous==key)continue;
+                var candidate=CertificateMatcher.Inspect(file,assetArray,hashes,CancellationToken.None);
                 if(candidate.Automatic&&candidate.Asset!=null)
                     LocalRecords.Attach(database,candidate.Asset,null,"certificate","Shared folder import",file);
+                if(candidate.Status!="Chyba čítania")certificateScanCache[file]=key;
             }
         });
     }
