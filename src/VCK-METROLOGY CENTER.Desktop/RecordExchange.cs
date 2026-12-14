@@ -92,6 +92,23 @@ internal static partial class LocalRecords
         Track(db,tx,new Change(Identify(db,tx,asset),Document:doc),false);
     }
 
+    // Read legacy flat files and daily folders; do not follow arbitrary subdirectories.
+    static IEnumerable<string> ExchangeFiles(string folder,string pattern)
+    {
+        foreach(var file in Directory.EnumerateFiles(folder,pattern))yield return file;
+        foreach(var day in Directory.EnumerateDirectories(folder))
+            if(DateOnly.TryParseExact(Path.GetFileName(day),"yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture,System.Globalization.DateTimeStyles.None,out _) &&
+               (File.GetAttributes(day)&FileAttributes.ReparsePoint)==0)
+                foreach(var file in Directory.EnumerateFiles(day,pattern))yield return file;
+    }
+    static string ExchangePath(string folder,string name,bool create)
+    {
+        var existing=ExchangeFiles(folder,name).FirstOrDefault();
+        if(existing!=null)return existing;
+        var day=Path.Combine(folder,DateTime.UtcNow.ToString("yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture));
+        if(create)Directory.CreateDirectory(day);
+        return Path.Combine(day,name);
+    }
     static void PublishBytes(string target,byte[] bytes)
     {
         if(File.Exists(target))return;
@@ -168,17 +185,17 @@ internal static partial class LocalRecords
         foreach(var (hash,data) in outgoing){
             try{
                 if(Digest(data)!=hash)throw new InvalidDataException();
-                var target=Path.Combine(folder,hash+".json");
+                var target=ExchangePath(folder,hash+".json",true);
                 var change=JsonSerializer.Deserialize<Change>(data)!;
                 if(change.Document is {} doc){
-                    var blob=Path.Combine(folder,doc.Hash+".bin");
+                    var blob=ExchangePath(folder,doc.Hash+".bin",true);
                     if(!File.Exists(blob))PublishBytes(blob,GetBlob(db,change));
                 }
                 PublishBytes(target,data);
             }catch(Exception){errors++;}
         }
         var changes=new List<(string Hash,Change Item)>();
-        foreach(var file in Directory.EnumerateFiles(folder,"*.json")){
+        foreach(var file in ExchangeFiles(folder,"*.json")){
             var hash=Path.GetFileNameWithoutExtension(file);
             if(seen.Contains(hash))continue;
             try{
@@ -204,7 +221,7 @@ internal static partial class LocalRecords
                     byte[]? bytes=null;
                     if(change.Document is {} file){
                         if(file.Hash.Length!=64||!file.Hash.All(Uri.IsHexDigit))throw new InvalidDataException();
-                        bytes=Verified(Path.Combine(folder,file.Hash+".bin"),file.Hash,MaxAttachment);
+                        bytes=Verified(ExchangePath(folder,file.Hash+".bin",false),file.Hash,MaxAttachment);
                     }
                     using var tx=db.BeginTransaction();
                     if(Identify(db,tx,asset)!=change.Target)throw new InvalidOperationException();
