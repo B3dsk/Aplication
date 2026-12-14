@@ -47,14 +47,15 @@ internal sealed partial class MainWindow
             StyleGrid(view,BodyFont);
             view.Columns.Add(new DataGridViewCheckBoxColumn{Name="use",HeaderText=UiLanguage.T("Uložiť"),Width=65,SortMode=DataGridViewColumnSortMode.NotSortable});
             void Col(string name,string title,int width)=>view.Columns.Add(new DataGridViewTextBoxColumn{Name=name,HeaderText=UiLanguage.T(title),ReadOnly=true,Width=width,SortMode=DataGridViewColumnSortMode.NotSortable});
-            Col("file","Súbor",220);Col("serial","Sériové číslo",150);
+            Col("file","Súbor",180);Col("serial","Sériové číslo",150);Col("certificate","Číslo certifikátu",200);
             var choices=assets.Where(a=>a.State!="retired").Select(a=>a.Id).OrderBy(a=>a).Prepend("").ToArray();
             var assetCol=new DataGridViewComboBoxColumn{Name="asset",HeaderText=UiLanguage.T("ID meradla"),Width=150,FlatStyle=FlatStyle.Flat,SortMode=DataGridViewColumnSortMode.NotSortable};assetCol.Items.AddRange(choices.Cast<object>().ToArray());view.Columns.Add(assetCol);
             Col("status","Stav",150);Col("detail","Detail",260);
             foreach(var item in candidates){
-                var index=view.Rows.Add(item.Automatic,Path.GetFileName(item.Path),item.Serial,item.Asset??"",UiLanguage.T(item.Status),UiLanguage.T(item.Detail));
+                var index=view.Rows.Add(item.Automatic,Path.GetFileName(item.Path),item.Serial,item.CertificateNumber,item.Asset??"",UiLanguage.T(item.Status),UiLanguage.T(item.Detail));
                 if(item.Status is "Duplicita" or "Chyba čítania"){view.Rows[index].ReadOnly=true;view.Rows[index].DefaultCellStyle.ForeColor=Muted;}
             }
+            view.DataError+=(s,e)=>{e.ThrowException=false;e.Cancel=true;};
             view.CurrentCellDirtyStateChanged+=(s,e)=>{if(view.IsCurrentCellDirty)view.CommitEdit(DataGridViewDataErrorContexts.Commit);};
             var buttons=new FlowLayoutPanel{AutoSize=true,Dock=DockStyle.Fill,WrapContents=true};
             var preview=new Button{Text=UiLanguage.T("Náhľad PDF v aplikácii"),AutoSize=true};
