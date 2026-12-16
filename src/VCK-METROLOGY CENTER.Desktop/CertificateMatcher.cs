@@ -103,6 +103,31 @@ internal static class CertificateMatcher
         }
         return "";
     }
+    static async Task<string> ExtractScannedPdf(byte[] bytes,CancellationToken cancel)
+    {
+        var engine=Windows.Media.Ocr.OcrEngine.TryCreateFromUserProfileLanguages();
+        if(engine==null)throw new InvalidOperationException("Windows nemá nainštalovaný jazyk OCR.");
+        using var source=new Windows.Storage.Streams.InMemoryRandomAccessStream();
+        using(var writer=new Windows.Storage.Streams.DataWriter(source.GetOutputStreamAt(0))){writer.WriteBytes(bytes);await writer.StoreAsync();await writer.FlushAsync();writer.DetachStream().Dispose();}
+        source.Seek(0);
+        var pdf=await Windows.Data.Pdf.PdfDocument.LoadFromStreamAsync(source);
+        if(pdf.PageCount>20)throw new InvalidDataException("OCR: najviac 20 strán; vyžaduje ručnú kontrolu.");
+        var text=new StringBuilder();
+        for(uint i=0;i<pdf.PageCount;i++){
+            cancel.ThrowIfCancellationRequested();
+            using var page=pdf.GetPage(i);
+            using var rendered=new Windows.Storage.Streams.InMemoryRandomAccessStream();
+            var scale=Math.Min(3.0,Math.Min(Windows.Media.Ocr.OcrEngine.MaxImageDimension,3000u)/Math.Max(page.Size.Width,page.Size.Height));
+            await page.RenderToStreamAsync(rendered,new Windows.Data.Pdf.PdfPageRenderOptions{DestinationWidth=(uint)Math.Max(1,page.Size.Width*scale),DestinationHeight=(uint)Math.Max(1,page.Size.Height*scale)});
+            rendered.Seek(0);
+            var decoder=await Windows.Graphics.Imaging.BitmapDecoder.CreateAsync(rendered);
+            using var bitmap=await decoder.GetSoftwareBitmapAsync(Windows.Graphics.Imaging.BitmapPixelFormat.Bgra8,Windows.Graphics.Imaging.BitmapAlphaMode.Premultiplied);
+            var result=await engine.RecognizeAsync(bitmap);
+            foreach(var line in result.Lines)text.AppendLine(line.Text);
+            if(text.Length>MaxText)throw new InvalidDataException("OCR prekračuje limit textu.");
+        }
+        return text.ToString();
+    }
     internal static BatchCandidate Inspect(string path,BatchAsset[] assets,HashSet<string> hashes,CancellationToken cancel)
     {
         string hash="";
@@ -110,7 +135,13 @@ internal static class CertificateMatcher
             cancel.ThrowIfCancellationRequested();var bytes=ReadBytes(path);hash=Hash(bytes);
             if(!hashes.Add(hash))return new(path,hash,"",null,"Duplicita","Rovnaký obsah už existuje alebo je vo výbere.",false);
             if(Path.GetExtension(path).Equals(".xlsx",StringComparison.OrdinalIgnoreCase))return new(path,hash,"",null,"Ručná kontrola","Excel vyžaduje ručné potvrdenie.",false);
-            return Match(path,hash,Extract(path,bytes,cancel),assets);
+            var extracted=Extract(path,bytes,cancel);
+            if(Path.GetExtension(path).Equals(".pdf",StringComparison.OrdinalIgnoreCase)&&string.IsNullOrWhiteSpace(extracted)){
+                var recognized=Task.Run(()=>ExtractScannedPdf(bytes,cancel),cancel).GetAwaiter().GetResult();
+                var candidate=Match(path,hash,recognized,assets);
+                return candidate with {Automatic=false,Status="OCR – ručná kontrola",Detail="Lokálne OCR: "+candidate.Detail};
+            }
+            return Match(path,hash,extracted,assets);
         }catch(OperationCanceledException){throw;}
         catch(Exception ex){return new(path,hash,"",null,"Chyba čítania",ex.Message,false);}
     }
