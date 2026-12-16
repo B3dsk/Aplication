@@ -509,8 +509,15 @@ internal sealed partial class MainWindow
             if(changed&&!IsDisposed&&page=="Certifikáty")Navigate(page);
         }finally{busy=false;}
     }
+    string? certificateAssetFilter;
     void CertificatePage(TableLayoutPanel stack)
     {
+        var asset=certificateAssetFilter;
+        certificateAssetFilter=null;
+        if(asset!=null){
+            Put(stack,Note("Certifikáty meradla: "+asset));
+            Put(stack,ActionButton("Zobraziť všetky certifikáty",()=>{Navigate("Certifikáty");return Task.CompletedTask;}));
+        }
         if(CanWrite){
             var actions=new FlowLayoutPanel{AutoSize=true,WrapContents=true,Dock=DockStyle.Fill};
             actions.Controls.Add(ActionButton("+ Nahrať certifikát / prílohu",()=>UploadAttachment()));
@@ -522,10 +529,11 @@ internal sealed partial class MainWindow
         if(testMode||!File.Exists(Database))return;
         if(CanWrite)LocalRecords.Ensure(Database);
         if(!AttachmentTableExists()){Put(stack,Note("Zatiaľ nie sú nahraté prílohy."));return;}
-        var data=Query("SELECT a.id AS 'Interné ID',i.asset_id AS 'ID meradla',i.name AS 'Meradlo',a.filename AS 'Súbor',a.kind AS 'Typ',c.certificate_number AS 'Číslo certifikátu',a.description AS 'Popis',a.uploaded_at AS 'Nahrané UTC',a.actor AS 'Používateľ' FROM local_attachment a JOIN instrument i ON i.id=a.instrument_id LEFT JOIN calibration c ON c.id=a.calibration_id WHERE "+Scope+" ORDER BY a.id DESC");
+        var data=Query("SELECT a.id AS 'Interné ID',i.asset_id AS 'ID meradla',i.name AS 'Meradlo',a.filename AS 'Súbor',a.kind AS 'Typ',coalesce(nullif(a.certificate_number,''),c.certificate_number) AS 'Číslo certifikátu',a.description AS 'Popis',a.uploaded_at AS 'Nahrané UTC',a.actor AS 'Používateľ' FROM local_attachment a JOIN instrument i ON i.id=a.instrument_id LEFT JOIN calibration c ON c.id=a.calibration_id WHERE "+Scope+(asset==null?"":" AND i.asset_id=$asset")+" ORDER BY a.id DESC",asset);
         var list=new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList};var choices=new Dictionary<string,long>();
         foreach(DataRow r in data.Rows){var k=$"{r["ID meradla"]} | {r["Súbor"]} | #{r[0]}";choices[k]=Convert.ToInt64(r[0]);list.Items.Add(k);}
         if(list.Items.Count>0)list.SelectedIndex=0;
+        if(data.Rows.Count==0)Put(stack,Note("Pre toto meradlo nie je nahratý žiadny súbor."));
         Put(stack,list);
         Put(stack,ActionButton("Náhľad PDF v aplikácii",async()=>{
             if(!choices.TryGetValue(list.Text,out var id))throw new InvalidOperationException("Vyberte certifikát.");
@@ -545,6 +553,6 @@ internal sealed partial class MainWindow
         }));
         AddReadGrid(stack,data);
         Put(stack,Note("Kalibračné záznamy s evidovaným číslom certifikátu (aj bez nahratého súboru):"));
-        AddReadGrid(stack,Query("SELECT i.asset_id AS 'ID',c.calibration_date AS 'Dátum',c.certificate_number AS 'Číslo certifikátu' FROM calibration c JOIN instrument i ON i.id=c.instrument_id WHERE coalesce(c.certificate_number,'')<>'' AND "+Scope+" ORDER BY c.calibration_date DESC"));
+        AddReadGrid(stack,Query("SELECT i.asset_id AS 'ID',c.calibration_date AS 'Dátum',c.certificate_number AS 'Číslo certifikátu' FROM calibration c JOIN instrument i ON i.id=c.instrument_id WHERE coalesce(c.certificate_number,'')<>'' AND "+Scope+(asset==null?"":" AND i.asset_id=$asset")+" ORDER BY c.calibration_date DESC",asset));
     }
 }
