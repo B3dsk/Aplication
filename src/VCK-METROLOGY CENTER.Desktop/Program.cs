@@ -319,6 +319,7 @@ internal sealed partial class MainWindow : Form
         VerifyRegisterDesign();
         DesktopThemes.Verify();
         AccountStore.Verify();
+        AccountMigration.Verify();
         UiLanguage.Verify();
         CertificateMatcher.Verify();
         VerifyRolePolicy();

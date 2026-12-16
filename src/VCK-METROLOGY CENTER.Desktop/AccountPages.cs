@@ -26,7 +26,9 @@ internal sealed partial class MainWindow
     internal static AppUser? SignIn()
     {
         var store=new AccountStore(AccountStore.DefaultPath);
-        if(!File.Exists(AccountStore.DefaultPath)){
+        try{centralFile=SelectedAccounts();}
+        catch(Exception ex){MessageBox.Show(ex.Message);return null;}
+        if(centralFile==null&&!File.Exists(AccountStore.DefaultPath)){
             try{store.Bootstrap("admin","admin",initialDev:true);}
             catch(Exception ex){UiLanguage.Message("Účty sa nepodarilo načítať: "+ex.Message,"VCK-METROLOGY CENTER",MessageBoxButtons.OK,MessageBoxIcon.Error);return null;}
         }
@@ -35,7 +37,8 @@ internal sealed partial class MainWindow
         while(login.ShowDialog()==DialogResult.OK){
             try{
                 var secret=login.Password;
-                var user=LoginAccount(store,login.Username,secret);
+                using var shared=OpenCentral();
+                var user=shared==null?LoginAccount(store,login.Username,secret):shared.Store.Authenticate(login.Username,secret);
                 if(user!=null){
                     return user;
                 }
@@ -56,14 +59,19 @@ internal sealed partial class MainWindow
     {
         RequireManager();
         if(testMode)return;
-        var link=Pairing();
-        PairingControls(stack,link);
+        CentralControls(stack);
+        var link=centralFile==null?Pairing():null;
+        if(link!=null)PairingControls(stack,link);
         AppUser[] users;
         if(link is {Publisher:false}){
             try{users=Accounts.SharedList(link);}
             catch(Exception ex){Put(stack,Note("Účty nedostupné. Skontrolujte synchronizáciu priečinka. "+ex.Message));return;}
         }else{
-            users=Accounts.List(currentUser.Name);
+            try{
+                using var directory=OpenCentral();
+                users=(directory?.Store??Accounts).List(currentUser.Name);
+                displayedVersion=directory?.Version;
+            }catch(Exception ex){Put(stack,Note("Účty nedostupné. "+ex.Message));return;}
             var selected=new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList,Width=250};selected.Items.AddRange(users.Select(u=>(object)u.Name).ToArray());if(selected.Items.Count>0)selected.SelectedIndex=0;
             AppUser Pick()=>users.FirstOrDefault(u=>u.Name==selected.Text)??throw new InvalidOperationException("Vyberte používateľa.");
             var bar=new FlowLayoutPanel{AutoSize=true,WrapContents=true};
@@ -74,7 +82,7 @@ internal sealed partial class MainWindow
                 var user=Pick();
                 if(user.Active||user.Role=="admin")throw new InvalidOperationException("Najprv deaktivujte účet. Administrátora nemožno odstrániť.");
                 if(MessageBox.Show(this,"Odstrániť účet "+user.Name+"? História auditu zostane zachovaná.","VCK-MC",MessageBoxButtons.YesNo,MessageBoxIcon.Warning)==DialogResult.Yes){
-                    Accounts.DeleteInactive(currentUser.Name,user.Name);PublishAfterChange();Navigate("Používatelia");
+                    ModifyAccounts(a=>a.DeleteInactive(currentUser.Name,user.Name));Navigate("Používatelia");
                 }
                 return Task.CompletedTask;
             }));
@@ -95,7 +103,7 @@ internal sealed partial class MainWindow
                 var role=f.Value("role") switch{"Dielňa"=>"workshop","Oddelenie"=>"department",_=>"quality"};var dept=f.Value("dept");
                 if(role=="department"&&!AccountDepartments().Contains(dept))throw new InvalidDataException("Vyberte existujúce oddelenie.");
                 var pass=f.Secret("password");if(pass!=f.Secret("confirm"))throw new InvalidDataException("Heslá sa nezhodujú.");
-                Accounts.Create(currentUser.Name,new(f.Value("name"),role,dept,true),pass);PublishAfterChange();Navigate("Používatelia");return;
+                ModifyAccounts(a=>a.Create(currentUser.Name,new(f.Value("name"),role,dept,true),pass));Navigate("Používatelia");return;
             }catch(Exception ex){UiLanguage.Message(this,ex.Message,"VCK-METROLOGY CENTER",MessageBoxButtons.OK,MessageBoxIcon.Warning);f.DialogResult=DialogResult.None;}
         }
     }
@@ -108,7 +116,7 @@ internal sealed partial class MainWindow
         while(f.ShowDialog(this)==DialogResult.OK){
             try{var dept=user.Role=="department"?f.Value("dept"):"";bool active=f.Value("status")=="Aktívny";
                 if(user.Role=="department"&&!AccountDepartments().Contains(dept))throw new InvalidDataException("Vyberte existujúce oddelenie.");
-                Accounts.Update(currentUser.Name,user.Name,dept,active);PublishAfterChange();Navigate("Používatelia");return;
+                ModifyAccounts(a=>a.Update(currentUser.Name,user.Name,dept,active));Navigate("Používatelia");return;
             }catch(Exception ex){UiLanguage.Message(this,ex.Message,"VCK-METROLOGY CENTER",MessageBoxButtons.OK,MessageBoxIcon.Warning);f.DialogResult=DialogResult.None;}
         }
     }
@@ -118,19 +126,19 @@ internal sealed partial class MainWindow
         f.PasswordField("password","Nové heslo (6–29 znakov) *");f.PasswordField("confirm","Zopakujte heslo *");
         if(f.ShowDialog(this)!=DialogResult.OK)return;
         var pass=f.Secret("password");if(pass!=f.Secret("confirm"))throw new InvalidDataException("Heslá sa nezhodujú.");
-        Accounts.Reset(currentUser.Name,user.Name,pass);PublishAfterChange();state.Text="Heslo bolo zmenené.";
+        ModifyAccounts(a=>a.Reset(currentUser.Name,user.Name,pass));Navigate("Používatelia");state.Text="Heslo bolo zmenené.";
     }
     void MyAccountPage(TableLayoutPanel stack)
     {
         Put(stack,Note(currentUser.Name+" • "+RoleName(CurrentRole)+(CurrentRole=="department"?" • "+currentUser.Department:"")));
         Put(stack,ActionButton("Nastavenia",()=>{Navigate("Nastavenia");return Task.CompletedTask;}));
-        if(!testMode&&!IsAdmin&&Pairing() is {Publisher:false})
+        if(!testMode&&centralFile==null&&!IsAdmin&&Pairing() is {Publisher:false})
             Put(stack,Note("Heslo zmeníte na zdrojovom počítači."));
         else Put(stack,ActionButton("Zmeniť vlastné heslo",()=>{
             using var f=new EntryDialog("Zmena hesla",uiZoom);f.PasswordField("old","Pôvodné heslo *");f.PasswordField("password","Nové heslo (6–29 znakov) *");f.PasswordField("confirm","Zopakujte heslo *");
             if(f.ShowDialog(this)!=DialogResult.OK)return Task.CompletedTask;
             if(f.Secret("password")!=f.Secret("confirm"))throw new InvalidDataException("Heslá sa nezhodujú.");
-            Accounts.Change(currentUser.Name,f.Secret("old"),f.Secret("password"));PublishAfterChange();state.Text="Heslo bolo zmenené.";return Task.CompletedTask;
+            ModifyAccounts(a=>a.Change(currentUser.Name,f.Secret("old"),f.Secret("password")),false);state.Text="Heslo bolo zmenené.";return Task.CompletedTask;
         }));
         Put(stack,ActionButton("Odhlásiť sa (ukončiť aplikáciu)",()=>{if(busy||mirrorWorking||mailWorking)throw new InvalidOperationException("Najprv dokončite operáciu.");Close();return Task.CompletedTask;}));
     }
