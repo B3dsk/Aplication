@@ -13,16 +13,33 @@ internal static class CertificateMatcher
 {
     internal const int MaximumFiles=100;
     const int MaxText=1_000_000;
-    static readonly Regex SerialLabel=new(@"(?<![\p{L}\p{N}])(?:serial\s*(?:number|no\.?|nr\.?|#)|sériové\s*číslo|výrobné\s*číslo(?:\s*[,/]\s*evidenčné\s*číslo)?|výrobní\s*číslo(?:\s*[,/]\s*evidenční\s*číslo)?|výr\.?\s*č\.?|seriennummer|serien[- ]?nr\.?|fabriknummer|numéro\s+de\s+série|n[°º]\s*de\s*série|numero\s+di\s+serie|matricola|número\s+de\s+serie|s\s*[/\.]\s*n\.?|sn(?=\s*[:#=]))\s*[:#=]?\s*([A-Z0-9][A-Z0-9._/\-]{0,99})(?![A-Z0-9._/\-])",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant,TimeSpan.FromSeconds(2));
+    static readonly Regex SerialLabel=new(@"(?<![\p{L}\p{N}])(?:serial[\s-]*(?:number|no\.?|nr\.?|#|id)|serial(?=\s*[:=])|s[eé]riov[eé]\s*(?:[cč][ií]slo|[cč]\.)|v[yý]robn[eéíi]\s*[cč]\.|fabr\.?\s*[- ]?nr\.?|ser\.?\s*[- ]?no\.?|výrobné\s*číslo(?:\s*[,/]\s*evidenčné\s*číslo)?|výrobní\s*číslo(?:\s*[,/]\s*evidenční\s*číslo)?|výr\.?\s*č\.?|seriennummer|serien[- ]?nr\.?|fabriknummer|numéro\s+de\s+série|n[°º]\s*de\s*série|numero\s+di\s+serie|matricola|número\s+de\s+serie|s\s*[/\.]\s*n\.?|sn(?=\s*[:#=]))\s*[:#=]?\s*([A-Z0-9][A-Z0-9._/\-]{0,99})(?![A-Z0-9._/\-])",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant,TimeSpan.FromSeconds(2));
     static readonly Regex AssetLabel=new(@"(?<![\p{L}\p{N}])(?:asset\s*(?:id|number|no\.?)|maximo\s*(?:asset\s*)?(?:number|id)|id\s*meradla|id\s*měřidla)\s*[:#=]?\s*([A-Z0-9][A-Z0-9._/\-]{0,99})(?![A-Z0-9._/\-])",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant,TimeSpan.FromSeconds(2));
     static readonly Regex ToolSerial=new(@"(?<![\p{L}\p{N}])tool\s*(?:s\s*/\s*n|serial\s*(?:number|no\.?|nr\.?))\s*[:#=]?\s*([A-Z0-9][A-Z0-9._/\-]{0,99})(?![A-Z0-9._/\-])",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant,TimeSpan.FromSeconds(2));
     static readonly Regex TestObject=new(@"\btest\s+object\s*:",RegexOptions.IgnoreCase,TimeSpan.FromSeconds(2));
-    static readonly Regex ReferenceSection=new(@"\breference\s+equipment\b",RegexOptions.IgnoreCase,TimeSpan.FromSeconds(2));
     static readonly Regex CmkHeading=new(@"\bcm\s*/\s*cmk\s+test\b",RegexOptions.IgnoreCase,TimeSpan.FromSeconds(2));
     static readonly Regex CmkReference=new(@"\b(?:measuring\s+device|transducer)\b",RegexOptions.IgnoreCase,TimeSpan.FromSeconds(2));
     static readonly Regex CertificateNumberLabel=new(
-        @"(?<![\p{L}\p{N}])(?:(?:certificate|cert\.?|certifikát|kalibračn[ýí]\s+list|zertifikat)\s*(?:nr\.?|no\.?|number|id|číslo|č\.?|#|n[°º]|:)|(?:číslo|č\.)\s+(?:kalibračného\s+|kalibračního\s+)?certifikátu)\s*[:#=]?\s*([A-Z0-9][A-Z0-9_/.-]{1,99})(?![\p{L}\p{N}_/.-])",
+        @"(?<![\p{L}\p{N}])(?:(?:certificate(?:\s+of\s+calibration)?|cert\.?|certifikát|kalibračn[ýí]\s+list|(?:kalibrier)?zertifikat|kalibrierschein)[\s-]*(?:nr\.?|no\.?|number|id|číslo|č\.?|#|n[°º]|:)|(?:číslo|č\.)\s+(?:kalibračného\s+|kalibračního\s+)?certifikátu)\s*[:#=]?\s*([A-Z0-9][A-Z0-9_/.-]{1,99})(?![\p{L}\p{N}_/.-])",
         RegexOptions.IgnoreCase|RegexOptions.CultureInvariant,TimeSpan.FromSeconds(2));
+    static readonly Regex ReferenceHeading=new(
+        @"^\s*(?:(?:master|reference)\s+(?:equipment|instruments?|standards?|devices?)|standards?\s+used|(?:použit[eéý]|referenčn[éeí])\s+(?:etal[oó]ny?|meradl[aá]|měřidla)|referenzger(?:ae|ä|a)te?|gebrauchsnormal)\b",
+        RegexOptions.IgnoreCase|RegexOptions.CultureInvariant,TimeSpan.FromSeconds(2));
+    static readonly Regex SubjectHeading=new(
+        @"^\s*(?:equipment calibrated|(?:device|instrument|unit|equipment) under test|calibrated (?:instrument|device|equipment)|predmet kalibrácie|předmět kalibrace|kalibrované (?:meradlo|měřidlo)|pr[uü]fling|test object|dut)\b",
+        RegexOptions.IgnoreCase|RegexOptions.CultureInvariant,TimeSpan.FromSeconds(2));
+    static string WithoutReferences(string text)
+    {
+        var result=new StringBuilder();
+        bool reference=false;
+        using var lines=new StringReader(text);
+        while(lines.ReadLine() is string line){
+            if(ReferenceHeading.IsMatch(line))reference=true;
+            else if(SubjectHeading.IsMatch(line))reference=false;
+            if(!reference)result.AppendLine(line);
+        }
+        return result.ToString();
+    }
     static readonly Regex LastHeading=new(@"^\s*(?:calibration|calibrated|cal\.?|test|inspection|verification|service|check|date)\b",
         RegexOptions.IgnoreCase|RegexOptions.CultureInvariant,TimeSpan.FromSeconds(2));
     static IEnumerable<string> SerialValues(Regex label,string text,BatchAsset[] assets)
@@ -58,14 +75,14 @@ internal static class CertificateMatcher
         var test=TestObject.Match(text);
         var cmk=CmkHeading.Match(text);
         if(test.Success){
-            var end=ReferenceSection.Match(text,test.Index+test.Length);
-            if(!end.Success)return new(path,hash,"",null,"Ručná kontrola","Chýba hranica referenčných zariadení.",false);
-            subject=text.Substring(test.Index,end.Index-test.Index);
+            subject=text[test.Index..];
+            if(!subject.Split('\n').Any(line=>ReferenceHeading.IsMatch(line)))return new(path,hash,"",null,"Ručná kontrola","Chýba hranica referenčných zariadení.",false);
         }else if(cmk.Success){
             var end=CmkReference.Match(text,cmk.Index+cmk.Length);
             if(!end.Success)return new(path,hash,"",null,"Ručná kontrola","Chýba hranica referenčných zariadení.",false);
             subject=text.Substring(cmk.Index,end.Index-cmk.Index);
         }
+        subject=WithoutReferences(subject);
         var serials=SerialValues(SerialLabel,subject,assets).Concat(SerialValues(ToolSerial,subject,assets)).Distinct(StringComparer.Ordinal).ToArray();var assetIds=Values(AssetLabel,subject);var serial=string.Join(", ",serials);
         if(serials.Length!=1||assetIds.Length>1)return new(path,hash,serial,null,"Ručná kontrola",serials.Length==0?"Sériové číslo sa nenašlo.":"Viac identifikátorov v dokumente.",false);
         var matches=assets.Where(a=>!string.IsNullOrWhiteSpace(a.Serial)&&Key(a.Serial)==serials[0]).ToArray();
@@ -83,6 +100,23 @@ internal static class CertificateMatcher
         var bytes=new byte[(int)f.Length];f.ReadExactly(bytes);return bytes;
     }
     internal static string Hash(byte[] bytes)=>Convert.ToHexString(SHA256.HashData(bytes));
+    // PDF drawing order can put the section titles after all their data.
+    static string PageText(UglyToad.PdfPig.Content.Page page)
+    {
+        var original=ContentOrderTextExtractor.GetText(page);
+        if(original.Length>MaxText)throw new InvalidDataException("Dokument prekračuje limit textu.");
+        var words=page.GetWords().OrderByDescending(w=>w.BoundingBox.Bottom).ToArray();
+        if(words.Length==0)return original;
+        var rows=new StringBuilder();
+        for(int i=0;i<words.Length;){
+            var box=words[i].BoundingBox;
+            int end=i+1;
+            while(end<words.Length && box.Bottom-words[end].BoundingBox.Bottom<=Math.Clamp(box.Height*0.4,1,4))end++;
+            rows.AppendLine(string.Join(" ",words[i..end].OrderBy(w=>w.BoundingBox.Left).Select(w=>w.Text)));
+            i=end;
+        }
+        return rows.ToString();
+    }
     internal static string Extract(string path,byte[] bytes,CancellationToken cancel)
     {
         var ext=Path.GetExtension(path).ToLowerInvariant();
@@ -91,7 +125,7 @@ internal static class CertificateMatcher
             if(doc.NumberOfPages>200)throw new InvalidDataException("PDF má viac ako 200 strán.");
             var text=new StringBuilder();
             foreach(var page in doc.GetPages()){
-                cancel.ThrowIfCancellationRequested();text.AppendLine(ContentOrderTextExtractor.GetText(page));
+                cancel.ThrowIfCancellationRequested();text.AppendLine(PageText(page));
                 if(text.Length>MaxText)throw new InvalidDataException("Dokument prekračuje limit textu.");
             }
             return text.ToString();
@@ -150,6 +184,14 @@ internal static class CertificateMatcher
         if(M("Serial number: SN-123\nSerial number: LAST").Automatic)throw new Exception("Unqualified LAST discarded");
         if(M("Serial number: SN-123\nSerial number Last calibration\nSerial number: SN-1234").Automatic)throw new Exception("Conflicting serial ignored");
         if(M("Číslo certifikátu: BM_123/26\nS/N: SN-123").CertificateNumber!="BM_123/26")throw new Exception("Slovak certificate label failed");
+        foreach(var label in new[]{"Serial-ID","Ser. No.","Sériové č.","Výrobní č.","Fabr.-Nr."})
+            if(M(label+": SN-123").Asset!="A-1")throw new Exception("Serial field failed: "+label);
+        foreach(var reference in new[]{"Reference standards","Master equipment used","Použité etalóny","Referenzgeräte"}){
+            if(M(reference+"\nSerial number: SN-123").Automatic)throw new Exception("Reference-only match");
+            if(M("S/N: SN-123\n"+reference+"\nS/N: SN-1234").Asset!="A-1")throw new Exception("Reference section leaked");
+            if(M("S/N: SN-123\n"+reference+"\nS/N: 456\nDevice under test\nS/N: SN-1234").Automatic)throw new Exception("Second instrument skipped");
+        }
+        VerifyPdfLayouts(assets);
         var builder=new UglyToad.PdfPig.Writer.PdfDocumentBuilder();
         var page=builder.AddPage(UglyToad.PdfPig.Content.PageSize.A4);
         var font=builder.AddStandard14Font(UglyToad.PdfPig.Fonts.Standard14Fonts.Standard14Font.Helvetica);
@@ -160,5 +202,29 @@ internal static class CertificateMatcher
         var sample=Match("Test_01_BM.pdf","HASH",extracted,[new BatchAsset("B","1010111","valid")]);
         if(sample.CertificateNumber!="BM-101/26")throw new Exception("PDF certificate number missing");
         if(!sample.Automatic||sample.Serial!="1010111"||sample.Asset!="B")throw new Exception("PDF column header treated as serial");
+    }
+    static void VerifyPdfLayouts(BatchAsset[] assets)
+    {
+        foreach(var (serial,certificate,reference) in new[]{
+            ("Ser. No.","Certificate of Calibration No.: AB-321","Reference standards"),
+            ("Serien-Nr.","Kalibrierschein-Nr.: AB-321","Referenzgeraete"),
+            ("Serial-ID","Certificate ID: AB-321","Master Equipment")})
+        {
+            var builder=new UglyToad.PdfPig.Writer.PdfDocumentBuilder();
+            var page=builder.AddPage(UglyToad.PdfPig.Content.PageSize.A4);
+            var font=builder.AddStandard14Font(UglyToad.PdfPig.Fonts.Standard14Fonts.Standard14Font.Helvetica);
+            void Put(string text,int x,int y)=>page.AddText(text,11,new UglyToad.PdfPig.Core.PdfPoint(x,y),font);
+            // Draw the two values before their labels, as spreadsheet PDF exports can do.
+            Put("SN-1234",300,500);
+            Put("SN-123",300,650);
+            Put(certificate,50,720);
+            Put(serial,50,650);
+            Put(reference,50,550);
+            Put("S/N:",50,500);
+            var text=Extract("document.pdf",builder.Build(),CancellationToken.None);
+            var result=Match("document.pdf","HASH",text,assets);
+            if(!result.Automatic||result.Asset!="A-1"||result.CertificateNumber!="AB-321")
+                throw new Exception("PDF layout failed: "+serial);
+        }
     }
 }
