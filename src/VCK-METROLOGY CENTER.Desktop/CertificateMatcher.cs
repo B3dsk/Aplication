@@ -17,7 +17,7 @@ internal static class CertificateMatcher
     static readonly Regex AssetLabel=new(@"(?<![\p{L}\p{N}])(?:asset\s*(?:id|number|no\.?)|maximo\s*(?:asset\s*)?(?:number|id)|id\s*meradla|id\s*měřidla)\s*[:#=]?\s*([A-Z0-9][A-Z0-9._/\-]{0,99})(?![A-Z0-9._/\-])",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant,TimeSpan.FromSeconds(2));
     static readonly Regex ToolSerial=new(@"(?<![\p{L}\p{N}])tool\s*(?:s\s*/\s*n|serial\s*(?:number|no\.?|nr\.?))\s*[:#=]?\s*([A-Z0-9][A-Z0-9._/\-]{0,99})(?![A-Z0-9._/\-])",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant,TimeSpan.FromSeconds(2));
     static readonly Regex TestObject=new(@"\btest\s+object\b\s*:?",RegexOptions.IgnoreCase,TimeSpan.FromSeconds(2));
-    static readonly Regex ReferenceSection=new(@"\breference\s+equipment\b",RegexOptions.IgnoreCase,TimeSpan.FromSeconds(2));
+    static readonly Regex ReferenceSection=new(@"\b(?:reference\s+(?:equipment|standards?|instruments?)|master\s+equipment(?:\s+used\s+in\s+calibration)?|standards?\s+used(?:\s+in\s+calibration)?|referenčné\s+meradlá|referenční\s+měřidla)\b",RegexOptions.IgnoreCase,TimeSpan.FromSeconds(2));
     static readonly Regex CmkHeading=new(@"\bcm\s*/\s*cmk\s+test\b",RegexOptions.IgnoreCase,TimeSpan.FromSeconds(2));
     static readonly Regex CmkReference=new(@"\b(?:measuring\s+device|transducer)\b",RegexOptions.IgnoreCase,TimeSpan.FromSeconds(2));
     static readonly Regex TestCertificateNumber=new(@"\bcertificate\s*(?:nr\.?|no\.?|number)\s*[:#]?\s*([A-Z0-9][A-Z0-9/.-]{1,99})",RegexOptions.IgnoreCase,TimeSpan.FromSeconds(2));
@@ -51,6 +51,10 @@ internal static class CertificateMatcher
             var end=CmkReference.Match(text,cmk.Index+cmk.Length);
             if(!end.Success)return new(path,hash,"",null,"Ručná kontrola","Chýba hranica referenčných zariadení.",false);
             subject=text.Substring(cmk.Index,end.Index-cmk.Index);
+        }
+        if(!test.Success&&!cmk.Success){
+            var reference=ReferenceSection.Match(subject);
+            if(reference.Success)subject=subject[..reference.Index];
         }
         var toolSerials=Values(ToolSerial,subject);
         var serials=cmk.Success&&toolSerials.Length>0?toolSerials:Values(SerialLabel,subject).Concat(toolSerials).Distinct(StringComparer.Ordinal).ToArray();var assetIds=Values(AssetLabel,subject);var serial=string.Join(", ",serials);
@@ -169,6 +173,8 @@ internal static class CertificateMatcher
         if(M("SN: SN-123\nFabriknummer: SN-1234").Automatic)throw new Exception("Ambiguous aliases accepted");
         if(!M("Test object\nSerial number: SN-123\nReference Equipment\nSerial number: SN-1234").Automatic)throw new Exception("Heading without colon failed");
         if(!M("Serial number: SN‑123").Automatic)throw new Exception("Unicode serial separator failed");
+        if(!M("Serial Number: SN-123\nMaster Equipment Used in Calibration\nSerial Number: SN-1234").Automatic)throw new Exception("Master equipment exclusion failed");
+        if(M("Master Equipment Used in Calibration\nSerial Number: SN-123").Automatic)throw new Exception("Master equipment wrongly matched");
         var builder=new UglyToad.PdfPig.Writer.PdfDocumentBuilder();
         var page=builder.AddPage(UglyToad.PdfPig.Content.PageSize.A4);
         var font=builder.AddStandard14Font(UglyToad.PdfPig.Fonts.Standard14Fonts.Standard14Font.Helvetica);
