@@ -206,6 +206,8 @@ internal static partial class LocalRecords
         if(!Allowed.Contains(ext)||(kind=="certificate"&&!ext.Equals(".pdf",StringComparison.OrdinalIgnoreCase)))throw new InvalidDataException("Certifikát musí byť PDF; iné prílohy: PNG/JPG/TXT/XLSX/DOCX/PDF.");
         if(ext.Equals(".pdf",StringComparison.OrdinalIgnoreCase)&&!bytes.AsSpan().StartsWith("%PDF-"u8))throw new InvalidDataException("Súbor nemá platnú PDF hlavičku.");
         var hash=Convert.ToHexString(SHA256.HashData(bytes));
+        using(var revoked=Cmd(db,tx,"SELECT COUNT(*) FROM revoked_attachment WHERE asset=$a AND hash=$h",("$a",asset),("$h",hash)))
+            if(kind=="certificate"&&Convert.ToInt64(revoked.ExecuteScalar())>0)throw new InvalidDataException("Duplicita preskočená: priradenie certifikátu bolo zrušené.");
         using var find=Cmd(db,tx,"SELECT id FROM instrument WHERE asset_id=$asset",("$asset",asset));
         if(find.ExecuteScalar() is not long id)throw new InvalidDataException("Meradlo neexistuje.");
         if(calibration.HasValue)
