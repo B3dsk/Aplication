@@ -13,6 +13,7 @@
     <ApplicationDefaultFont>Segoe UI, 10.5pt</ApplicationDefaultFont>
   </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="Tesseract" Version="5.2.0" />
     <PackageReference Include="PdfPig" Version="0.1.16" />
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.3537.50" />
     <ProjectReference Include="../VCK-METROLOGY CENTER.Import/VCK-METROLOGY CENTER.Import.csproj" />
@@ -20,5 +21,15 @@
   </ItemGroup>
   <Target Name="GenerateVckIcon" BeforeTargets="CoreCompile" Inputs="$(MSBuildProjectDirectory)\..\..\branding\vck-metrology.svg;$(MSBuildProjectDirectory)\..\..\branding\GenerateWindowsIcon.ps1" Outputs="$(MSBuildProjectDirectory)\$(ApplicationIcon)">
     <Exec Command="powershell.exe -NoProfile -NonInteractive -File &quot;$(MSBuildProjectDirectory)\..\..\branding\GenerateWindowsIcon.ps1&quot; -Output &quot;$(MSBuildProjectDirectory)\$(ApplicationIcon)&quot;" />
+  </Target>
+  <Target Name="PrepareOcrModels" BeforeTargets="PrepareForBuild">
+    <ItemGroup>
+      <OcrLanguage Include="eng;slk;ces;deu" />
+    </ItemGroup>
+    <MakeDir Directories="$(IntermediateOutputPath)tessdata" />
+    <DownloadFile SourceUrl="https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/4.1.0/%(OcrLanguage.Identity).traineddata" DestinationFolder="$(IntermediateOutputPath)tessdata" SkipUnchangedFiles="true" Condition="!Exists('$(IntermediateOutputPath)tessdata/%(OcrLanguage.Identity).traineddata')" />
+    <ItemGroup>
+      <Content Include="$(IntermediateOutputPath)tessdata/*.traineddata" Link="tessdata/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    </ItemGroup>
   </Target>
 </Project>
