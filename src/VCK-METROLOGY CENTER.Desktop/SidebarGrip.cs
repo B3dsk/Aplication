@@ -4,7 +4,7 @@ internal sealed partial class MainWindow
 {
     readonly Panel sidebarGrip=new(){Dock=DockStyle.Fill,Margin=Padding.Empty,BackColor=Color.FromArgb(218,228,235),Cursor=Cursors.VSplit,TabStop=false,AccessibleName="Potiahnutím zmeňte šírku menu"};
     readonly ToolTip sidebarTips=new();
-    readonly Label[] quickValues=Enumerable.Range(0,4).Select(_=>new Label{AutoSize=true,Text="—",ForeColor=Navy}).ToArray();
+    readonly Label[] quickValues=Enumerable.Range(0,5).Select(_=>new Label{AutoSize=true,Text="—",ForeColor=Navy}).ToArray();
     int? sidebarWidthDip;
     bool resizingSidebar,draggingSidebar;
     int dragOrigin,dragWidth;
@@ -68,9 +68,10 @@ internal sealed partial class MainWindow
         Application.DoEvents();
         int second=(int)shell.ColumnStyles[0].Width;
         if(second<=first||shell.ColumnStyles.Count!=3||sidebarGrip.Width<1)throw new InvalidOperationException("Sidebar resize regression.");
-        SetSidebarCounts(15,2,1,3);
-        if(quickPanel.ColumnCount!=2||quickValues[0].Text!="15"||quickValues[1].Text!="2"||quickValues[2].Text!="1"||quickValues[3].Text!="3"||quickOverdue.Text!="Po termíne")throw new InvalidOperationException("Sidebar summary alignment data regression.");
+        SetSidebarCounts(15,2,1,3,7);
+        if(quickPanel.ColumnCount!=2||quickValues[0].Text!="15"||quickValues[1].Text!="2"||quickValues[2].Text!="1"||quickValues[3].Text!="3"||quickValues[4].Text!="7"||quickPanel.GetControlFromPosition(0,4)!=quickCertificates||quickOverdue.Text!="Po termíne")throw new InvalidOperationException("Sidebar summary alignment data regression.");
         if(quickValues[1].ForeColor!=AlertRed||quickValues[2].ForeColor!=AlertRed)throw new InvalidOperationException("Sidebar warning color regression.");
-        sidebarWidthDip=null;ResizeSidebar(BodyFont,uiZoom/100f);SetSidebarCounts(null,null,null,null);
+        sidebarWidthDip=null;ResizeSidebar(BodyFont,uiZoom/100f);SetSidebarCounts(null,null,null,null,null);
+        if(quickValues[4].Text!="—")throw new InvalidOperationException("Certificate count reset regression.");
     }
 }
