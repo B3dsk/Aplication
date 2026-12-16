@@ -477,9 +477,9 @@ internal sealed partial class MainWindow
             db.Open();
             var assets=new List<BatchAsset>();
             using(var cmd=db.CreateCommand()){
-                cmd.CommandText="SELECT asset_id,coalesce(serial,''),metrological_state,coalesce(manufacturer,''),coalesce(name,'') FROM instrument";
+                cmd.CommandText="SELECT asset_id,coalesce(serial,''),metrological_state,coalesce(manufacturer,''),coalesce(model,''),coalesce(name,'') FROM instrument";
                 using var reader=cmd.ExecuteReader();
-                while(reader.Read())assets.Add(new BatchAsset(reader.GetString(0),reader.GetString(1),reader.GetString(2),reader.GetString(3),reader.GetString(4)));
+                while(reader.Read())assets.Add(new BatchAsset(reader.GetString(0),reader.GetString(1),reader.GetString(2),reader.GetString(3),reader.GetString(4),reader.GetString(5)));
             }
             var hashes=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             using(var cmd=db.CreateCommand()){
