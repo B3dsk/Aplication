@@ -58,6 +58,8 @@ internal static partial class LocalRecords
         CREATE TABLE IF NOT EXISTS local_excel_sync(id INTEGER PRIMARY KEY CHECK(id=1),revision INTEGER NOT NULL,published INTEGER NOT NULL);
         INSERT OR IGNORE INTO local_excel_sync VALUES(1,1,0);
         """);
+        Exec(conn,tx,"CREATE TABLE IF NOT EXISTS revoked_attachment(asset TEXT NOT NULL,hash TEXT NOT NULL,PRIMARY KEY(asset,hash));");
+        Exec(conn,tx,"CREATE TABLE IF NOT EXISTS archived_attachment(asset TEXT NOT NULL,hash TEXT NOT NULL,name TEXT NOT NULL,content BLOB NOT NULL,PRIMARY KEY(asset,hash));");
         var attachmentColumns=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         using(var info=Cmd(conn,tx,"PRAGMA table_info(local_attachment)"))using(var rows=info.ExecuteReader())while(rows.Read())attachmentColumns.Add(rows.GetString(1));
         foreach(var column in new[]{"certificate_number","certificate_short","detected_serial"})
