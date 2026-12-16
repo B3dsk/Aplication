@@ -4,14 +4,14 @@ using Microsoft.Data.Sqlite;
 namespace CckMc.Desktop;
 
 internal sealed record AppUser(string Name,string Role,string Department,bool Active);
-internal sealed partial class AccountStore(string path)
+internal sealed partial class AccountStore(string path,bool memory=false)
 {
     internal static string DefaultPath=>Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),StartupBrand.DataFolder,"data","accounts.db");
     const int Iterations=600000;
     static string Key(string value)=>value.Trim().Normalize().ToUpperInvariant();
     SqliteConnection Open(bool create=false,string? alternate=null)
     {
-        var db=new SqliteConnection(new SqliteConnectionStringBuilder{DataSource=alternate??path,Mode=create?SqliteOpenMode.ReadWriteCreate:SqliteOpenMode.ReadWrite,Pooling=false,DefaultTimeout=10}.ToString());
+        var db=new SqliteConnection(new SqliteConnectionStringBuilder{DataSource=alternate??path,Mode=memory?SqliteOpenMode.Memory:create?SqliteOpenMode.ReadWriteCreate:SqliteOpenMode.ReadWrite,Cache=memory?SqliteCacheMode.Shared:SqliteCacheMode.Default,Pooling=false,DefaultTimeout=10}.ToString());
         db.Open();return db;
     }
     static SqliteCommand Command(SqliteConnection db,SqliteTransaction? tx,string sql,params (string,object?)[] args)
@@ -39,14 +39,8 @@ internal sealed partial class AccountStore(string path)
         if(!(initialDev&&u.Role=="admin"&&u.Name=="admin"&&secret=="admin"))ValidateSecret(secret);var salt=RandomNumberGenerator.GetBytes(32);
         Exec(db,tx,"INSERT INTO account VALUES($k,$n,$r,$d,$a,$s,$h)",("$k",Key(u.Name)),("$n",u.Name),("$r",u.Role),("$d",u.Department),("$a",u.Active?1:0),("$s",salt),("$h",Hash(secret,salt)));
     }
-    internal void Bootstrap(string name,string secret,bool initialDev=false)
+    static void CreateSchema(SqliteConnection db,SqliteTransaction tx)
     {
-        if(File.Exists(path))throw new InvalidOperationException("Účty už existujú.");
-        var u=Normalize(new(name,"admin","",true));if(!(initialDev&&name=="admin"&&secret=="admin"))ValidateSecret(secret);
-        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
-        var temp=path+"."+Guid.NewGuid().ToString("N")+".tmp";
-        try{
-            using(var db=Open(true,temp))using(var tx=db.BeginTransaction()){
                 Exec(db,tx,"""
                 CREATE TABLE account(name_key TEXT PRIMARY KEY,name TEXT NOT NULL,role TEXT NOT NULL CHECK(role IN ('admin','workshop','department','quality')),department TEXT NOT NULL,active INTEGER NOT NULL CHECK(active IN (0,1)),salt BLOB NOT NULL CHECK(length(salt)=32),hash BLOB NOT NULL CHECK(length(hash)=32));
                 CREATE UNIQUE INDEX one_admin ON account(role) WHERE role='admin';
@@ -55,6 +49,16 @@ internal sealed partial class AccountStore(string path)
                 CREATE TRIGGER account_audit_no_delete BEFORE DELETE ON account_audit BEGIN SELECT RAISE(ABORT,'Audit is append-only');END;
                 CREATE TRIGGER account_audit_no_update BEFORE UPDATE ON account_audit BEGIN SELECT RAISE(ABORT,'Audit is append-only');END;
                 """);
+    }
+    internal void Bootstrap(string name,string secret,bool initialDev=false)
+    {
+        if(File.Exists(path))throw new InvalidOperationException("Účty už existujú.");
+        var u=Normalize(new(name,"admin","",true));if(!(initialDev&&name=="admin"&&secret=="admin"))ValidateSecret(secret);
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
+        var temp=path+"."+Guid.NewGuid().ToString("N")+".tmp";
+        try{
+            using(var db=Open(true,temp))using(var tx=db.BeginTransaction()){
+                CreateSchema(db,tx);
                 Insert(db,tx,u,secret,initialDev);Audit(db,tx,u.Name,"bootstrap",null,u);tx.Commit();
             }
             File.Move(temp,path);
@@ -130,6 +134,7 @@ internal sealed partial class AccountStore(string path)
         var dir=Path.Combine(Path.GetTempPath(),"cckmc-account-test-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(dir);
         try{
             VerifyPairing(dir);
+            VerifyCentral(dir);
             var s=new AccountStore(Path.Combine(dir,"accounts.db"));const string pass="Synthetic test phrase 2026";
             s.Bootstrap("DemoAdmin",pass);
             if(s.Authenticate("demoadmin",pass)?.Role!="admin"||s.Authenticate("DemoAdmin","bad")!=null)throw new Exception("Login regression.");

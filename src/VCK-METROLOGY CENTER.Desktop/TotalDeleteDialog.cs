@@ -62,7 +62,8 @@ internal sealed partial class MainWindow
         password.Clear();
         var mirror=Mirror;
         await Run(()=>{
-            LocalRecords.TotalDelete(path,Accounts,secret,targets);
+            using var directory=OpenCentral();
+            LocalRecords.TotalDelete(path,directory?.Store??Accounts,secret,targets);
             var message=$"Vymazané meradlá: {targets.Length}.";
             try{LocalRecords.Sync(path,mirror);return message+" Excel aktualizovaný.";}
             catch{return message+" Excel čaká na synchronizáciu.";}
