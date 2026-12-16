@@ -141,13 +141,22 @@ internal static class CertificateMatcher
             cancel.ThrowIfCancellationRequested();var bytes=ReadBytes(path);hash=Hash(bytes);
             if(!hashes.Add(hash))return new(path,hash,"",null,"Duplicita","Rovnaký obsah už existuje alebo je vo výbere.",false);
             if(Path.GetExtension(path).Equals(".xlsx",StringComparison.OrdinalIgnoreCase))return new(path,hash,"",null,"Ručná kontrola","Excel vyžaduje ručné potvrdenie.",false);
-            var extracted=Extract(path,bytes,cancel);
-            if(Path.GetExtension(path).Equals(".pdf",StringComparison.OrdinalIgnoreCase)&&string.IsNullOrWhiteSpace(extracted)){
+            bool pdf=Path.GetExtension(path).Equals(".pdf",StringComparison.OrdinalIgnoreCase);
+            BatchCandidate original;
+            try{original=Match(path,hash,Extract(path,bytes,cancel),assets);}
+            catch(Exception ex) when(pdf&&ex is not OperationCanceledException){
+                original=new(path,hash,"",null,"Ručná kontrola","Text PDF: "+ex.Message,false);
+            }
+            if(!pdf||original.Automatic)return original;
+            try{
                 var recognized=Task.Run(()=>ExtractScannedPdf(bytes,cancel),cancel).GetAwaiter().GetResult();
                 var candidate=Match(path,hash,recognized,assets);
-                return candidate with {Automatic=false,Status="OCR – ručná kontrola",Detail="Lokálne Tesseract OCR: "+candidate.Detail};
-            }
-            return Match(path,hash,extracted,assets);
+                if(original.Asset!=null&&candidate.Asset!=null&&original.Asset!=candidate.Asset)
+                    return original with {Asset=null,Automatic=false,Status="OCR – konflikt",Detail="Text PDF a OCR označili rozdielne meradlá. Vyberte ručne."};
+                var best=candidate.Asset!=null?candidate:original;
+                return best with {Automatic=false,Status="OCR – ručná kontrola",Detail="Lokálne Tesseract OCR: "+candidate.Detail+" | Text PDF: "+original.Detail};
+            }catch(OperationCanceledException){throw;}
+            catch(Exception ex){return original with {Automatic=false,Detail=original.Detail+" | OCR nedostupné: "+ex.Message};}
         }catch(OperationCanceledException){throw;}
         catch(Exception ex){return new(path,hash,"",null,"Chyba čítania",ex.Message,false);}
     }
