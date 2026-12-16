@@ -39,7 +39,7 @@ internal static class CertificateMatcher
     static BatchCandidate MatchSerial(string path,string hash,string text,BatchAsset[] assets)
     {
         if(string.IsNullOrWhiteSpace(text))return new(path,hash,"",null,"Vyžaduje OCR","Dokument nemá čitateľnú textovú vrstvu.",false);
-        var subject=text.Normalize(NormalizationForm.FormKC).Replace('\u00A0',' ').Replace('\u2011','-').Replace('\u2013','-');
+        var subject=text.Replace('\u2011','-').Replace('\u2010','-').Replace('\u2013','-').Normalize(NormalizationForm.FormKC).Replace('\u00A0',' ');
         text=subject;
         var test=TestObject.Match(text);
         var cmk=CmkHeading.Match(text);
@@ -105,8 +105,7 @@ internal static class CertificateMatcher
     }
     static async Task<string> ExtractScannedPdf(byte[] bytes,CancellationToken cancel)
     {
-        var engine=Windows.Media.Ocr.OcrEngine.TryCreateFromUserProfileLanguages();
-        if(engine==null)throw new InvalidOperationException("Windows nemá nainštalovaný jazyk OCR.");
+        using var engine=new Tesseract.TesseractEngine(Path.Combine(AppContext.BaseDirectory,"tessdata"),"eng+slk+ces+deu",Tesseract.EngineMode.LstmOnly);
         using var source=new Windows.Storage.Streams.InMemoryRandomAccessStream();
         using(var writer=new Windows.Storage.Streams.DataWriter(source.GetOutputStreamAt(0))){writer.WriteBytes(bytes);await writer.StoreAsync();await writer.FlushAsync();writer.DetachStream().Dispose();}
         source.Seek(0);
@@ -117,13 +116,16 @@ internal static class CertificateMatcher
             cancel.ThrowIfCancellationRequested();
             using var page=pdf.GetPage(i);
             using var rendered=new Windows.Storage.Streams.InMemoryRandomAccessStream();
-            var scale=Math.Min(3.0,Math.Min(Windows.Media.Ocr.OcrEngine.MaxImageDimension,3000u)/Math.Max(page.Size.Width,page.Size.Height));
+            var scale=Math.Min(3.0,3000.0/Math.Max(page.Size.Width,page.Size.Height));
             await page.RenderToStreamAsync(rendered,new Windows.Data.Pdf.PdfPageRenderOptions{DestinationWidth=(uint)Math.Max(1,page.Size.Width*scale),DestinationHeight=(uint)Math.Max(1,page.Size.Height*scale)});
             rendered.Seek(0);
-            var decoder=await Windows.Graphics.Imaging.BitmapDecoder.CreateAsync(rendered);
-            using var bitmap=await decoder.GetSoftwareBitmapAsync(Windows.Graphics.Imaging.BitmapPixelFormat.Bgra8,Windows.Graphics.Imaging.BitmapAlphaMode.Premultiplied);
-            var result=await engine.RecognizeAsync(bitmap);
-            foreach(var line in result.Lines)text.AppendLine(line.Text);
+            using var reader=new Windows.Storage.Streams.DataReader(rendered.GetInputStreamAt(0));
+            if(rendered.Size>50_000_000)throw new InvalidDataException("OCR: príliš veľký obrázok.");
+            await reader.LoadAsync((uint)rendered.Size);
+            var image=new byte[(int)rendered.Size];reader.ReadBytes(image);
+            using var pix=Tesseract.Pix.LoadFromMemory(image);
+            using var recognized=engine.Process(pix,Tesseract.PageSegMode.Auto);
+            text.AppendLine(recognized.GetText());
             if(text.Length>MaxText)throw new InvalidDataException("OCR prekračuje limit textu.");
         }
         return text.ToString();
@@ -139,7 +141,7 @@ internal static class CertificateMatcher
             if(Path.GetExtension(path).Equals(".pdf",StringComparison.OrdinalIgnoreCase)&&string.IsNullOrWhiteSpace(extracted)){
                 var recognized=Task.Run(()=>ExtractScannedPdf(bytes,cancel),cancel).GetAwaiter().GetResult();
                 var candidate=Match(path,hash,recognized,assets);
-                return candidate with {Automatic=false,Status="OCR – ručná kontrola",Detail="Lokálne OCR: "+candidate.Detail};
+                return candidate with {Automatic=false,Status="OCR – ručná kontrola",Detail="Lokálne Tesseract OCR: "+candidate.Detail};
             }
             return Match(path,hash,extracted,assets);
         }catch(OperationCanceledException){throw;}
