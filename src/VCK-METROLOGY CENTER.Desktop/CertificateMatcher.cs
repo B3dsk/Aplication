@@ -7,7 +7,7 @@ using System.Xml.Linq;
 using UglyToad.PdfPig;
 using UglyToad.PdfPig.DocumentLayoutAnalysis.TextExtractor;
 namespace CckMc.Desktop;
-internal sealed record BatchAsset(string Id,string Serial,string State,string Manufacturer="",string Model="");
+internal sealed record BatchAsset(string Id,string Serial,string State,string Manufacturer="",string Model="",string Name="");
 internal sealed record BatchCandidate(string Path,string Hash,string Serial,string? Asset,string Status,string Detail,bool Automatic,string CertificateNumber="",string CertificateShort="");
 internal static class CertificateMatcher
 {
@@ -27,18 +27,20 @@ internal static class CertificateMatcher
     internal static BatchCandidate Match(string path,string hash,string text,BatchAsset[] assets)
     {
         var result=MatchSerial(path,hash,text,assets);
-        if(result.Asset==null){
+        {
             var subject=Regex.Split(text,ReferenceSection.ToString(),RegexOptions.IgnoreCase)[0];
             var heading=Regex.Match(subject,@"\bequipment\s+calibrated\b",RegexOptions.IgnoreCase);
             if(heading.Success)subject=Regex.Split(subject[(heading.Index+heading.Length)..],@"\bcalibration\s+values\b",RegexOptions.IgnoreCase)[0];
             string Field(string label){
                 var m=Regex.Match(subject,@"(?im)\b(?:"+label+@")\s*[:=]?\s*([^\r\n]+)");
-                return m.Success?Regex.Split(m.Groups[1].Value,@"\s+(?:serial\s+number|calibration\s+result|model|manufacturer|s/n)\b",RegexOptions.IgnoreCase)[0].Trim():"";
+                return m.Success?Regex.Split(m.Groups[1].Value,@"\s+(?:serial\s+number|calibration\s+result|model|manufacturer|maker|make|brand|hersteller|výrobca|výrobce|značka|description|s/n)\b",RegexOptions.IgnoreCase)[0].Trim():"";
             }
-            var manufacturer=Field("manufacturer|hersteller|výrobca|výrobce");
-            var model=Field("model|type|typ");
-            if(manufacturer.Length>0&&model.Length>0){
-                var matches=assets.Where(a=>a.State!="retired"&&Key(a.Manufacturer)==Key(manufacturer)&&Key(a.Model)==Key(model)).ToArray();
+            var manufacturer=Field("manufacturer|maker|make|brand|hersteller|fabrikat|marke|výrobca|výrobce|značka|marque|fabricant");
+            var model=Field("model|model number|type|typ|modell");
+            var name=Field("instrument name|equipment name|tool name|description|názov meradla|názov|název|bezeichnung");
+            if(result.Asset!=null)result=result with {Detail=result.Detail+" | Výrobca: "+manufacturer+" | Model: "+model+" | Názov: "+name};
+            if(result.Asset==null&&manufacturer.Length>0&&(model.Length>0||name.Length>0)){
+                var matches=assets.Where(a=>a.State!="retired"&&Key(a.Manufacturer)==Key(manufacturer)&&((model.Length>0&&(Key(a.Model)==Key(model)||Key(a.Name)==Key(model)))||(name.Length>0&&Key(a.Name)==Key(name)))).ToArray();
                 var serialMatches=assets.Where(a=>!string.IsNullOrWhiteSpace(a.Serial)&&result.Serial.Split(", ").Contains(Key(a.Serial))).ToArray();
                 if(serialMatches.Length>0)matches=matches.Where(a=>serialMatches.Contains(a)).ToArray();
                 if(matches.Length==1)result=result with {Asset=matches[0].Id,Automatic=false,Status="Ručná kontrola",Detail="Zhoda výrobcu a modelu: "+manufacturer+" / "+model+". Overte sériové číslo."};
