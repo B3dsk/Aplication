@@ -20,14 +20,29 @@ internal static class CertificateMatcher
     static readonly Regex ReferenceSection=new(@"\breference\s+equipment\b",RegexOptions.IgnoreCase,TimeSpan.FromSeconds(2));
     static readonly Regex CmkHeading=new(@"\bcm\s*/\s*cmk\s+test\b",RegexOptions.IgnoreCase,TimeSpan.FromSeconds(2));
     static readonly Regex CmkReference=new(@"\b(?:measuring\s+device|transducer)\b",RegexOptions.IgnoreCase,TimeSpan.FromSeconds(2));
-    static readonly Regex TestCertificateNumber=new(@"\bcertificate\s*(?:nr\.?|no\.?|number)\s*[:#]?\s*([A-Z0-9][A-Z0-9/.-]{1,99})",RegexOptions.IgnoreCase,TimeSpan.FromSeconds(2));
+    static readonly Regex CertificateNumberLabel=new(
+        @"(?<![\p{L}\p{N}])(?:(?:certificate|cert\.?|certifikát|kalibračn[ýí]\s+list|zertifikat)\s*(?:nr\.?|no\.?|number|id|číslo|č\.?|#|n[°º]|:)|(?:číslo|č\.)\s+(?:kalibračného\s+|kalibračního\s+)?certifikátu)\s*[:#=]?\s*([A-Z0-9][A-Z0-9_/.-]{1,99})(?![\p{L}\p{N}_/.-])",
+        RegexOptions.IgnoreCase|RegexOptions.CultureInvariant,TimeSpan.FromSeconds(2));
+    static readonly Regex LastHeading=new(@"^\s*(?:calibration|calibrated|cal\.?|test|inspection|verification|service|check|date)\b",
+        RegexOptions.IgnoreCase|RegexOptions.CultureInvariant,TimeSpan.FromSeconds(2));
+    static IEnumerable<string> SerialValues(Regex label,string text,BatchAsset[] assets)
+    {
+        foreach(Match match in label.Matches(text)){
+            var value=Key(match.Groups[1].Value);
+            // Adjacent PDF column headers can read as "Serial number Last calibration".
+            if(value=="LAST" && LastHeading.IsMatch(text.AsSpan(match.Index+match.Length))
+                && !assets.Any(a=>string.Equals(a.Serial?.Trim(),value,StringComparison.OrdinalIgnoreCase)))continue;
+            yield return value;
+        }
+    }
     static string Key(string value)=>value.Trim().Normalize().ToUpperInvariant();
     static string[] Values(Regex re,string text)=>re.Matches(text).Select(m=>Key(m.Groups[1].Value)).Distinct(StringComparer.Ordinal).ToArray();
-    static readonly Regex CertificateLabel=new(@"(?:k\s*a\s*l\s*i\s*b\s*r\s*a\s*č\s*n\s*[ýí]\s+c\s*e\s*r\s*t\s*i\s*f\s*i\s*k\s*á\s*t|calibration\s+certificate)\s*(?:č\.?|no\.?|number|#)\s*[:.]?\s*([0-9][A-Z0-9/.-]{1,99})",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant,TimeSpan.FromSeconds(2));
+    static readonly Regex CertificateLabel=new(@"(?:k\s*a\s*l\s*i\s*b\s*r\s*a\s*č\s*n\s*[ýí]\s+c\s*e\s*r\s*t\s*i\s*f\s*i\s*k\s*á\s*t|calibration\s+certificate)\s*(?:č\.?|no\.?|number|#)\s*[:.]?\s*([0-9][A-Z0-9_/.-]{1,99})",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant,TimeSpan.FromSeconds(2));
     internal static BatchCandidate Match(string path,string hash,string text,BatchAsset[] assets)
     {
+        text=text.Normalize().Replace("\u00ad","").Replace('\u2011','-').Replace('\u2010','-');
         var result=MatchSerial(path,hash,text,assets);
-        var numbers=Values(CertificateLabel,text).Concat(Values(TestCertificateNumber,text)).Distinct(StringComparer.Ordinal).ToArray();
+        var numbers=Values(CertificateLabel,text).Concat(Values(CertificateNumberLabel,text).Where(n=>n.Any(char.IsDigit))).Distinct(StringComparer.Ordinal).ToArray();
         if(numbers.Length>1)return result with {Automatic=false,Status="Ručná kontrola",Detail="Viac čísel certifikátu."};
         if(numbers.Length==0)return result;
         var full=numbers[0];var shortNumber=full.Split('/')[0];
@@ -51,7 +66,7 @@ internal static class CertificateMatcher
             if(!end.Success)return new(path,hash,"",null,"Ručná kontrola","Chýba hranica referenčných zariadení.",false);
             subject=text.Substring(cmk.Index,end.Index-cmk.Index);
         }
-        var serials=Values(SerialLabel,subject).Concat(Values(ToolSerial,subject)).Distinct(StringComparer.Ordinal).ToArray();var assetIds=Values(AssetLabel,subject);var serial=string.Join(", ",serials);
+        var serials=SerialValues(SerialLabel,subject,assets).Concat(SerialValues(ToolSerial,subject,assets)).Distinct(StringComparer.Ordinal).ToArray();var assetIds=Values(AssetLabel,subject);var serial=string.Join(", ",serials);
         if(serials.Length!=1||assetIds.Length>1)return new(path,hash,serial,null,"Ručná kontrola",serials.Length==0?"Sériové číslo sa nenašlo.":"Viac identifikátorov v dokumente.",false);
         var matches=assets.Where(a=>!string.IsNullOrWhiteSpace(a.Serial)&&Key(a.Serial)==serials[0]).ToArray();
         if(matches.Length!=1)return new(path,hash,serial,null,"Ručná kontrola",matches.Length==0?"Sériové číslo nie je v evidencii.":"Sériové číslo nie je jednoznačné.",false);
@@ -132,10 +147,18 @@ internal static class CertificateMatcher
         foreach(var label in new[]{"Serial #","SN:","S.N.","Výr. č.","Fabriknummer","Numéro de série","Numero di serie","Número de serie"})
             if(!M(label+" SN-123").Automatic)throw new Exception("Serial alias failed: "+label);
         if(M("SN: SN-123\nFabriknummer: SN-1234").Automatic)throw new Exception("Ambiguous aliases accepted");
+        if(M("Serial number: SN-123\nSerial number: LAST").Automatic)throw new Exception("Unqualified LAST discarded");
+        if(M("Serial number: SN-123\nSerial number Last calibration\nSerial number: SN-1234").Automatic)throw new Exception("Conflicting serial ignored");
+        if(M("Číslo certifikátu: BM_123/26\nS/N: SN-123").CertificateNumber!="BM_123/26")throw new Exception("Slovak certificate label failed");
         var builder=new UglyToad.PdfPig.Writer.PdfDocumentBuilder();
         var page=builder.AddPage(UglyToad.PdfPig.Content.PageSize.A4);
         var font=builder.AddStandard14Font(UglyToad.PdfPig.Fonts.Standard14Fonts.Standard14Font.Helvetica);
-        page.AddText("Serial number: SN-123",12,new UglyToad.PdfPig.Core.PdfPoint(50,700),font);
-        if(!M(Extract("test.pdf",builder.Build(),CancellationToken.None)).Automatic)throw new Exception("PDF extraction/matching failed");
+        page.AddText("Serial number: 1010111",12,new UglyToad.PdfPig.Core.PdfPoint(50,700),font);
+        page.AddText("Serial number Last calibration",12,new UglyToad.PdfPig.Core.PdfPoint(50,650),font);
+        page.AddText("Certificate No.: BM-101/26",12,new UglyToad.PdfPig.Core.PdfPoint(50,600),font);
+        var extracted=Extract("test.pdf",builder.Build(),CancellationToken.None);
+        var sample=Match("Test_01_BM.pdf","HASH",extracted,[new BatchAsset("B","1010111","valid")]);
+        if(sample.CertificateNumber!="BM-101/26")throw new Exception("PDF certificate number missing");
+        if(!sample.Automatic||sample.Serial!="1010111"||sample.Asset!="B")throw new Exception("PDF column header treated as serial");
     }
 }
