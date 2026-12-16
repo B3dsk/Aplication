@@ -12,11 +12,13 @@ internal sealed partial class MainWindow
     readonly CheckBox workGroup=SectionToggle("MODULY");
     readonly Label adminGroup=new(){Text="SPRÁVA",AutoSize=true,ForeColor=Muted};
     readonly CheckBox quickTitle=SectionToggle("PREHĽAD");
-    readonly TableLayoutPanel quickPanel=new(){ColumnCount=2,RowCount=4,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,BackColor=Color.White,Margin=new Padding(0,6,0,6)};
+    readonly TableLayoutPanel quickPanel=new(){ColumnCount=2,RowCount=5,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,BackColor=Color.White,Margin=new Padding(0,6,0,6)};
     readonly Label quickTotal=new(){AutoSize=true,ForeColor=Ink,Text="Nevyradené"};
     readonly Label quickOverdue=new(){AutoSize=true,ForeColor=AlertRed,Text="Po termíne"};
     readonly Label quickSoon=new(){AutoSize=true,ForeColor=AlertRed,Text="Končí do 3 týž."};
     readonly Label quickUnknown=new(){AutoSize=true,ForeColor=Muted,Text="Bez termínu"};
+    readonly Label quickCertificates=new(){AutoSize=true,ForeColor=Ink,Text="Certifikáty"};
+    readonly Label quickCertificateValue=new(){AutoSize=true,Text="—"};
     string MenuPath=>Path.Combine(root,"menu-profiles.json");
     static string[] AllowedMenu(string role)=>role switch{
         "admin"=>OptionalModules,
@@ -101,11 +103,11 @@ internal sealed partial class MainWindow
         quickPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
         quickPanel.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         for(int i=0;i<4;i++)quickPanel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        var captions=new[]{quickTotal,quickOverdue,quickSoon,quickUnknown};
+        var captions=new[]{quickTotal,quickOverdue,quickSoon,quickUnknown,quickCertificates};
         for(int row=0;row<captions.Length;row++)
         {
             var label=captions[row];label.Dock=DockStyle.Fill;label.TextAlign=ContentAlignment.MiddleLeft;
-            var value=quickValues[row];value.Dock=DockStyle.Fill;value.TextAlign=ContentAlignment.MiddleRight;
+            var value=row==4?quickCertificateValue:quickValues[row];value.Dock=DockStyle.Fill;value.TextAlign=ContentAlignment.MiddleRight;
             quickPanel.Controls.Add(label,0,row);quickPanel.Controls.Add(value,1,row);
         }
         navigation.Controls.Add(quickPanel);
@@ -196,12 +198,12 @@ internal sealed partial class MainWindow
             var captionFont=MakeFont(BodyPoints(uiZoom)*0.9f);
             var countFont=MakeFont(BodyPoints(uiZoom)*1.12f,FontStyle.Bold);
             var valueWidth=Math.Min(Math.Max(TextRenderer.MeasureText("99999",countFont).Width+4,30),Math.Max(30,inner/2));
-            foreach(var label in new[]{quickTotal,quickOverdue,quickSoon,quickUnknown})
+            foreach(var label in new[]{quickTotal,quickOverdue,quickSoon,quickUnknown,quickCertificates})
             {
                 label.Font=captionFont;label.MaximumSize=new Size(Math.Max(20,inner-quickPanel.Padding.Horizontal-valueWidth-8),0);
                 label.Margin=new Padding(0,5,4,5);
             }
-            foreach(var value in quickValues)
+            foreach(var value in quickValues.Append(quickCertificateValue))
             {
                 value.Font=countFont;value.MinimumSize=Size.Empty;value.MaximumSize=Size.Empty;
                 value.Margin=new Padding(0,4,0,4);
@@ -258,16 +260,26 @@ internal sealed partial class MainWindow
             using var terms=Terms();
             var active=terms.AsEnumerable().Where(r=>Convert.ToString(r["Metrologický stav"])!="retired").ToArray();
             using var alerts=AlertData(terms,DateOnly.FromDateTime(DateTime.Today),alertWeeks);
-            SetSidebarCounts(active.Length,alerts.AsEnumerable().Count(r=>r.Field<string>("Upozornenie")=="Po termíne"),alerts.AsEnumerable().Count(r=>r.Field<string>("Upozornenie")=="Končí kalibrácia"),alerts.AsEnumerable().Count(r=>r.Field<string>("Upozornenie")=="Neurčený termín"));
+            int? certificates=null;
+            if(CanOpen("Certifikáty")){
+                certificates=0;
+                if(AttachmentTableExists()){
+                    using var certs=Query("SELECT count(*) FROM local_attachment a JOIN instrument i ON i.id=a.instrument_id WHERE a.kind='certificate' AND "+Scope);
+                    certificates=Convert.ToInt32(certs.Rows[0][0]);
+                }
+            }
+            SetSidebarCounts(active.Length,alerts.AsEnumerable().Count(r=>r.Field<string>("Upozornenie")=="Po termíne"),alerts.AsEnumerable().Count(r=>r.Field<string>("Upozornenie")=="Končí kalibrácia"),alerts.AsEnumerable().Count(r=>r.Field<string>("Upozornenie")=="Neurčený termín"),certificates);
         }catch{SetSidebarCounts(null,null,null,null);}
     }
-    void SetSidebarCounts(int? total,int? overdue,int? soon,int? unknown)
+    void SetSidebarCounts(int? total,int? overdue,int? soon,int? unknown,int? certificates=null)
     {
         string N(int? x)=>x?.ToString()??"—";
         quickTotal.Text="Nevyradené";
         quickOverdue.Text="Po termíne";
         quickSoon.Text="Do "+alertWeeks+" týž.";
         quickUnknown.Text="Bez termínu";
+        quickCertificates.Text="Certifikáty";quickCertificateValue.Text=N(certificates);
+        quickCertificateValue.ForeColor=DesktopThemes.Fore(Navy);
         quickValues[0].Text=N(total);quickValues[1].Text=N(overdue);quickValues[2].Text=N(soon);quickValues[3].Text=N(unknown);
         quickOverdue.ForeColor=quickValues[1].ForeColor=overdue>0?DesktopThemes.Fore(AlertRed):DesktopThemes.Fore(Muted);
         quickSoon.ForeColor=quickValues[2].ForeColor=soon>0?DesktopThemes.Fore(AlertRed):DesktopThemes.Fore(Muted);
