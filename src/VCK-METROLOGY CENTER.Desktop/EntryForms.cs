@@ -551,6 +551,15 @@ internal sealed partial class MainWindow
             }
             return Task.CompletedTask;
         }));
+        if(IsAdmin)Put(stack,ActionButton("Odstrániť vybraný certifikát",()=>{
+            if(!choices.TryGetValue(list.Text,out var id))throw new InvalidOperationException("Vyberte certifikát.");
+            if(!IsAdmin)throw new UnauthorizedAccessException();
+            _=ReadScopedAttachment(id);
+            if(MessageBox.Show(this,"Zrušiť priradenie vybraného certifikátu? Originál zostane v archíve. Zmena sa prenesie synchronizáciou.","VCK-MC",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return Task.CompletedTask;
+            LocalRecords.RevokeCertificate(Database,id);
+            certificateAssetFilter=asset;Navigate("Certifikáty");
+            return Task.CompletedTask;
+        }));
         AddReadGrid(stack,data);
         Put(stack,Note("Kalibračné záznamy s evidovaným číslom certifikátu (aj bez nahratého súboru):"));
         AddReadGrid(stack,Query("SELECT i.asset_id AS 'ID',c.calibration_date AS 'Dátum',c.certificate_number AS 'Číslo certifikátu' FROM calibration c JOIN instrument i ON i.id=c.instrument_id WHERE coalesce(c.certificate_number,'')<>'' AND "+Scope+(asset==null?"":" AND i.asset_id=$asset")+" ORDER BY c.calibration_date DESC",asset));
