@@ -16,7 +16,7 @@ internal static class CertificateMatcher
     static readonly Regex SerialLabel=new(@"(?<![\p{L}\p{N}])(?:serial\s*(?:number|no\.?|nr\.?|#)|sériové\s*číslo|výrobné\s*číslo(?:\s*[,/]\s*evidenčné\s*číslo)?|výrobní\s*číslo(?:\s*[,/]\s*evidenční\s*číslo)?|výr\.?\s*č\.?|seriennummer|serien[- ]?nr\.?|fabriknummer|numéro\s+de\s+série|n[°º]\s*de\s*série|numero\s+di\s+serie|matricola|número\s+de\s+serie|s\s*[/\.]\s*n\.?|sn(?=\s*[:#=]))\s*[:#=]?\s*([A-Z0-9][A-Z0-9._/\-]{0,99})(?![A-Z0-9._/\-])",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant,TimeSpan.FromSeconds(2));
     static readonly Regex AssetLabel=new(@"(?<![\p{L}\p{N}])(?:asset\s*(?:id|number|no\.?)|maximo\s*(?:asset\s*)?(?:number|id)|id\s*meradla|id\s*měřidla)\s*[:#=]?\s*([A-Z0-9][A-Z0-9._/\-]{0,99})(?![A-Z0-9._/\-])",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant,TimeSpan.FromSeconds(2));
     static readonly Regex ToolSerial=new(@"(?<![\p{L}\p{N}])tool\s*(?:s\s*/\s*n|serial\s*(?:number|no\.?|nr\.?))\s*[:#=]?\s*([A-Z0-9][A-Z0-9._/\-]{0,99})(?![A-Z0-9._/\-])",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant,TimeSpan.FromSeconds(2));
-    static readonly Regex TestObject=new(@"\btest\s+object\s*:",RegexOptions.IgnoreCase,TimeSpan.FromSeconds(2));
+    static readonly Regex TestObject=new(@"\btest\s+object\b\s*:?",RegexOptions.IgnoreCase,TimeSpan.FromSeconds(2));
     static readonly Regex ReferenceSection=new(@"\breference\s+equipment\b",RegexOptions.IgnoreCase,TimeSpan.FromSeconds(2));
     static readonly Regex CmkHeading=new(@"\bcm\s*/\s*cmk\s+test\b",RegexOptions.IgnoreCase,TimeSpan.FromSeconds(2));
     static readonly Regex CmkReference=new(@"\b(?:measuring\s+device|transducer)\b",RegexOptions.IgnoreCase,TimeSpan.FromSeconds(2));
@@ -39,7 +39,8 @@ internal static class CertificateMatcher
     static BatchCandidate MatchSerial(string path,string hash,string text,BatchAsset[] assets)
     {
         if(string.IsNullOrWhiteSpace(text))return new(path,hash,"",null,"Vyžaduje OCR","Dokument nemá čitateľnú textovú vrstvu.",false);
-        var subject=text;
+        var subject=text.Normalize(NormalizationForm.FormKC).Replace('\u00A0',' ').Replace('\u2011','-').Replace('\u2013','-');
+        text=subject;
         var test=TestObject.Match(text);
         var cmk=CmkHeading.Match(text);
         if(test.Success){
@@ -51,7 +52,8 @@ internal static class CertificateMatcher
             if(!end.Success)return new(path,hash,"",null,"Ručná kontrola","Chýba hranica referenčných zariadení.",false);
             subject=text.Substring(cmk.Index,end.Index-cmk.Index);
         }
-        var serials=Values(SerialLabel,subject).Concat(Values(ToolSerial,subject)).Distinct(StringComparer.Ordinal).ToArray();var assetIds=Values(AssetLabel,subject);var serial=string.Join(", ",serials);
+        var toolSerials=Values(ToolSerial,subject);
+        var serials=cmk.Success&&toolSerials.Length>0?toolSerials:Values(SerialLabel,subject).Concat(toolSerials).Distinct(StringComparer.Ordinal).ToArray();var assetIds=Values(AssetLabel,subject);var serial=string.Join(", ",serials);
         if(serials.Length!=1||assetIds.Length>1)return new(path,hash,serial,null,"Ručná kontrola",serials.Length==0?"Sériové číslo sa nenašlo.":"Viac identifikátorov v dokumente.",false);
         var matches=assets.Where(a=>!string.IsNullOrWhiteSpace(a.Serial)&&Key(a.Serial)==serials[0]).ToArray();
         if(matches.Length!=1)return new(path,hash,serial,null,"Ručná kontrola",matches.Length==0?"Sériové číslo nie je v evidencii.":"Sériové číslo nie je jednoznačné.",false);
@@ -132,6 +134,8 @@ internal static class CertificateMatcher
         foreach(var label in new[]{"Serial #","SN:","S.N.","Výr. č.","Fabriknummer","Numéro de série","Numero di serie","Número de serie"})
             if(!M(label+" SN-123").Automatic)throw new Exception("Serial alias failed: "+label);
         if(M("SN: SN-123\nFabriknummer: SN-1234").Automatic)throw new Exception("Ambiguous aliases accepted");
+        if(!M("Test object\nSerial number: SN-123\nReference Equipment\nSerial number: SN-1234").Automatic)throw new Exception("Heading without colon failed");
+        if(!M("Serial number: SN‑123").Automatic)throw new Exception("Unicode serial separator failed");
         var builder=new UglyToad.PdfPig.Writer.PdfDocumentBuilder();
         var page=builder.AddPage(UglyToad.PdfPig.Content.PageSize.A4);
         var font=builder.AddStandard14Font(UglyToad.PdfPig.Fonts.Standard14Fonts.Standard14Font.Helvetica);
