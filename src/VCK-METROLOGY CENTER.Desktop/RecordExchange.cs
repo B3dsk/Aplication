@@ -193,6 +193,7 @@ internal static partial class LocalRecords
         Ensure(path);
         using var db=Open(path);
         int imported=0,errors=0,conflicts=0;
+        var deleted=DeletedAssets(db);
         var seen=new HashSet<string>();
         var outgoing=new List<(string Hash,byte[] Data)>();
         using(var c=Cmd(db,null,"SELECT digest,outgoing,payload FROM dev_changes"))
@@ -223,6 +224,7 @@ internal static partial class LocalRecords
                 if(change?.Target==null||new object?[]{change.Edit,change.Calibration,change.Document,change.Revoke}.Count(x=>x!=null)!=1)
                     throw new InvalidDataException();
                 if(!publish&&change.Target.Department!=department)continue;
+                if(deleted.Contains(Key(change.Target.Asset)))continue;
                 changes.Add((hash,change));
             }catch(Exception){errors++;}
         }

@@ -98,6 +98,8 @@ internal static partial class LocalRecords
                 if(publish&&input!=null&&reader.GetString(2)=="create")outgoing.Add(input);
             }
         }
+        HashSet<string> deleted;
+        using(var db=Open(path))deleted=DeletedAssets(db);
         int imported=0,errors=0;
         // Release SQLite before touching a potentially slow network share.
         foreach(var input in outgoing){
@@ -118,6 +120,7 @@ internal static partial class LocalRecords
                 if(input==null){errors++;continue;}
                 if(!publish&&!string.Equals(department,input.Department?.Trim(),StringComparison.Ordinal))continue;
                 var asset=Key(Required(input.Asset,"ID"));
+                if(deleted.Contains(asset))continue;
                 if(known.TryGetValue(asset,out var existing)){
                     if(existing!=input)conflicts.Add(asset);
                     continue;
@@ -151,6 +154,8 @@ internal static partial class LocalRecords
         if(new[]{x.Interval,x.Operational,x.Intermediate}.Any(v=>v is <1 or >1200))throw new InvalidDataException("Interval musí byť 1 až 1200 mesiacov.");
         var serial=x.Serial.Trim();if(new[]{"N/A","NA","-","N.A."}.Contains(Key(serial)))serial="";
         Ensure(path,true);using var db=Open(path);using var tx=db.BeginTransaction();
+        if(Scalar(db,tx,"SELECT 1 FROM audit_log WHERE entity_type='instrument' AND action='total-delete' AND entity_key=$a",("$a",asset))!=null)
+            throw new InvalidOperationException("Toto ID bolo trvalo vymazané. Použite nové ID.");
         Exec(db,tx,"INSERT INTO department(name,normalized_name) VALUES($name,$key) ON CONFLICT(normalized_name) DO NOTHING",("$name",department),("$key",Key(department)));
         using var dept=Cmd(db,tx,"SELECT id FROM department WHERE normalized_name=$key",("$key",Key(department)));
         var dep=(long)dept.ExecuteScalar()!;
@@ -287,6 +292,7 @@ internal static partial class LocalRecords
             var input=new InstrumentInput("DEMO-1","Test","Maker","","","Demo","0–10","Test","Demo","Test","active","internal","","",12,null,null);
             VerifyExchange(dir,input);
             VerifyRecordExchange(dir,input);
+            VerifyTotalDelete(dir,input);
             AddInstrument(db,input);
             bool duplicate=false;try{AddInstrument(db,input);}catch(SqliteException ex) when(ex.SqliteErrorCode==19){duplicate=true;}
             if(!duplicate)throw new Exception("Duplicate instrument accepted");

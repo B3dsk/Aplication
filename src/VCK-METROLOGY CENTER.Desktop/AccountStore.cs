@@ -4,7 +4,7 @@ using Microsoft.Data.Sqlite;
 namespace CckMc.Desktop;
 
 internal sealed record AppUser(string Name,string Role,string Department,bool Active);
-internal sealed class AccountStore(string path)
+internal sealed partial class AccountStore(string path)
 {
     internal static string DefaultPath=>Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),StartupBrand.DataFolder,"data","accounts.db");
     const int Iterations=600000;
@@ -129,6 +129,7 @@ internal sealed class AccountStore(string path)
     {
         var dir=Path.Combine(Path.GetTempPath(),"cckmc-account-test-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(dir);
         try{
+            VerifyPairing(dir);
             var s=new AccountStore(Path.Combine(dir,"accounts.db"));const string pass="Synthetic test phrase 2026";
             s.Bootstrap("DemoAdmin",pass);
             if(s.Authenticate("demoadmin",pass)?.Role!="admin"||s.Authenticate("DemoAdmin","bad")!=null)throw new Exception("Login regression.");

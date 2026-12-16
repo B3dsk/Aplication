@@ -35,7 +35,7 @@ internal sealed partial class MainWindow
         while(login.ShowDialog()==DialogResult.OK){
             try{
                 var secret=login.Password;
-                var user=store.Authenticate(login.Username,secret);
+                var user=LoginAccount(store,login.Username,secret);
                 if(user!=null){
                     return user;
                 }
@@ -55,24 +55,31 @@ internal sealed partial class MainWindow
     void UsersPage(TableLayoutPanel stack)
     {
         RequireManager();
-        Put(stack,Note("Lokálne vývojové účty. Administrátor a manažér kvality spravujú účty. Jeden administrátor a jeden aktívny účet na oddelenie."));
         if(testMode)return;
-        var users=Accounts.List(currentUser.Name);
-        var selected=new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList,Width=250};selected.Items.AddRange(users.Select(u=>(object)u.Name).ToArray());if(selected.Items.Count>0)selected.SelectedIndex=0;
-        AppUser Pick()=>users.FirstOrDefault(u=>u.Name==selected.Text)??throw new InvalidOperationException("Vyberte používateľa.");
-        var bar=new FlowLayoutPanel{AutoSize=true,WrapContents=true};
-        bar.Controls.Add(ActionButton("+ Pridať používateľa",()=>{CreateUser();return Task.CompletedTask;}));
-        bar.Controls.Add(ActionButton("Upraviť / deaktivovať",()=>{EditUser(Pick());return Task.CompletedTask;}));
-        bar.Controls.Add(ActionButton("Reset hesla",()=>{ResetUser(Pick());return Task.CompletedTask;}));
-        if(IsAdmin)bar.Controls.Add(ActionButton("Odstrániť deaktivovaný účet",()=>{
-            var user=Pick();
-            if(user.Active||user.Role=="admin")throw new InvalidOperationException("Najprv deaktivujte účet. Administrátora nemožno odstrániť.");
-            if(MessageBox.Show(this,"Odstrániť účet "+user.Name+"? História auditu zostane zachovaná.","VCK-MC",MessageBoxButtons.YesNo,MessageBoxIcon.Warning)==DialogResult.Yes){
-                Accounts.DeleteInactive(currentUser.Name,user.Name);Navigate("Používatelia");
-            }
-            return Task.CompletedTask;
-        }));
-        Put(stack,selected);Put(stack,bar);
+        var link=Pairing();
+        PairingControls(stack,link);
+        AppUser[] users;
+        if(link is {Publisher:false}){
+            try{users=Accounts.SharedList(link);}
+            catch(Exception ex){Put(stack,Note("Účty nedostupné. Skontrolujte synchronizáciu priečinka. "+ex.Message));return;}
+        }else{
+            users=Accounts.List(currentUser.Name);
+            var selected=new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList,Width=250};selected.Items.AddRange(users.Select(u=>(object)u.Name).ToArray());if(selected.Items.Count>0)selected.SelectedIndex=0;
+            AppUser Pick()=>users.FirstOrDefault(u=>u.Name==selected.Text)??throw new InvalidOperationException("Vyberte používateľa.");
+            var bar=new FlowLayoutPanel{AutoSize=true,WrapContents=true};
+            bar.Controls.Add(ActionButton("+ Pridať používateľa",()=>{CreateUser();return Task.CompletedTask;}));
+            bar.Controls.Add(ActionButton("Upraviť / deaktivovať",()=>{EditUser(Pick());return Task.CompletedTask;}));
+            bar.Controls.Add(ActionButton("Reset hesla",()=>{ResetUser(Pick());return Task.CompletedTask;}));
+            if(IsAdmin)bar.Controls.Add(ActionButton("Odstrániť deaktivovaný účet",()=>{
+                var user=Pick();
+                if(user.Active||user.Role=="admin")throw new InvalidOperationException("Najprv deaktivujte účet. Administrátora nemožno odstrániť.");
+                if(MessageBox.Show(this,"Odstrániť účet "+user.Name+"? História auditu zostane zachovaná.","VCK-MC",MessageBoxButtons.YesNo,MessageBoxIcon.Warning)==DialogResult.Yes){
+                    Accounts.DeleteInactive(currentUser.Name,user.Name);PublishAfterChange();Navigate("Používatelia");
+                }
+                return Task.CompletedTask;
+            }));
+            Put(stack,selected);Put(stack,bar);
+        }
         var table=new DataTable();foreach(var c in new[]{"Používateľ","Rola","Oddelenie","Stav"})table.Columns.Add(c);
         foreach(var u in users)table.Rows.Add(u.Name,RoleName(u.Role),u.Department,u.Active?"Aktívny":"Deaktivovaný");
         AddReadGrid(stack,table);
@@ -88,7 +95,7 @@ internal sealed partial class MainWindow
                 var role=f.Value("role") switch{"Dielňa"=>"workshop","Oddelenie"=>"department",_=>"quality"};var dept=f.Value("dept");
                 if(role=="department"&&!AccountDepartments().Contains(dept))throw new InvalidDataException("Vyberte existujúce oddelenie.");
                 var pass=f.Secret("password");if(pass!=f.Secret("confirm"))throw new InvalidDataException("Heslá sa nezhodujú.");
-                Accounts.Create(currentUser.Name,new(f.Value("name"),role,dept,true),pass);Navigate("Používatelia");return;
+                Accounts.Create(currentUser.Name,new(f.Value("name"),role,dept,true),pass);PublishAfterChange();Navigate("Používatelia");return;
             }catch(Exception ex){UiLanguage.Message(this,ex.Message,"VCK-METROLOGY CENTER",MessageBoxButtons.OK,MessageBoxIcon.Warning);f.DialogResult=DialogResult.None;}
         }
     }
@@ -101,7 +108,7 @@ internal sealed partial class MainWindow
         while(f.ShowDialog(this)==DialogResult.OK){
             try{var dept=user.Role=="department"?f.Value("dept"):"";bool active=f.Value("status")=="Aktívny";
                 if(user.Role=="department"&&!AccountDepartments().Contains(dept))throw new InvalidDataException("Vyberte existujúce oddelenie.");
-                Accounts.Update(currentUser.Name,user.Name,dept,active);Navigate("Používatelia");return;
+                Accounts.Update(currentUser.Name,user.Name,dept,active);PublishAfterChange();Navigate("Používatelia");return;
             }catch(Exception ex){UiLanguage.Message(this,ex.Message,"VCK-METROLOGY CENTER",MessageBoxButtons.OK,MessageBoxIcon.Warning);f.DialogResult=DialogResult.None;}
         }
     }
@@ -111,17 +118,19 @@ internal sealed partial class MainWindow
         f.PasswordField("password","Nové heslo (6–29 znakov) *");f.PasswordField("confirm","Zopakujte heslo *");
         if(f.ShowDialog(this)!=DialogResult.OK)return;
         var pass=f.Secret("password");if(pass!=f.Secret("confirm"))throw new InvalidDataException("Heslá sa nezhodujú.");
-        Accounts.Reset(currentUser.Name,user.Name,pass);state.Text="Heslo bolo zmenené.";
+        Accounts.Reset(currentUser.Name,user.Name,pass);PublishAfterChange();state.Text="Heslo bolo zmenené.";
     }
     void MyAccountPage(TableLayoutPanel stack)
     {
         Put(stack,Note(currentUser.Name+" • "+RoleName(CurrentRole)+(CurrentRole=="department"?" • "+currentUser.Department:"")));
         Put(stack,ActionButton("Nastavenia",()=>{Navigate("Nastavenia");return Task.CompletedTask;}));
-        Put(stack,ActionButton("Zmeniť vlastné heslo",()=>{
+        if(!testMode&&!IsAdmin&&Pairing() is {Publisher:false})
+            Put(stack,Note("Heslo zmeníte na zdrojovom počítači."));
+        else Put(stack,ActionButton("Zmeniť vlastné heslo",()=>{
             using var f=new EntryDialog("Zmena hesla",uiZoom);f.PasswordField("old","Pôvodné heslo *");f.PasswordField("password","Nové heslo (6–29 znakov) *");f.PasswordField("confirm","Zopakujte heslo *");
             if(f.ShowDialog(this)!=DialogResult.OK)return Task.CompletedTask;
             if(f.Secret("password")!=f.Secret("confirm"))throw new InvalidDataException("Heslá sa nezhodujú.");
-            Accounts.Change(currentUser.Name,f.Secret("old"),f.Secret("password"));state.Text="Heslo bolo zmenené.";return Task.CompletedTask;
+            Accounts.Change(currentUser.Name,f.Secret("old"),f.Secret("password"));PublishAfterChange();state.Text="Heslo bolo zmenené.";return Task.CompletedTask;
         }));
         Put(stack,ActionButton("Odhlásiť sa (ukončiť aplikáciu)",()=>{if(busy||mirrorWorking||mailWorking)throw new InvalidOperationException("Najprv dokončite operáciu.");Close();return Task.CompletedTask;}));
     }

@@ -115,6 +115,7 @@ internal static partial class LocalRecords
         Directory.CreateDirectory(folder);
         using var db=Open(path);
         int imported=0,conflicts=0,errors=0;
+        var deleted=DeletedAssets(db);
         var seen=new HashSet<string>();
         var outgoing=new List<(string Hash,byte[] Bytes)>();
         using(var c=Cmd(db,null,"SELECT digest,outgoing,payload FROM dev_receipt_changes"))
@@ -138,6 +139,8 @@ internal static partial class LocalRecords
                 var data=Verified(file,hash,ReceiptLimit);
                 var delta=JsonSerializer.Deserialize<ReceiptDelta>(data)??throw new InvalidDataException();
                 Required(delta.Number,"Číslo príjmu");
+                if(delta.Asset is {} asset && deleted.Contains(Key(asset)) ||
+                   delta.Create?.Assets.Any(a=>deleted.Contains(Key(a)))==true)continue;
                 pending.Add((delta,data));
             }catch(Exception){errors++;}
         }
