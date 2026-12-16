@@ -71,7 +71,7 @@ internal static partial class LocalRecords
     {
         var bytes=JsonSerializer.SerializeToUtf8Bytes(change);
         if(bytes.Length>131072)throw new InvalidDataException("Príliš dlhý záznam.");
-        Exec(db,tx,"INSERT INTO dev_changes(digest,asset,is_edit,outgoing,payload) VALUES($h,$a,$e,$o,$p)",
+        Exec(db,tx,"INSERT INTO dev_changes(digest,asset,is_edit,outgoing,payload) VALUES($h,$a,$e,$o,$p) ON CONFLICT(digest) DO UPDATE SET outgoing=CASE WHEN excluded.outgoing THEN 1 ELSE dev_changes.outgoing END",
             ("$h",digest??Digest(bytes)),("$a",change.Target.Asset),("$e",change.Edit!=null),("$o",!received),("$p",bytes));
     }
 
