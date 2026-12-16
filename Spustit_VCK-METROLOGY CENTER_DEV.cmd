@@ -10,25 +10,13 @@ $ErrorActionPreference='Stop'
 $ProgressPreference='SilentlyContinue'
 Write-Host 'VCK-METROLOGY CENTER | DEV - LEN NA VYVOJ A TESTOVANIE' -ForegroundColor Yellow
 Write-Host 'Pouzivajte iba anonymizovane testovacie udaje.'
-Write-Host '1  Aplikacia bez servera (predvolene)'
-Write-Host '2  Aplikacia + DEV server pre mobil'
-Write-Host '3  Len DEV server'
-Write-Host '0  Koniec'
-do {
-    $mode=Read-Host 'Volba [1]'
-    if ($null -eq $mode -or $mode -eq '0') { return }
-    if ($mode -eq '') { $mode='1' }
-} until ($mode -in '1','2','3')
-if ($mode -ne '1') {
-    Write-Host 'Server: iba doveryhodna sukromna siet, HTTP bez sifrovania, port 8765.' -ForegroundColor Yellow
-}
 [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12
 $base=Join-Path $env:LOCALAPPDATA 'VCK-METROLOGY CENTER'
 $legacyBase=Join-Path $env:LOCALAPPDATA 'CCK-MC'
 $localName='VCK-METROLOGY-CENTER-win-x64.zip'
 $cache=Join-Path $base 'versions'
 $pointer=Join-Path $base 'current.txt'
-$lockName=if ($mode -eq '3') { 'Local\VCK_ServerOnly' } else { 'Local\CCKMC_Launcher' }
+$lockName='Local\CCKMC_Launcher'
 $mutex=New-Object Threading.Mutex($false,$lockName)
 $locked=$false
 $work=$null
@@ -97,41 +85,13 @@ try {
             # Old verified releases predate the executable rename.
             if (!(Test-Path -LiteralPath $exe -PathType Leaf)) { $exe=Join-Path $run 'CCK-MC.exe' }
             if (!(Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Application EXE missing.' }
-            $serverDir=Join-Path $run 'DEV-Server'
-            $serverExe=Join-Path $serverDir 'VCK-METROLOGY CENTER.DevServer.exe'
-            if ($mode -ne '1' -and !(Test-Path -LiteralPath $serverExe -PathType Leaf)) {
-                throw 'Tento starsi balik nema DEV server. Pripojte sa na internet a skuste znova.'
-            }
             Set-Content -LiteralPath $pointer -Value ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash) -Encoding Ascii
-            if ($mode -eq '3') {
-                & $serverExe
-                if ($LASTEXITCODE -ne 0) { throw 'DEV server skoncil s chybou.' }
-                return
-            }
             $desktop=Start-Process -FilePath $exe -WorkingDirectory $run -PassThru
-            $server=$null
             try {
-                if ($mode -eq '2') {
-                    try {
-                        Write-Host 'V okne servera skontrolujte databazu a potvrdte DEV. Zatvorenim aplikacie sa vypne aj tento server.'
-                        $server=Start-Process -FilePath $serverExe -WorkingDirectory $serverDir -ArgumentList @('--desktop-pid',$desktop.Id) -PassThru
-                    } catch { Write-Warning $_.Exception.Message }
-                }
-                while (!$desktop.WaitForExit(1000)) {
-                    if ($server -and $server.HasExited) {
-                        if ($server.ExitCode -ne 0) { Write-Warning 'DEV server sa nespustil. Skontrolujte databazu a port 8765 vo volbe 3.' }
-                        else { Write-Host 'DEV server je vypnuty.' }
-                        $server.Dispose()
-                        $server=$null
-                    }
-                }
+                $desktop.WaitForExit()
                 if ($desktop.ExitCode -eq 42) { $restart=$true }
                 elseif ($desktop.ExitCode -ne 0) { throw ('Application exit code: '+$desktop.ExitCode) }
             } finally {
-                if ($server) {
-                    if (!$server.WaitForExit(5000)) { $server.Kill(); $server.WaitForExit() }
-                    $server.Dispose()
-                }
                 $desktop.Dispose()
             }
         } finally { if (Test-Path -LiteralPath $run) { Remove-Item -LiteralPath $run -Recurse -Force } }

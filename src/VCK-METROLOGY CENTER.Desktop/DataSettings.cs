@@ -248,6 +248,7 @@ internal sealed partial class MainWindow
             using var picker=new OpenFileDialog{InitialDirectory=Path.Combine(RequireSyncFolder(),"Backups"),Filter="VCK-MC (*.db)|VCK-MC-*.db",CheckFileExists=true};
             if(picker.ShowDialog(this)==DialogResult.OK)await LoadSharedSnapshot(picker.FileName);
         }));
+        if(IsAdmin)Put(stack,ActionButton("Total Delete – vybrať meradlá",ChooseTotalDelete));
         Put(stack,Heading("Reset databázy – vývojové testovanie"));
         Put(stack,Note("Reset vyžaduje nový XLSX. Pri zrušení alebo chybe importu zostane pôvodná DB aktívna. Po úspechu sa prepne na novú DB; staré certifikáty a audit ostávajú v pôvodnom priečinku. Nie je to produkčné mazanie."));
         var reset=ActionButton("RESET DB – nový import",()=>ImportFromFile(true));reset.ForeColor=Color.DarkRed;Put(stack,reset);
