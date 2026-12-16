@@ -7,7 +7,7 @@ using System.Xml.Linq;
 using UglyToad.PdfPig;
 using UglyToad.PdfPig.DocumentLayoutAnalysis.TextExtractor;
 namespace CckMc.Desktop;
-internal sealed record BatchAsset(string Id,string Serial,string State);
+internal sealed record BatchAsset(string Id,string Serial,string State,string Manufacturer="",string Model="");
 internal sealed record BatchCandidate(string Path,string Hash,string Serial,string? Asset,string Status,string Detail,bool Automatic,string CertificateNumber="",string CertificateShort="");
 internal static class CertificateMatcher
 {
@@ -27,6 +27,23 @@ internal static class CertificateMatcher
     internal static BatchCandidate Match(string path,string hash,string text,BatchAsset[] assets)
     {
         var result=MatchSerial(path,hash,text,assets);
+        if(result.Asset==null){
+            var subject=Regex.Split(text,ReferenceSection.ToString(),RegexOptions.IgnoreCase)[0];
+            var heading=Regex.Match(subject,@"\bequipment\s+calibrated\b",RegexOptions.IgnoreCase);
+            if(heading.Success)subject=Regex.Split(subject[(heading.Index+heading.Length)..],@"\bcalibration\s+values\b",RegexOptions.IgnoreCase)[0];
+            string Field(string label){
+                var m=Regex.Match(subject,@"(?im)\b(?:"+label+@")\s*[:=]?\s*([^\r\n]+)");
+                return m.Success?Regex.Split(m.Groups[1].Value,@"\s+(?:serial\s+number|calibration\s+result|model|manufacturer|s/n)\b",RegexOptions.IgnoreCase)[0].Trim():"";
+            }
+            var manufacturer=Field("manufacturer|hersteller|výrobca|výrobce");
+            var model=Field("model|type|typ");
+            if(manufacturer.Length>0&&model.Length>0){
+                var matches=assets.Where(a=>a.State!="retired"&&Key(a.Manufacturer)==Key(manufacturer)&&Key(a.Model)==Key(model)).ToArray();
+                var serialMatches=assets.Where(a=>!string.IsNullOrWhiteSpace(a.Serial)&&result.Serial.Split(", ").Contains(Key(a.Serial))).ToArray();
+                if(serialMatches.Length>0)matches=matches.Where(a=>serialMatches.Contains(a)).ToArray();
+                if(matches.Length==1)result=result with {Asset=matches[0].Id,Automatic=false,Status="Ručná kontrola",Detail="Zhoda výrobcu a modelu: "+manufacturer+" / "+model+". Overte sériové číslo."};
+            }
+        }
         var numbers=Values(CertificateLabel,text).Concat(Values(TestCertificateNumber,text)).Distinct(StringComparer.Ordinal).ToArray();
         if(numbers.Length>1)return result with {Automatic=false,Status="Ručná kontrola",Detail="Viac čísel certifikátu."};
         if(numbers.Length==0)return result;
@@ -210,6 +227,8 @@ internal static class CertificateMatcher
             using var recognized=engine.Process(pix,Tesseract.PageSegMode.SingleLine);
             if(!M(recognized.GetText()).Automatic)throw new Exception("Packaged OCR serial recognition failed");
         }
+        var fallback=Match("sample.pdf","HASH","Equipment Calibrated\nManufacturer Example\nModel Tool-1\nCalibration Values",new[]{new BatchAsset("F-1","12345","valid","Example","Tool-1")});
+        if(fallback.Asset!="F-1"||fallback.Automatic)throw new Exception("Manufacturer/model fallback regression");
         var sectionAssets=new[]{new BatchAsset("TEST-A","1010111","valid"),new BatchAsset("TEST-B","1010101","valid")};
         var sectionResult=Match("sample.pdf","HASH","Equipment Calibrated\nManufacturer Example Serial Number 1010111\nModel Example\nCalibration Values\nMaster Equipment Used In Calibration\nSerial Number 1010101",sectionAssets);
         if(!sectionResult.Automatic||sectionResult.Asset!="TEST-A")throw new Exception("Calibrated equipment section regression");
