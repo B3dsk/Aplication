@@ -529,7 +529,7 @@ internal sealed partial class MainWindow
         if(testMode||!File.Exists(Database))return;
         if(CanWrite)LocalRecords.Ensure(Database);
         if(!AttachmentTableExists()){Put(stack,Note("Zatiaľ nie sú nahraté prílohy."));return;}
-        var data=Query("SELECT a.id AS 'Interné ID',i.asset_id AS 'ID meradla',i.name AS 'Meradlo',a.filename AS 'Súbor',a.kind AS 'Typ',coalesce(nullif(a.certificate_number,''),c.certificate_number) AS 'Číslo certifikátu',a.description AS 'Popis',a.uploaded_at AS 'Nahrané UTC',a.actor AS 'Používateľ' FROM local_attachment a JOIN instrument i ON i.id=a.instrument_id LEFT JOIN calibration c ON c.id=a.calibration_id WHERE "+Scope+(asset==null?"":" AND i.asset_id=$asset")+" ORDER BY a.id DESC",asset);
+        var data=Query("SELECT a.id AS 'Interné ID',i.asset_id AS 'ID meradla',i.name AS 'Meradlo',a.filename AS 'Súbor',a.kind AS 'Typ',c.certificate_number AS 'Číslo certifikátu',a.description AS 'Popis',a.uploaded_at AS 'Nahrané UTC',a.actor AS 'Používateľ' FROM local_attachment a JOIN instrument i ON i.id=a.instrument_id LEFT JOIN calibration c ON c.id=a.calibration_id WHERE "+Scope+(asset==null?"":" AND i.asset_id=$asset")+" ORDER BY a.id DESC",asset);
         var list=new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList};var choices=new Dictionary<string,long>();
         foreach(DataRow r in data.Rows){var k=$"{r["ID meradla"]} | {r["Súbor"]} | #{r[0]}";choices[k]=Convert.ToInt64(r[0]);list.Items.Add(k);}
         if(list.Items.Count>0)list.SelectedIndex=0;
