@@ -28,8 +28,19 @@
     </ItemGroup>
     <MakeDir Directories="$(IntermediateOutputPath)tessdata" />
     <DownloadFile SourceUrl="https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/4.1.0/%(OcrLanguage.Identity).traineddata" DestinationFolder="$(IntermediateOutputPath)tessdata" SkipUnchangedFiles="true" Condition="!Exists('$(IntermediateOutputPath)tessdata/%(OcrLanguage.Identity).traineddata')" />
+
+  </Target>
+  <Target Name="CopyOcrModelsToBuild" AfterTargets="Build" DependsOnTargets="PrepareOcrModels">
     <ItemGroup>
-      <Content Include="$(IntermediateOutputPath)tessdata/*.traineddata" Link="tessdata/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+      <OcrModel Include="$(IntermediateOutputPath)tessdata/*.traineddata" />
     </ItemGroup>
+    <Copy SourceFiles="@(OcrModel)" DestinationFolder="$(TargetDir)tessdata" SkipUnchangedFiles="true" />
+  </Target>
+  <Target Name="CopyOcrModelsToPublish" AfterTargets="Publish" DependsOnTargets="PrepareOcrModels">
+    <ItemGroup>
+      <OcrPublishModel Include="$(IntermediateOutputPath)tessdata/*.traineddata" />
+    </ItemGroup>
+    <Copy SourceFiles="@(OcrPublishModel)" DestinationFolder="$(PublishDir)tessdata" SkipUnchangedFiles="true" />
+    <Error Condition="!Exists('$(PublishDir)tessdata/eng.traineddata') Or !Exists('$(PublishDir)tessdata/slk.traineddata') Or !Exists('$(PublishDir)tessdata/ces.traineddata') Or !Exists('$(PublishDir)tessdata/deu.traineddata')" Text="Missing Tesseract language models in portable output." />
   </Target>
 </Project>
