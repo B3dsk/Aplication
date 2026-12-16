@@ -130,10 +130,12 @@ internal sealed partial class MainWindow
         using var db=new SqliteConnection(new SqliteConnectionStringBuilder{DataSource=Database,Mode=SqliteOpenMode.ReadOnly,Pooling=false}.ToString());db.Open();
         using var c=db.CreateCommand();c.CommandText="SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='local_attachment'";return Convert.ToInt64(c.ExecuteScalar())==1;
     }
-    (string Name,byte[] Bytes) ReadScopedAttachment(long id)
+    (string Name,byte[] Bytes) ReadScopedAttachment(long id,string? asset=null)
     {
         using var db=new SqliteConnection(new SqliteConnectionStringBuilder{DataSource=Database,Mode=SqliteOpenMode.ReadOnly,Pooling=false}.ToString());db.Open();using var c=db.CreateCommand();
-        c.CommandText="SELECT a.filename,a.sha256,a.content FROM local_attachment a JOIN instrument i ON i.id=a.instrument_id WHERE a.id=$id AND "+Scope;c.Parameters.AddWithValue("$id",id);BindScope(c);
+        c.CommandText="SELECT a.filename,a.sha256,a.content FROM local_attachment a JOIN instrument i ON i.id=a.instrument_id WHERE a.id=$id AND "+Scope;
+        if(asset!=null){c.CommandText+=" AND i.asset_id=$asset";c.Parameters.AddWithValue("$asset",asset);}
+        c.Parameters.AddWithValue("$id",id);BindScope(c);
         using var r=c.ExecuteReader();if(!r.Read())throw new UnauthorizedAccessException("Príloha nie je dostupná.");
         var bytes=(byte[])r.GetValue(2);if(!string.Equals(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)),r.GetString(1),StringComparison.OrdinalIgnoreCase))throw new InvalidDataException("Kontrola integrity prílohy zlyhala.");
         return(Path.GetFileName(r.GetString(0)),bytes);

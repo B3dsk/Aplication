@@ -536,15 +536,63 @@ internal sealed partial class MainWindow
         Put(stack,ActionButton("Uložiť kópiu vybraného súboru",()=>{
             if(!choices.TryGetValue(list.Text,out var id))throw new InvalidOperationException("Vyberte prílohu.");
             var file=ReadScopedAttachment(id);
-            using var picker=new SaveFileDialog{FileName=file.Name,Filter=UiLanguage.T("Pôvodný typ súboru")+"|*"+Path.GetExtension(file.Name),OverwritePrompt=true,AddExtension=true};
-            if(picker.ShowDialog(this)==DialogResult.OK){
-                if(!Path.GetExtension(picker.FileName).Equals(Path.GetExtension(file.Name),StringComparison.OrdinalIgnoreCase))throw new InvalidDataException("Prípona musí zostať zachovaná.");
-                File.WriteAllBytes(picker.FileName,file.Bytes);
-            }
+            SaveAttachmentCopy(this,file);
             return Task.CompletedTask;
         }));
         AddReadGrid(stack,data);
         Put(stack,Note("Kalibračné záznamy s evidovaným číslom certifikátu (aj bez nahratého súboru):"));
         AddReadGrid(stack,Query("SELECT i.asset_id AS 'ID',c.calibration_date AS 'Dátum',c.certificate_number AS 'Číslo certifikátu' FROM calibration c JOIN instrument i ON i.id=c.instrument_id WHERE coalesce(c.certificate_number,'')<>'' AND "+Scope+" ORDER BY c.calibration_date DESC"));
+    }
+
+    static void SaveAttachmentCopy(IWin32Window owner,(string Name,byte[] Bytes) file)
+    {
+        using var picker=new SaveFileDialog{FileName=file.Name,Filter=UiLanguage.T("Pôvodný typ súboru")+"|*"+Path.GetExtension(file.Name),OverwritePrompt=true,AddExtension=true};
+        if(picker.ShowDialog(owner)==DialogResult.OK){
+            if(!Path.GetExtension(picker.FileName).Equals(Path.GetExtension(file.Name),StringComparison.OrdinalIgnoreCase))throw new InvalidDataException("Prípona musí zostať zachovaná.");
+            File.WriteAllBytes(picker.FileName,file.Bytes);
+        }
+    }
+
+    async void ShowInstrumentAttachments(Form card,string asset)
+    {
+        try{
+            if(!CanOpen("Certifikáty"))throw new UnauthorizedAccessException("Na tento modul nemáte oprávnenie.");
+            using var files=AttachmentTableExists()
+                ? Query("SELECT a.id,a.filename,a.kind,a.uploaded_at,c.certificate_number FROM local_attachment a JOIN instrument i ON i.id=a.instrument_id LEFT JOIN calibration c ON c.id=a.calibration_id WHERE i.asset_id=$asset AND "+Scope+" ORDER BY (a.kind='certificate') DESC,c.calibration_date DESC,a.uploaded_at DESC,a.id DESC",asset)
+                : new DataTable();
+            if(files.Rows.Count==0){
+                UiLanguage.Message(card,"Zatiaľ nie sú nahraté prílohy.",asset,MessageBoxButtons.OK,MessageBoxIcon.Information);
+                return;
+            }
+            bool IsPdf(DataRow row)=>Path.GetExtension((string)row["filename"]).Equals(".pdf",StringComparison.OrdinalIgnoreCase);
+            async Task Preview(Form owner,DataRow row){
+                var file=ReadScopedAttachment(Convert.ToInt64(row["id"]),asset);
+                await CertificatePreview.ShowAsync(owner,file.Name,file.Bytes);
+            }
+            if(files.Rows.Count==1&&IsPdf(files.Rows[0])){
+                await Preview(card,files.Rows[0]);
+                return;
+            }
+            using var picker=new EntryDialog("Certifikáty a prílohy",uiZoom,readOnly:true);
+            picker.ReadField("asset","ID meradla",asset);
+            var choices=picker.Choice("document","Súbor",files.AsEnumerable().Select(r=>
+                $"#{r["id"]} | {r["certificate_number"]} | {r["uploaded_at"]} | {r["filename"]}"));
+            DataRow Selected()=>files.Rows[choices.SelectedIndex];
+            async void PreviewSelected(){
+                try{
+                    var row=Selected();
+                    if(!IsPdf(row))throw new InvalidDataException("Náhľad podporuje PDF.");
+                    await Preview(picker,row);
+                }catch(Exception ex){UiLanguage.Message(picker,ex.Message,asset,MessageBoxButtons.OK,MessageBoxIcon.Error);}
+            }
+            picker.AddAction("Náhľad PDF v aplikácii",PreviewSelected);
+            if(IsPdf(files.Rows[0])&&files.AsEnumerable().Count(r=>r.Field<string>("kind")=="certificate")==1)
+                picker.Shown+=(_,_)=>PreviewSelected();
+            picker.AddAction("Uložiť kópiu vybraného súboru",()=>{
+                try{SaveAttachmentCopy(picker,ReadScopedAttachment(Convert.ToInt64(Selected()["id"]),asset));}
+                catch(Exception ex){UiLanguage.Message(picker,ex.Message,asset,MessageBoxButtons.OK,MessageBoxIcon.Error);}
+            });
+            picker.ShowDialog(card);
+        }catch(Exception ex){UiLanguage.Message(card,ex.Message,asset,MessageBoxButtons.OK,MessageBoxIcon.Error);}
     }
 }
