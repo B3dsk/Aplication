@@ -41,9 +41,14 @@ internal static class CertificateMatcher
         if(string.IsNullOrWhiteSpace(text))return new(path,hash,"",null,"Vyžaduje OCR","Dokument nemá čitateľnú textovú vrstvu.",false);
         var subject=text.Replace('\u2011','-').Replace('\u2010','-').Replace('\u2013','-').Normalize(NormalizationForm.FormKC).Replace('\u00A0',' ');
         text=subject;
+        var equipment=Regex.Match(text,@"\bequipment\s+calibrated\b",RegexOptions.IgnoreCase);
         var test=TestObject.Match(text);
         var cmk=CmkHeading.Match(text);
-        if(test.Success){
+        if(equipment.Success){
+            var end=Regex.Match(text[(equipment.Index+equipment.Length)..],@"\b(?:calibration\s+values|master\s+equipment|reference\s+equipment)\b",RegexOptions.IgnoreCase);
+            int start=equipment.Index+equipment.Length;
+            subject=end.Success?text.Substring(start,end.Index):text[start..];
+        }else if(test.Success){
             var end=ReferenceSection.Match(text,test.Index+test.Length);
             if(!end.Success)return new(path,hash,"",null,"Ručná kontrola","Chýba hranica referenčných zariadení.",false);
             subject=text.Substring(test.Index,end.Index-test.Index);
@@ -52,12 +57,12 @@ internal static class CertificateMatcher
             if(!end.Success)return new(path,hash,"",null,"Ručná kontrola","Chýba hranica referenčných zariadení.",false);
             subject=text.Substring(cmk.Index,end.Index-cmk.Index);
         }
-        if(!test.Success&&!cmk.Success){
+        if(!equipment.Success&&!test.Success&&!cmk.Success){
             var reference=ReferenceSection.Match(subject);
             if(reference.Success)subject=subject[..reference.Index];
         }
         var toolSerials=Values(ToolSerial,subject);
-        var serials=cmk.Success&&toolSerials.Length>0?toolSerials:Values(SerialLabel,subject).Concat(toolSerials).Distinct(StringComparer.Ordinal).ToArray();var assetIds=Values(AssetLabel,subject);var serial=string.Join(", ",serials);
+        var serials=cmk.Success&&toolSerials.Length>0?toolSerials:Values(SerialLabel,subject).Concat(toolSerials).Where(v=>v.Any(char.IsDigit)||assets.Any(a=>Key(a.Serial)==v)).Distinct(StringComparer.Ordinal).ToArray();var assetIds=Values(AssetLabel,subject);var serial=string.Join(", ",serials);
         if(serials.Length!=1||assetIds.Length>1)return new(path,hash,serial,null,"Ručná kontrola",serials.Length==0?"Sériové číslo sa nenašlo.":"Viac identifikátorov v dokumente.",false);
         var matches=assets.Where(a=>!string.IsNullOrWhiteSpace(a.Serial)&&Key(a.Serial)==serials[0]).ToArray();
         if(matches.Length!=1)return new(path,hash,serial,null,"Ručná kontrola",matches.Length==0?"Sériové číslo nie je v evidencii.":"Sériové číslo nie je jednoznačné.",false);
@@ -82,7 +87,14 @@ internal static class CertificateMatcher
             if(doc.NumberOfPages>200)throw new InvalidDataException("PDF má viac ako 200 strán.");
             var text=new StringBuilder();
             foreach(var page in doc.GetPages()){
-                cancel.ThrowIfCancellationRequested();text.AppendLine(ContentOrderTextExtractor.GetText(page));
+                cancel.ThrowIfCancellationRequested();var words=page.GetWords().OrderByDescending(w=>w.BoundingBox.Bottom).ToArray();
+                var rows=new List<List<UglyToad.PdfPig.Content.Word>>();
+                foreach(var word in words){
+                    if(rows.Count==0||Math.Abs(rows[^1][0].BoundingBox.Bottom-word.BoundingBox.Bottom)>3)
+                        rows.Add(new());
+                    rows[^1].Add(word);
+                }
+                foreach(var row in rows)text.AppendLine(string.Join(" ",row.OrderBy(w=>w.BoundingBox.Left).Select(w=>w.Text)));
                 if(text.Length>MaxText)throw new InvalidDataException("Dokument prekračuje limit textu.");
             }
             return text.ToString();
@@ -198,6 +210,9 @@ internal static class CertificateMatcher
             using var recognized=engine.Process(pix,Tesseract.PageSegMode.SingleLine);
             if(!M(recognized.GetText()).Automatic)throw new Exception("Packaged OCR serial recognition failed");
         }
+        var sectionAssets=new[]{new BatchAsset("TEST-A","1010111","valid"),new BatchAsset("TEST-B","1010101","valid")};
+        var sectionResult=Match("sample.pdf","HASH","Equipment Calibrated\nManufacturer Example Serial Number 1010111\nModel Example\nCalibration Values\nMaster Equipment Used In Calibration\nSerial Number 1010101",sectionAssets);
+        if(!sectionResult.Automatic||sectionResult.Asset!="TEST-A")throw new Exception("Calibrated equipment section regression");
         var builder=new UglyToad.PdfPig.Writer.PdfDocumentBuilder();
         var page=builder.AddPage(UglyToad.PdfPig.Content.PageSize.A4);
         var font=builder.AddStandard14Font(UglyToad.PdfPig.Fonts.Standard14Fonts.Standard14Font.Helvetica);
