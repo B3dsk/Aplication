@@ -486,11 +486,35 @@ internal sealed partial class MainWindow
                 cmd.CommandText="SELECT sha256 FROM local_attachment";
                 using var reader=cmd.ExecuteReader();while(reader.Read())hashes.Add(reader.GetString(0));
             }
+            var revokedHashes=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            using(var cmd=db.CreateCommand()){
+                cmd.CommandText="SELECT DISTINCT hash FROM revoked_attachment WHERE NOT EXISTS (SELECT 1 FROM local_attachment a WHERE a.sha256=revoked_attachment.hash)";
+                using var reader=cmd.ExecuteReader();while(reader.Read())revokedHashes.Add(reader.GetString(0));
+            }
             db.Close();
             var assetArray=assets.ToArray();
             var assetKey=CertificateMatcher.Hash(System.Text.Encoding.UTF8.GetBytes(System.Text.Json.JsonSerializer.Serialize(assetArray)));
             var options=new EnumerationOptions{RecurseSubdirectories=true,IgnoreInaccessible=false,AttributesToSkip=FileAttributes.ReparsePoint};
             foreach(var file in Directory.EnumerateFiles(folder,"*.pdf",options)){
+                if(revokedHashes.Count>0){
+                    string hash;
+                    using(var stream=File.OpenRead(file))hash=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(stream));
+                    if(revokedHashes.Contains(hash)){
+                        var archive=Path.Combine(Path.GetDirectoryName(folder)!,"Backups","RevokedCertificates",hash);
+                        Directory.CreateDirectory(archive);
+                        var destination=Path.Combine(archive,Path.GetFileName(file));
+                        if(!File.Exists(destination))File.Move(file,destination);
+                        else{
+                            string archivedHash;
+                            using(var stream=File.OpenRead(destination))archivedHash=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(stream));
+                            if(!string.Equals(hash,archivedHash,StringComparison.OrdinalIgnoreCase))throw new IOException("Archív certifikátu obsahuje odlišný súbor.");
+                            File.Delete(file);
+                        }
+                        certificateScanCache.Remove(file);
+                        changed=true;
+                        continue;
+                    }
+                }
                 var info=new FileInfo(file);
                 var key=database+"|"+assetKey+"|"+info.Length+"|"+info.LastWriteTimeUtc.Ticks;
                 if(!manual&&certificateScanCache.TryGetValue(file,out var previous)&&previous==key)continue;
