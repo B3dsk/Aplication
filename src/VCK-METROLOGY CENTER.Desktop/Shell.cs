@@ -296,7 +296,18 @@ internal sealed partial class MainWindow
         dialog.AddAction("Priložiť súbor",()=>{action="upload";dialog.Close();});}
         dialog.AddAction("Certifikáty a prílohy",()=>{action="cert";dialog.Close();});
         dialog.ShowDialog(this);
-        if(action=="cert")Navigate("Certifikáty");
+        if(action=="cert")BeginInvoke(new Action(async()=>{
+            try{
+                if(AttachmentTableExists()){
+                    using var files=Query("SELECT a.id,a.filename FROM local_attachment a JOIN instrument i ON i.id=a.instrument_id WHERE i.asset_id=$asset AND "+Scope+" ORDER BY a.id DESC",asset);
+                    if(files.Rows.Count==1&&string.Equals(Path.GetExtension(Convert.ToString(files.Rows[0][1])),".pdf",StringComparison.OrdinalIgnoreCase)){
+                        var file=ReadScopedAttachment(Convert.ToInt64(files.Rows[0][0]));
+                        await CertificatePreview.ShowAsync(this,file.Name,file.Bytes);return;
+                    }
+                }
+                certificateAssetFilter=asset;Navigate("Certifikáty");
+            }catch(Exception ex){UiLanguage.Message(this,ex.Message,"VCK-METROLOGY CENTER",MessageBoxButtons.OK,MessageBoxIcon.Error);}
+        }));
         else if(action!=null)BeginInvoke(new Action(async()=>{
             try{if(action=="edit")await EditInstrument(asset);else if(action=="cal")await NewCalibration(asset);else await UploadAttachment(asset);}
             catch(Exception ex){UiLanguage.Message(this,ex.Message,"VCK-METROLOGY CENTER",MessageBoxButtons.OK,MessageBoxIcon.Error);}
