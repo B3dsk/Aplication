@@ -12,7 +12,7 @@ internal static partial class LocalRecords
     sealed record Edit(ProfileVersion Before,Profile After);
     sealed record Document(string Hash,string Name,string Kind,string Description,string Number,
         string ShortNumber,string Serial,string? CalibrationDate,string? CalibrationNumber,string Performer,string Result);
-    sealed record Change(Identity Target,Edit? Edit=null,CalibrationInput? Calibration=null,Document? Document=null);
+    sealed record Change(Identity Target,Edit? Edit=null,CalibrationInput? Calibration=null,Document? Document=null,string? Revoke=null);
 
     static Identity Identify(SqliteConnection db,SqliteTransaction tx,string asset)
     {
@@ -128,17 +128,37 @@ internal static partial class LocalRecords
 
     static byte[] GetBlob(SqliteConnection db,Change change)
     {
-        using var c=Cmd(db,null,"SELECT a.content FROM local_attachment a JOIN instrument i ON i.id=a.instrument_id WHERE i.asset_id=$a AND a.sha256=$h",
+        using var c=Cmd(db,null,"SELECT a.content FROM local_attachment a JOIN instrument i ON i.id=a.instrument_id WHERE i.asset_id=$a AND a.sha256=$h UNION ALL SELECT content FROM archived_attachment WHERE asset=$a AND hash=$h LIMIT 1",
             ("$a",change.Target.Asset),("$h",change.Document!.Hash));
         if(c.ExecuteScalar() is not byte[] data||Digest(data)!=change.Document.Hash)throw new InvalidDataException();
         return data;
     }
 
+    internal static void RevokeCertificate(string path,long id)
+    {
+        Ensure(path);using var db=Open(path);using var tx=db.BeginTransaction();
+        string asset,hash;
+        using(var c=Cmd(db,tx,"SELECT i.asset_id,a.sha256 FROM local_attachment a JOIN instrument i ON i.id=a.instrument_id WHERE a.id=$id AND a.kind='certificate'",("$id",id)))
+        using(var row=c.ExecuteReader()){if(!row.Read())throw new InvalidOperationException("Certifikát neexistuje.");asset=row.GetString(0);hash=row.GetString(1);}
+        var change=new Change(Identify(db,tx,asset),Revoke:hash);
+        ApplyRevocation(db,tx,asset,hash,false);
+        Track(db,tx,change,false);tx.Commit();
+    }
+    static void ApplyRevocation(SqliteConnection db,SqliteTransaction tx,string asset,string hash,bool received)
+    {
+        if(hash.Length!=64||!hash.All(Uri.IsHexDigit))throw new InvalidDataException();
+        Exec(db,tx,"INSERT OR IGNORE INTO revoked_attachment(asset,hash) VALUES($a,$h)",("$a",asset),("$h",hash));
+        Exec(db,tx,"INSERT OR IGNORE INTO archived_attachment(asset,hash,name,content) SELECT i.asset_id,a.sha256,a.filename,a.content FROM local_attachment a JOIN instrument i ON i.id=a.instrument_id WHERE i.asset_id=$a AND a.sha256=$h AND a.kind='certificate'",("$a",asset),("$h",hash));
+        Exec(db,tx,"DELETE FROM local_attachment WHERE kind='certificate' AND sha256=$h AND instrument_id=(SELECT id FROM instrument WHERE asset_id=$a)",("$a",asset),("$h",hash));
+        Audit(db,tx,"attachment",asset,received?"sync-revoke":"revoke",new{hash},new{revoked=true});
+    }
     static void ImportFile(SqliteConnection db,SqliteTransaction tx,string asset,Document file,byte[] data)
     {
         if(file.Name!=Path.GetFileName(file.Name)||file.Name.IndexOfAny(Path.GetInvalidFileNameChars())>=0||
            file.Name.Contains('/')||file.Name.Contains('\\')||file.Name.Contains(':')||file.Name.Length>255)
             throw new InvalidDataException();
+        using(var revoked=Cmd(db,tx,"SELECT COUNT(*) FROM revoked_attachment WHERE asset=$a AND hash=$h",("$a",asset),("$h",file.Hash)))
+            if(Convert.ToInt64(revoked.ExecuteScalar())>0)return;
         long? link=null;
         if(file.CalibrationDate!=null){
             using var c=Cmd(db,tx,"""
@@ -200,7 +220,7 @@ internal static partial class LocalRecords
             if(seen.Contains(hash))continue;
             try{
                 var change=JsonSerializer.Deserialize<Change>(Verified(file,hash,131072));
-                if(change?.Target==null||new object?[]{change.Edit,change.Calibration,change.Document}.Count(x=>x!=null)!=1)
+                if(change?.Target==null||new object?[]{change.Edit,change.Calibration,change.Document,change.Revoke}.Count(x=>x!=null)!=1)
                     throw new InvalidDataException();
                 if(!publish&&change.Target.Department!=department)continue;
                 changes.Add((hash,change));
@@ -237,7 +257,8 @@ internal static partial class LocalRecords
                             ("$a",asset),("$d",cal.Date.ToString("yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture)));
                         if(Convert.ToInt64(c.ExecuteScalar())!=0)throw new InvalidOperationException();
                         StoreCalibration(db,tx,cal,true);
-                    }else ImportFile(db,tx,asset,change.Document!,bytes!);
+                    }else if(change.Revoke is {} revoke)ApplyRevocation(db,tx,asset,revoke,true);
+                    else ImportFile(db,tx,asset,change.Document!,bytes!);
                     Track(db,tx,change,true,hash);
                     tx.Commit();imported++;
                 }catch(InvalidOperationException){conflicts++;affected?.Add(change.Target.Asset);}
