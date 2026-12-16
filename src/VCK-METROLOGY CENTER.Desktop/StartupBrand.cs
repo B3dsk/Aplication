@@ -90,7 +90,10 @@ internal sealed class LoginWindow : Form
         BackColor=Color.White;
         ForeColor=StartupBrand.Ink;
         AutoScroll=true;
+        AutoSize=false;
+        FormBorderStyle=FormBorderStyle.FixedDialog;
         MaximizeBox=false;
+        MinimizeBox=false;
         var card=new TableLayoutPanel{Dock=DockStyle.Top,AutoSize=true,ColumnCount=1,RowCount=0,Margin=Padding.Empty};
         card.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
         Controls.Add(card);
@@ -136,7 +139,11 @@ internal sealed class LoginWindow : Form
         };
         Load+=(_,_)=>{
             var area=Screen.FromControl(this).WorkingArea;
-            Size=new Size(Math.Min(Width,area.Width-16),Math.Min(Height,area.Height-16));
+            MinimumSize=Size.Empty;
+            MaximumSize=Size.Empty;
+            var desired=SizeFromClientSize(new Size((int)Math.Round(480*DeviceDpi/96.0),(int)Math.Round(570*DeviceDpi/96.0)));
+            Size=new Size(Math.Min(desired.Width,Math.Max(1,area.Width-16)),Math.Min(desired.Height,Math.Max(1,area.Height-16)));
+            MinimumSize=MaximumSize=Size;
             CenterToScreen();
             ActiveControl=secret;
         };
@@ -168,6 +175,7 @@ internal sealed class LoginWindow : Form
     {
         using var login=new LoginWindow();
         login.Show();
+        if(login.FormBorderStyle!=FormBorderStyle.FixedDialog||login.MinimumSize!=login.MaximumSize||login.MaximizeBox)throw new InvalidOperationException("Login window size lock");
         if(!login.secret.UseSystemPasswordChar||login.AcceptButton==null)throw new InvalidOperationException("Login defaults");
         login.secret.Text=" example ";
         login.reveal.Checked=true;
