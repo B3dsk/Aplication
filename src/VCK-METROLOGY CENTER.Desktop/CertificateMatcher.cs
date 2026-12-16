@@ -184,6 +184,20 @@ internal static class CertificateMatcher
         if(!M("Serial number: SN‑123").Automatic)throw new Exception("Unicode serial separator failed");
         if(!M("Serial Number: SN-123\nMaster Equipment Used in Calibration\nSerial Number: SN-1234").Automatic)throw new Exception("Master equipment exclusion failed");
         if(M("Master Equipment Used in Calibration\nSerial Number: SN-123").Automatic)throw new Exception("Master equipment wrongly matched");
+        // Exercise the packaged native OCR engine and all four language models.
+        using(var image=new Bitmap(1200,240)){
+            using(var graphics=Graphics.FromImage(image)){
+                graphics.Clear(Color.White);
+                using var fontOcr=new Font("Arial",36,FontStyle.Regular);
+                graphics.DrawString("Serial number: SN-123",fontOcr,Brushes.Black,25,55);
+            }
+            using var png=new MemoryStream();
+            image.Save(png,System.Drawing.Imaging.ImageFormat.Png);
+            using var engine=new Tesseract.TesseractEngine(Path.Combine(AppContext.BaseDirectory,"tessdata"),"eng+slk+ces+deu",Tesseract.EngineMode.LstmOnly);
+            using var pix=Tesseract.Pix.LoadFromMemory(png.ToArray());
+            using var recognized=engine.Process(pix,Tesseract.PageSegMode.SingleLine);
+            if(!M(recognized.GetText()).Automatic)throw new Exception("Packaged OCR serial recognition failed");
+        }
         var builder=new UglyToad.PdfPig.Writer.PdfDocumentBuilder();
         var page=builder.AddPage(UglyToad.PdfPig.Content.PageSize.A4);
         var font=builder.AddStandard14Font(UglyToad.PdfPig.Fonts.Standard14Fonts.Standard14Font.Helvetica);
