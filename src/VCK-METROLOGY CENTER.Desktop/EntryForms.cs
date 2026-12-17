@@ -13,7 +13,7 @@ internal sealed partial class MainWindow
     {
         // A single awaited cycle prevents Excel work from starving the other jobs.
         mirrorTimer.Tick+=async(s,e)=>{
-            if(testMode||busy||mirrorWorking||mailWorking||IsDisposed||!Enabled||!File.Exists(Database))return;
+            if(testMode||busy||mirrorWorking||mailWorking||IsDisposed||!Enabled||(!File.Exists(Database)&&string.IsNullOrWhiteSpace(syncFolder)))return;
             mirrorTimer.Stop();
             try{await RunSyncCycle();}
             catch(Exception ex){if(!IsDisposed)state.Text="Synchronizácia: "+ex.Message;}
@@ -23,7 +23,7 @@ internal sealed partial class MainWindow
     }
     async Task RefreshSharedNow()
     {
-        if(testMode||busy||mirrorWorking||mailWorking||!File.Exists(Database))return;
+        if(testMode||busy||mirrorWorking||mailWorking||(!File.Exists(Database)&&string.IsNullOrWhiteSpace(syncFolder)))return;
         mirrorTimer.Stop();
         nextCertificateScanUtc=DateTime.MinValue;
         try{await RunSyncCycle();if(!IsDisposed){var report=state.Text;Navigate("Dashboard");RefreshSidebarCounts();state.Text=report;}}
@@ -41,8 +41,9 @@ internal sealed partial class MainWindow
                 var role=CurrentRole;
                 var department=currentUser.Department;
                 bool extended=ExchangeEnabled(folder,path);
-                var result=await Task.Run(()=>LocalRecords.SyncNewInstruments(path,folder,role,department));
                 var affected=new HashSet<string>();
+                var baseline=await Task.Run(()=>LocalRecords.SyncImportedCatalogue(path,folder,role,department,affected));
+                var result=File.Exists(path)?await Task.Run(()=>LocalRecords.SyncNewInstruments(path,folder,role,department)):default;
                 var updates=extended?await Task.Run(()=>LocalRecords.SyncChanges(path,folder,role,department,affected)):default;
                 var receiptNumbers=new HashSet<string>();
                 var receipts=extended&&CanWrite?await Task.Run(()=>LocalRecords.SyncReceipts(path,folder,role,receiptNumbers)):default;
@@ -50,13 +51,14 @@ internal sealed partial class MainWindow
                 if(receipts!=default)
                     messages.Add($"Príjem a výdaj – prijaté operácie: {receipts.Imported}, konflikty alebo čakajúce väzby: {receipts.Conflicts}, chyby: {receipts.Errors}");
                 if(receiptNumbers.Count>0)messages.Add("Skontrolujte príjmy: "+string.Join(", ",receiptNumbers.Order().Take(5)));
-                if(result.Imported+updates.Imported+receipts.Imported>0){
+                if(baseline.Imported+result.Imported+updates.Imported+receipts.Imported>0){
                     if(page is "Dashboard" or "Príjem / výdaj" or "Kalibrácie" or "Upozornenia" or "Certifikáty")Navigate(page);
                     else{
                         if(page=="Meradlá")LoadRows();
                         RefreshSidebarCounts();
                     }
                 }
+                if(baseline!=default)messages.Add($"Pôvodný import Excel – doplnené: {baseline.Imported}, konflikty: {baseline.Conflicts}, chyby: {baseline.Errors}");
                 if(updates!=default)
                     messages.Add($"Prijaté zmeny: {updates.Imported}, konflikty alebo čakajúce väzby: {updates.Conflicts}, chyby: {updates.Errors}");
                 if(affected.Count>0)messages.Add("Skontrolujte ID: "+string.Join(", ",affected.Order().Take(5)));
@@ -65,12 +67,12 @@ internal sealed partial class MainWindow
             }catch(Exception ex){messages.Add("Sync DEV: "+ex.Message);}
             finally{busy=false;}
         }
-        if(CanWrite&&Ready()&&DateTime.UtcNow>=nextCertificateScanUtc&&!string.IsNullOrWhiteSpace(syncFolder)){
+        if(CanWrite&&Ready()&&File.Exists(path)&&DateTime.UtcNow>=nextCertificateScanUtc&&!string.IsNullOrWhiteSpace(syncFolder)){
             nextCertificateScanUtc=DateTime.UtcNow.AddMinutes(1);
             try{await ScanSharedCertificates(false);}
             catch(Exception ex){messages.Add("Certifikáty: "+ex.Message);}
         }
-        if(CanWrite&&Ready()){
+        if(CanWrite&&Ready()&&File.Exists(path)){
             mirrorWorking=true;
             try{
                 var mirror=Mirror;
@@ -79,7 +81,7 @@ internal sealed partial class MainWindow
             }catch{messages.Add("Excel čaká na synchronizáciu – ďalší pokus automaticky.");}
             finally{mirrorWorking=false;}
         }
-        if(IsAdmin&&Ready()){
+        if(IsAdmin&&Ready()&&File.Exists(path)){
             try{var status=await TryAutoPublish();if(status.Length>0)messages.Add(status);}
             catch(Exception ex){messages.Add("Záloha: "+ex.Message);}
         }

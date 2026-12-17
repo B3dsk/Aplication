@@ -193,7 +193,7 @@ internal sealed partial class MainWindow : Form
                 try{PromptSharedSetup();}
                 catch(Exception error){UiLanguage.Message(this,"Nastavenie účtov: "+error.Message);}
                 StartAccountChecks();
-                if(CanOpen("Meradlá")&&File.Exists(Database)&&!string.IsNullOrWhiteSpace(syncFolder)){
+                if(CanOpen("Meradlá")&&!string.IsNullOrWhiteSpace(syncFolder)){
                     state.Text="Úvodná synchronizácia spoločnej evidencie...";
                     await RunSyncCycle();
                 }
@@ -383,6 +383,7 @@ internal sealed partial class MainWindow : Form
         VerifyDashboardProfiles();
         VerifyDataSettings();
         VerifyOverviewComparison();
+        LocalRecords.VerifyImportedCatalogue();
         LocalRecords.SelfTest();
         LocalRecords.VerifyReceipts();
         VerifyEntryForms();

@@ -107,7 +107,7 @@ internal sealed partial class MainWindow
         Put(stack,ActionButton("Späť do nastavení",()=>{Navigate("Nastavenia");return Task.CompletedTask;}));
         Put(stack,Note("Meradlá sa ukladajú lokálne. Spoločné účty v Central_Accounts sa načítavajú pri štarte VCK."));
         Put(stack,Heading("Spoločné úložisko OneDrive / SharePoint"));
-        Put(stack,Note("Priraďte koreňový priečinok VCK-MC. Nové meradlá sa prenášajú automaticky. Ďalšie zmeny môžete zapnúť samostatne."));
+        Put(stack,Note("Priraďte koreňový priečinok VCK-MC. Pôvodné importované aj nové meradlá sa dopĺňajú automaticky; existujúce údaje sa neprepisujú. Prenos ďalších zmien, kalibrácií a príloh zapnite samostatne na každom PC."));
         Put(stack,Note(string.IsNullOrWhiteSpace(syncFolder)?"Spoločný priečinok nie je nastavený.":syncFolder));
         Put(stack,ActionButton("Priradiť spoločný priečinok OneDrive",()=>{
             CheckDataIdle();
