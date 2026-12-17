@@ -11,6 +11,40 @@ internal static class DesktopProgram
     static int Main(string[] args)
     {
         ApplicationConfiguration.Initialize();
+#if VCK_DEMO
+        if(args is ["--layout-self-test"])
+        {
+            try
+            {
+                LoginWindow.Verify();
+                using var window=new MainWindow(testMode:true);
+                window.Show();
+                Application.DoEvents();
+                window.VerifyDemo();
+                return 0;
+            }
+            catch(Exception ex)
+            {
+                File.WriteAllText(Path.Combine(AppContext.BaseDirectory,"layout-test-error.txt"),ex.ToString());
+                return 1;
+            }
+        }
+        StartupBrand.ShowSplash();
+        using var login=new LoginWindow();
+        login.Text+=" • DEMO";
+        while(login.ShowDialog()==DialogResult.OK)
+        {
+            if(login.Username=="admin" && login.Password=="admin")
+            {
+                using var demo=new MainWindow(testMode:true);
+                Application.Run(demo);
+                return 0;
+            }
+            UiLanguage.Message(login,"Nesprávne meno alebo heslo.");
+            login.ResetSecret();
+        }
+        return 0;
+#else
         if (args is ["--layout-self-test"])
         {
             try
@@ -39,6 +73,7 @@ internal static class DesktopProgram
         using var session=new MainWindow(user:user);
         Application.Run(session);
         return session.RestartForUpdate?42:0;
+#endif
     }
 }
 
@@ -51,7 +86,11 @@ internal sealed partial class MainWindow : Form
     readonly TableLayoutPanel layout = new() { Dock=DockStyle.Fill, ColumnCount=1, RowCount=4, Margin=Padding.Empty, Padding=Padding.Empty };
     readonly TableLayoutPanel header = new() { Dock=DockStyle.Fill, AutoSize=true, AutoSizeMode=AutoSizeMode.GrowAndShrink, ColumnCount=1, RowCount=2, BackColor=Navy, Padding=new Padding(16,12,16,12), Margin=Padding.Empty };
     readonly Label title = new() { Text="VCK-METROLOGY CENTER", AutoSize=true, ForeColor=Color.White, Margin=new Padding(0,0,0,3) };
+#if VCK_DEMO
+    readonly Label subtitle = new() { Text="v"+StartupBrand.Version+" DEMO  •  Lokálny testovací režim", AutoSize=true, ForeColor=Color.FromArgb(220,232,241), Margin=Padding.Empty };
+#else
     readonly Label subtitle = new() { Text="v"+StartupBrand.Version+" DEV  •  Lokálny testovací režim", AutoSize=true, ForeColor=Color.FromArgb(220,232,241), Margin=Padding.Empty };
+#endif
     readonly TableLayoutPanel tools = new() { Dock=DockStyle.Fill, AutoSize=true, AutoSizeMode=AutoSizeMode.GrowAndShrink, ColumnCount=1, RowCount=2, Padding=new Padding(12,6,12,6), Margin=Padding.Empty, BackColor=Color.FromArgb(239,244,248) };
     readonly FlowLayoutPanel bar = new() { Dock=DockStyle.Fill, AutoSize=true, AutoSizeMode=AutoSizeMode.GrowAndShrink, WrapContents=true, Margin=Padding.Empty, Padding=Padding.Empty };
     readonly FlowLayoutPanel filters = new() { Dock=DockStyle.Fill, AutoSize=true, AutoSizeMode=AutoSizeMode.GrowAndShrink, WrapContents=true, Margin=Padding.Empty, Padding=Padding.Empty };
@@ -89,12 +128,20 @@ internal sealed partial class MainWindow : Form
     public MainWindow(bool testMode=false,AppUser? user=null)
     {
         this.testMode=testMode;
+#if VCK_DEMO
+        currentUser=new AppUser("admin","admin","",true);
+#else
         currentUser=testMode?new AppUser("DemoAdmin","admin","",true):user??throw new UnauthorizedAccessException("Prihlásenie je povinné.");
+#endif
         subtitle.Text=SessionSubtitle();
         SuspendLayout();
         AutoScaleMode=AutoScaleMode.None;
         Icon=System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+#if VCK_DEMO
+        Text="VCK-METROLOGY CENTER | "+StartupBrand.Version+" DEMO";
+#else
         Text="VCK-METROLOGY CENTER | "+StartupBrand.Version+" DEV";
+#endif
         ClientSize=new Size(1160,700);
         MinimumSize=new Size(640,450);
         StartPosition=FormStartPosition.CenterScreen;
@@ -117,12 +164,26 @@ internal sealed partial class MainWindow : Form
         footer.Controls.Add(state);
         layout.Controls.Add(header,0,0);layout.Controls.Add(tools,0,1);layout.Controls.Add(content,0,2);layout.Controls.Add(footer,0,3);
         BuildShell();
+#if VCK_DEMO
+        Add("+ Nové meradlo",()=>DemoEdit(null));
+        Add("Upraviť",()=>DemoSelected(false));
+        Add("Vymazať",()=>DemoSelected(true));
+        Add("Obnoviť DEMO",ResetDemo);
+#else
         if(CanWrite)Add("+ Nové meradlo",NewInstrument);
+#endif
         Add("Obnoviť",()=>{Navigate(page);return Task.CompletedTask;});
         filters.Controls.Add(search);
+#if VCK_DEMO
+        search.TextChanged+=(_,_)=>{if(page=="Meradlá")LoadRows();};
+#else
         search.TextChanged+=(s,e)=>{if(!busy&&!testMode&&page=="Meradlá")LoadRows();};
+#endif
         layout.SizeChanged+=(s,e)=>UpdateTextWidths();
         DpiChanged+=(s,e)=>BeginInvoke(new Action(()=>{UpdateTextWidths();layout.PerformLayout();}));
+#if VCK_DEMO
+        Shown+=(_,_)=>UpdateTextWidths();
+#else
         Shown+=async(s,e)=>{
             UpdateTextWidths();
             if(testMode)return;
@@ -136,6 +197,7 @@ internal sealed partial class MainWindow : Form
             }catch(Exception ex){if(!IsDisposed)state.Text="Úvodná synchronizácia: "+ex.Message;}
             finally{if(!IsDisposed&&CanOpen("Meradlá"))StartMirrorTimer();}
         };
+#endif
         grid.ColumnHeadersDefaultCellStyle.BackColor=Navy;
         grid.ColumnHeadersDefaultCellStyle.ForeColor=Color.White;
         grid.ColumnHeadersDefaultCellStyle.WrapMode=DataGridViewTriState.True;
@@ -154,7 +216,9 @@ internal sealed partial class MainWindow : Form
         empty.Visible=true;
         ApplyZoom(100);
         ResumeLayout(true);
+#if !VCK_DEMO
         if(!testMode){Directory.CreateDirectory(root);LoadDataSettings();LoadAlertSettings();LoadMailSettings();LoadDashboardProfiles();LoadMenuProfiles();LoadSidebarWidth();LoadZoom();if(IsAdmin)StartMailTimer();StartSidebarTimer();}
+#endif
         Navigate("Dashboard");
         UiLanguage.Apply(this);
         ApplyCurrentTheme();
@@ -238,16 +302,22 @@ internal sealed partial class MainWindow : Form
 
     void LoadRows()
     {
+#if !VCK_DEMO
         if(testMode||!File.Exists(Database)){
             ShowEmpty("Zatiaľ nemáte načítané meradlá.\r\nVyberte Import XLSX a načítajte testovací Excel.");
             state.Text="Testovací režim – importujte anonymizovaný Excel.";return;
         }
+#endif
         try{
+#if VCK_DEMO
+            var table=DemoRows(search.Text.Trim());
+#else
             using var db=new SqliteConnection(new SqliteConnectionStringBuilder{DataSource=Database,Mode=SqliteOpenMode.ReadOnly}.ToString());
             db.Open();using var cmd=db.CreateCommand();
             cmd.CommandText="SELECT i.asset_id AS 'ID',i.name AS 'Meradlo',i.manufacturer AS 'Výrobca',i.serial AS 'Sériové číslo',d.name AS 'Oddelenie',i.last_calibration AS 'Posledná kalibrácia',i.interval_months AS 'Interval (mesiace)',i.metrological_state AS 'Stav',i.needs_review AS 'Kontrola' FROM instrument i JOIN department d ON d.id=i.department_id WHERE (instr(lower(i.asset_id||' '||i.name||' '||coalesce(i.serial,'')),lower($q))>0 OR $q='') AND "+Scope+" ORDER BY i.asset_id";
             cmd.Parameters.AddWithValue("$q",search.Text.Trim());BindScope(cmd);
             using var reader=cmd.ExecuteReader();var table=new DataTable();table.Load(reader);
+#endif
             AddNextCalibration(table);
             AddDueStatus(table,"Stav");
             restoringRegisterWidths=true;

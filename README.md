@@ -3,6 +3,12 @@ Vývojový projekt v0.1 DEV. Aktívny smer: natívna desktopová aplikácia Wind
 
 Žiadne reálne firemné údaje ani prihlasovacie údaje do repozitára. Projekt nie je validovaný na prevádzku. Spúšťač používa vývojový kanál desktop-dev; úspešné zostavenia main ho automaticky aktualizujú.
 
+## Windows x64
+
+[Stiahnuť DEV](https://github.com/B3dsk/Aplication/releases/download/desktop-dev/VCK-MC-DEV.zip) · [Stiahnuť DEMO](https://github.com/B3dsk/Aplication/releases/download/desktop-dev/VCK-MC-DEMO.zip)
+
+Každý ZIP rozbaľte samostatne a otvorte `VCK-MC/VCK-MC.exe`. V DEMO použite admin / admin. Zmeny v deme sa po ukončení stratia.
+
 ## Iba na vývoj a testovanie
 
 [Stiahnuť vývojový spúšťač pre Windows x64](https://raw.githubusercontent.com/B3dsk/Aplication/main/Spustit_VCK-METROLOGY%20CENTER_DEV.cmd)

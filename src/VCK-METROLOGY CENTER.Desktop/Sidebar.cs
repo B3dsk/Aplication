@@ -255,11 +255,18 @@ internal sealed partial class MainWindow
     void RefreshSidebarCounts()
     {
         if(!quickTitle.Checked||!MenuFor(CurrentRole).QuickSummary)return;
+#if VCK_DEMO
+
+#else
         if(testMode||!File.Exists(Database)){SetSidebarCounts(null,null,null,null);return;}
+#endif
         try{
             using var terms=Terms();
             var active=terms.AsEnumerable().Where(r=>Convert.ToString(r["Metrologický stav"])!="retired").ToArray();
             using var alerts=AlertData(terms,DateOnly.FromDateTime(DateTime.Today),alertWeeks);
+#if VCK_DEMO
+            int? certificates=terms.AsEnumerable().Count(HasCertificate);
+#else
             int? certificates=null;
             if(CanOpen("Certifikáty")){
                 certificates=0;
@@ -268,6 +275,7 @@ internal sealed partial class MainWindow
                     certificates=Convert.ToInt32(certs.Rows[0][0]);
                 }
             }
+#endif
             SetSidebarCounts(active.Length,alerts.AsEnumerable().Count(r=>r.Field<string>("Upozornenie")=="Po termíne"),alerts.AsEnumerable().Count(r=>r.Field<string>("Upozornenie")=="Končí kalibrácia"),alerts.AsEnumerable().Count(r=>r.Field<string>("Upozornenie")=="Neurčený termín"),certificates);
         }catch{SetSidebarCounts(null,null,null,null);}
     }

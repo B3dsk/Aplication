@@ -25,39 +25,53 @@ jobs:
         with:
           dotnet-version: '10.0.x'
       - run: dotnet run --project "src/VCK-METROLOGY CENTER.Import" --configuration Release -- self-test
-      - run: dotnet publish "src/VCK-METROLOGY CENTER.Desktop/VCK-METROLOGY CENTER.Desktop.csproj" -c Release -r win-x64 --self-contained true -p:PortableDesktop=true -o publish/App
+      - run: dotnet publish "src/VCK-METROLOGY CENTER.Desktop/VCK-METROLOGY CENTER.Desktop.csproj" -c Release -r win-x64 --self-contained true -p:PortableDesktop=true -o packages/DEV/VCK-MC/Source
       - name: Bundle server only in the desktop-dev package
-        run: dotnet publish "src/VCK-METROLOGY CENTER.DevServer" -c Release -r win-x64 --self-contained true -o publish/DEV-Server
+        run: dotnet publish "src/VCK-METROLOGY CENTER.DevServer" -c Release -r win-x64 --self-contained true -o packages/DEV/VCK-MC/Source/DEV-Server
       - name: Test packaged DEV server and launcher syntax
         shell: powershell
         run: |
-          & './publish/DEV-Server/VCK-METROLOGY CENTER.DevServer.exe' --self-test
+          & './packages/DEV/VCK-MC/Source/DEV-Server/VCK-METROLOGY CENTER.DevServer.exe' --self-test
           if ($LASTEXITCODE -ne 0) { throw 'DEV server self-test failed' }
           $cmd = Get-Content -Raw -LiteralPath 'Spustit_VCK-METROLOGY CENTER_DEV.cmd'
           $body = ($cmd -split '(?m)^# CCKMC-START\r?\n',2)[1]
           if (!$body) { throw 'Launcher script missing' }
           [void][scriptblock]::Create($body)
-      - name: Package portable desktop and test the extracted application
+      - name: Publish isolated demo with sample certificates
+        run: dotnet publish "src/VCK-METROLOGY CENTER.Desktop" -c Release -r win-x64 --self-contained true -p:PortableDesktop=true -p:ManagementDemo=true -o packages/DEMO/VCK-MC/Source
+      - name: Test both extracted Windows packages
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Path publish/Tools | Out-Null
-          Copy-Item -LiteralPath 'Spustit_VCK-METROLOGY CENTER_DEV.cmd' -Destination publish/Tools/
-          Compress-Archive -Path publish/* -DestinationPath VCK-MC-win-x64.zip
-          Expand-Archive -LiteralPath VCK-MC-win-x64.zip -DestinationPath 'Test VCK'
-          $root = Join-Path $PWD 'Test VCK'
-          $files = @(Get-ChildItem -LiteralPath $root -File)
-          if ($files.Count -ne 1 -or $files[0].Name -ne 'VCK-METROLOGY CENTER.exe') { throw 'Unexpected desktop layout' }
-          foreach ($item in @('App/VCK-METROLOGY CENTER.dll','App/hostfxr.dll','App/schema.sql','App/tessdata/slk.traineddata','DEV-Server/VCK-METROLOGY CENTER.DevServer.exe','Tools/Spustit_VCK-METROLOGY CENTER_DEV.cmd')) {
-            if (!(Test-Path -LiteralPath (Join-Path $root $item) -PathType Leaf)) { throw "Missing $item" }
+          New-Item -ItemType Directory -Path packages/DEV/VCK-MC/Source/Tools | Out-Null
+          Copy-Item -LiteralPath 'Spustit_VCK-METROLOGY CENTER_DEV.cmd' -Destination packages/DEV/VCK-MC/Source/Tools/
+          foreach ($kind in 'DEV','DEMO') {
+            $zip = "VCK-MC-$kind.zip"
+            [IO.Compression.ZipFile]::CreateFromDirectory("$PWD/packages/$kind","$PWD/$zip")
+            Expand-Archive -LiteralPath $zip -DestinationPath "Test $kind"
+            $root = Join-Path $PWD "Test $kind/VCK-MC"
+            if ((Get-ChildItem -LiteralPath $root -Force).Count -ne 2) { throw "Unexpected $kind layout" }
+            $items = @('VCK-MC.exe','Source/VCK-METROLOGY CENTER.dll','Source/hostfxr.dll','Source/schema.sql','Source/tessdata/slk.traineddata')
+            if ($kind -eq 'DEV') {
+              $items += 'Source/DEV-Server/VCK-METROLOGY CENTER.DevServer.exe','Source/Tools/Spustit_VCK-METROLOGY CENTER_DEV.cmd'
+            } else {
+              $items += 'Source/Certificates/DEMO-001.pdf'
+              if (Test-Path "$root/Source/DEV-Server") { throw 'Server in demo' }
+            }
+            foreach ($item in $items) {
+              if (!(Test-Path -LiteralPath (Join-Path $root $item) -PathType Leaf)) { throw "Missing $item" }
+            }
+            $p = Start-Process -FilePath "$root/VCK-MC.exe" -ArgumentList '--layout-self-test' -PassThru
+            if (!$p.WaitForExit(90000)) { $p.Kill(); throw "$kind desktop test timed out" }
+            if ($p.ExitCode -ne 0) {
+              if (Test-Path "$root/Source/layout-test-error.txt") { Get-Content "$root/Source/layout-test-error.txt" }
+              throw "$kind desktop test failed"
+            }
+            Get-FileHash $zip -Algorithm SHA256
           }
-          $p = Start-Process -FilePath $files[0].FullName -ArgumentList '--layout-self-test' -PassThru
-          if (!$p.WaitForExit(60000)) { $p.Kill(); throw 'Desktop layout test timed out' }
-          if ($p.ExitCode -ne 0) { if (Test-Path "$root/App/layout-test-error.txt") { Get-Content "$root/App/layout-test-error.txt" }; throw 'Desktop layout test failed' }
-          Get-FileHash VCK-MC-win-x64.zip -Algorithm SHA256
       - uses: actions/upload-artifact@v4
         with:
           name: VCK-MC-win-x64
-          path: VCK-MC-win-x64.zip
+          path: VCK-MC-*.zip
           if-no-files-found: error
   publish-dev:
     needs: desktop
@@ -82,19 +96,19 @@ jobs:
             echo "Newer main commit exists; skipping stale build."
             exit 0
           fi
-          unzip -tq dist/VCK-MC-win-x64.zip
-          sha256sum dist/VCK-MC-win-x64.zip
-          # Only legacy launchers need the CCK-MC.exe alias at the archive root.
+          unzip -tq dist/VCK-MC-DEMO.zip
+          unzip -q dist/VCK-MC-DEV.zip
+          # Installed update scripts expect old filenames at the archive root.
+          (cd VCK-MC && mv VCK-MC.exe "VCK-METROLOGY CENTER.exe" && cp "VCK-METROLOGY CENTER.exe" CCK-MC.exe && zip -qr ../dist/VCK-MC-win-x64.zip .)
           cp dist/VCK-MC-win-x64.zip dist/CCK-MC-win-x64.zip
-          unzip -p dist/VCK-MC-win-x64.zip 'VCK-METROLOGY CENTER.exe' > CCK-MC.exe
-          zip -q dist/CCK-MC-win-x64.zip CCK-MC.exe
           unzip -tq dist/CCK-MC-win-x64.zip
+          sha256sum dist/*.zip
           version="${{ needs.desktop.outputs.version }}"
           notes="VCK Desktop v$version build $GITHUB_RUN_NUMBER. Development only. Optional read-only LAN server uses unencrypted HTTP. Development build from commit $BUILD_SHA. Build and synthetic self-test passed. Not validated for production; anonymized test data only. Web module paused."
           if gh release view desktop-dev >/dev/null 2>&1; then
             test "$(gh release view desktop-dev --json isDraft,isPrerelease --jq '.isDraft == false and .isPrerelease == true')" = true
-            gh release upload desktop-dev dist/VCK-MC-win-x64.zip dist/CCK-MC-win-x64.zip --clobber
+            gh release upload desktop-dev dist/*.zip --clobber
             gh release edit desktop-dev --title "VCK-METROLOGY CENTER – Desktop DEV v$version" --notes "$notes" --prerelease
           else
-            gh release create desktop-dev dist/VCK-MC-win-x64.zip dist/CCK-MC-win-x64.zip --target "$BUILD_SHA" --title "VCK-METROLOGY CENTER – Desktop DEV v$version" --notes "$notes" --prerelease
+            gh release create desktop-dev dist/*.zip --target "$BUILD_SHA" --title "VCK-METROLOGY CENTER – Desktop DEV v$version" --notes "$notes" --prerelease
           fi

@@ -8,8 +8,13 @@ internal static class StartupBrand
     internal const string DataFolder="VCK-Metrology-Preview";
     const string Channel="DEV PREVIEW";
 #else
+#if VCK_DEMO
+    internal const string DataFolder="VCK-MC-Management-Demo";
+    const string Channel="DEMO";
+#else
     internal const string DataFolder="VCK-MC";
     const string Channel="DEV";
+#endif
 #endif
     internal static string Version=>typeof(StartupBrand).Assembly.GetName().Version!.ToString(3);
     internal static readonly Color Ink=Color.FromArgb(8,27,65);

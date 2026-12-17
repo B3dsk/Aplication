@@ -3,11 +3,11 @@ Webový modul je pozastavený. Aktívna verzia je natívna Windows Forms apliká
 
 ## Prenosný balík pre Windows x64
 
-Rozbaľte celý [VCK-MC-win-x64.zip](https://github.com/B3dsk/Aplication/releases/download/desktop-dev/VCK-MC-win-x64.zip) do nového priečinka. Spustite **VCK-METROLOGY CENTER.exe**. Pri vytváraní odkazu na ploche ponechajte EXE na mieste.
+Vyberte [DEV](https://github.com/B3dsk/Aplication/releases/download/desktop-dev/VCK-MC-DEV.zip) alebo [DEMO](https://github.com/B3dsk/Aplication/releases/download/desktop-dev/VCK-MC-DEMO.zip). Každý ZIP rozbaľte do vlastného prázdneho priečinka. Spustite **VCK-MC/VCK-MC.exe**. Vedľa neho musí zostať priečinok **Source** so všetkými knižnicami.
 
-- `App` obsahuje knižnice, OCR a pomocné súbory aplikácie.
-- `DEV-Server` obsahuje voliteľný lokálny server.
-- `Tools` obsahuje spúšťač s kontrolou aktualizácií.
+DEV obsahuje aj voliteľný server v Source/DEV-Server a aktualizačný skript v Source/Tools. Balíky s koncovkou win-x64 sú pre staršie spúšťače.
+
+V DEMO použite meno a heslo `admin`. V časti Meradlá môžete pridávať, upravovať a mazať fiktívne údaje. Obnoviť DEMO alebo nové spustenie vráti pôvodných 25 meradiel. Tri historické PDF ostávajú nezmenené aj po úprave údajov. Nájdete ich v Certifikátoch a v Source/Certificates. Demo neotvára pracovnú databázu.
 
 Pri aktualizácii nerozbaľujte ZIP cez starý balík, inak v ňom zostanú pôvodné súbory. Umiestnenie používateľských údajov sa nemení.
 
