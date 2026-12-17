@@ -89,6 +89,8 @@ internal sealed class LoginWindow : Form
     readonly CheckBox remember=new(){Text="Zapamätať spoločný účet na 30 dní",AutoSize=true};
     readonly Label connection=new(){AutoSize=true,MaximumSize=new Size(390,0)};
     readonly Button reconnect=new(){Text="Skúsiť pripojenie znova",AutoSize=true,Visible=false,DialogResult=DialogResult.Retry};
+    readonly Button mapping=new(){Text="Vybrať / zmeniť SharePoint priečinok",AutoSize=true,Visible=false,DialogResult=DialogResult.Abort};
+    internal void AllowMapping()=>mapping.Visible=true;
     internal bool Remember=>remember.Checked;
     internal void Connection(string message,bool reader,bool retry=false)
     {
@@ -136,9 +138,11 @@ internal sealed class LoginWindow : Form
         Row(remember,6);
         Row(connection,6);
         Row(reconnect,4);
+        Row(mapping,6);
+        card.SizeChanged+=(_,_)=>connection.MaximumSize=new Size(Math.Max(100,card.ClientSize.Width-connection.Margin.Horizontal),0);
 #endif
         reveal.CheckedChanged+=(_,_)=>secret.UseSystemPasswordChar=!reveal.Checked;
-        var submit=new Button{Text="Prihlásiť",DialogResult=DialogResult.OK,Height=44,FlatStyle=FlatStyle.Flat,
+        var submit=new Button{Text="Prihlásiť",DialogResult=DialogResult.OK,AutoSize=true,MinimumSize=new Size(0,44),FlatStyle=FlatStyle.Flat,
             BackColor=StartupBrand.Blue,ForeColor=Color.White,UseVisualStyleBackColor=false};
         submit.FlatAppearance.BorderSize=0;
         submit.FlatAppearance.MouseOverBackColor=StartupBrand.Ink;

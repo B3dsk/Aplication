@@ -47,34 +47,64 @@ internal sealed partial class MainWindow
         return roots.ToArray();
     }
 
-    static void FindLibraryOnStartup()
+    static string MappingConfirmation=>SharedSettings+".mapping-confirmed";
+    static string SavedLibrary()=>File.Exists(SharedSettings)?
+        JsonSerializer.Deserialize<DataOptions>(File.ReadAllText(SharedSettings))?.SyncFolder??"":"";
+
+    static bool FindLibraryOnStartup(bool force=false)
     {
         var settings=File.Exists(SharedSettings)?
             JsonSerializer.Deserialize<DataOptions>(File.ReadAllText(SharedSettings))??throw new InvalidDataException():
             new DataOptions(null,"");
-        if(!string.IsNullOrWhiteSpace(settings.SyncFolder)||File.Exists(DirectoryPin))return;
-        var path=Environment.GetEnvironmentVariable("VCK_SHARED_FOLDER");
-        if(!string.IsNullOrWhiteSpace(path)){
-            path=Environment.ExpandEnvironmentVariables(path);
-            if(!IsVckLibrary(path))throw new DirectoryNotFoundException("VCK_SHARED_FOLDER nie je dostupný. Skontrolujte synchronizáciu.");
-        }else{
-            var found=LibraryCandidates(LibraryRoots());
-            if(found.Length==1 && MessageBox.Show("Našiel sa spoločný priečinok VCK-MC:\n"+found[0]+
-                "\n\nPoužiť ho na synchronizáciu meradiel a spoločné účty? Potvrďte iba dôveryhodnú firemnú knižnicu.",
-                "VCK • SharePoint",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)==DialogResult.Yes)
-                path=found[0];
-            else{
-                using var picker=new FolderBrowserDialog{Description="Vyberte firemný priečinok VCK-MC s Database a Certificates. Zrušiť ponechá pôvodné nastavenia.",UseDescriptionForTitle=true,ShowNewFolderButton=false};
-                if(picker.ShowDialog()!=DialogResult.OK)return;
-                path=picker.SelectedPath;
-                if(!IsVckLibrary(path))throw new InvalidDataException("Vyberte koreňový priečinok s Database, Certificates a Sync alebo Backups.");
+        var previous=settings.SyncFolder??"";
+        if(!force&&IsVckLibrary(previous)&&File.Exists(MappingConfirmation)&&
+            string.Equals(File.ReadAllText(MappingConfirmation),Path.GetFullPath(previous),StringComparison.OrdinalIgnoreCase))return true;
+        var path=previous;
+        if(!IsVckLibrary(path))
+        {
+            var configured=Environment.GetEnvironmentVariable("VCK_SHARED_FOLDER");
+            if(!string.IsNullOrWhiteSpace(configured))path=Environment.ExpandEnvironmentVariables(configured);
+            if(!IsVckLibrary(path))
+            {
+                var found=LibraryCandidates(LibraryRoots());
+                path=found.Length==1?found[0]:"";
             }
         }
+        if(!force&&IsVckLibrary(path))
+        {
+            var answer=MessageBox.Show("Potvrďte spoločný priečinok VCK-MC pred prihlásením:\n"+path+
+                "\n\nÁno = použiť tento priečinok. Nie = vybrať iný priečinok. Zrušiť = ukončiť.",
+                "VCK • mapovanie SharePoint",MessageBoxButtons.YesNoCancel,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2);
+            if(answer==DialogResult.Cancel)return false;
+            if(answer==DialogResult.Yes){SaveLibraryMapping(settings,path);return true;}
+        }
+        using var picker=new FolderBrowserDialog{Description="Vyberte synchronizovaný koreň VCK-MC v Prieskumníkovi (SharePoint / OneDrive).",UseDescriptionForTitle=true,ShowNewFolderButton=false};
+        if(Directory.Exists(path))picker.SelectedPath=path;
+        while(picker.ShowDialog()==DialogResult.OK)
+        {
+            try{SaveLibraryMapping(settings,picker.SelectedPath);return true;}
+            catch(Exception ex){UiLanguage.Message("Priečinok nebol zmenený.\n"+ex.Message);}
+        }
+        if(force||File.Exists(DirectoryPin)||!string.IsNullOrWhiteSpace(previous))return false;
+        return MessageBox.Show("Spoločný priečinok nie je nastavený. Pokračovať iba s lokálnymi DEV účtami?",
+            "VCK • lokálny test",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)==DialogResult.Yes;
+    }
+
+    static void SaveLibraryMapping(DataOptions settings,string path)
+    {
+        var full=Path.GetFullPath(path);
+        if(!IsVckLibrary(full))throw new InvalidDataException("Vyberte koreňový priečinok s Database, Certificates a Sync alebo Backups.");
         if(settings.Directory!=null&&Path.TrimEndingDirectorySeparator(Path.GetFullPath(settings.Directory)).Equals(
-            Path.TrimEndingDirectorySeparator(Path.GetFullPath(path)),StringComparison.OrdinalIgnoreCase))
+            Path.TrimEndingDirectorySeparator(full),StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("Priečinok lokálnej databázy nemožno zdieľať.");
+        var previous=settings.SyncFolder??"";
         Directory.CreateDirectory(Path.GetDirectoryName(SharedSettings)!);
-        AtomicText(SharedSettings,JsonSerializer.Serialize(settings with{SyncFolder=Path.GetFullPath(path)}));
+        if(!string.IsNullOrWhiteSpace(previous)&&Directory.Exists(Path.Combine(previous,AccountStore.FolderAccounts.DirectoryName))&&
+            !File.Exists(DirectoryPin)&&!string.Equals(Path.GetFullPath(previous),full,StringComparison.OrdinalIgnoreCase))
+            new AccountStore.FolderAccounts(previous,DirectoryPin).Check();
+        if(File.Exists(DirectoryPin))new AccountStore.FolderAccounts(full,DirectoryPin).Check();
+        AtomicText(SharedSettings,JsonSerializer.Serialize(settings with{SyncFolder=full}));
+        AtomicText(MappingConfirmation,full);
     }
 
     void PromptSharedSetup()

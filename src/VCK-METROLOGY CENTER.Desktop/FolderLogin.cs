@@ -23,20 +23,21 @@ internal sealed partial class MainWindow
     static AppUser? LoginFolder(AccountStore.FolderAccounts directory)
     {
         using var form=new LoginWindow();
-        form.Connection("SharePoint • Zadajte meno a heslo účtu VCK.",false);
+        form.AllowMapping();
+        form.Connection("SharePoint • Zadajte meno a heslo účtu VCK.\n"+SavedLibrary(),false);
         int attempts=0;
         while(attempts<5)
         {
             try{
-                directory.Check();
-                if(form.ShowDialog()!=DialogResult.OK)return null;
+                var result=form.ShowDialog();
+                if(result==DialogResult.Abort){remapRequested=true;return null;}
+                if(result!=DialogResult.OK)return null;
                 var user=directory.Login(form.Username,form.Password);
                 if(user!=null){sharedUsers=directory;return user;}
                 attempts++;
                 UiLanguage.Message("Nesprávne heslo alebo účet nie je aktívny. Pri novom účte počkajte na synchronizáciu OneDrive.");
             }catch(Exception ex){
-                if(MessageBox.Show("Spoločné účty sa nepodarilo overiť. Skontrolujte OneDrive.\n"+ex.Message,
-                    "VCK • SharePoint",MessageBoxButtons.RetryCancel,MessageBoxIcon.Warning)!=DialogResult.Retry)return null;
+                UiLanguage.Message("Spoločné účty sa nepodarilo overiť. Skontrolujte OneDrive alebo zmeňte mapovanie.\n"+ex.Message);
             }
             form.ResetSecret();form.DialogResult=DialogResult.None;
         }

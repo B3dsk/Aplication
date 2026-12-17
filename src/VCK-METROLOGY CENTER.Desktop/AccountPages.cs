@@ -33,7 +33,25 @@ internal sealed partial class MainWindow
     const string Scope="($all=1 OR i.department_id IN (SELECT id FROM department WHERE name=$department))";
     void BindScope(SqliteCommand cmd){cmd.Parameters.AddWithValue("$all",CanWrite?1:0);cmd.Parameters.AddWithValue("$department",CurrentRole=="department"?currentUser.Department:"");}
 #if !VCK_DEMO
+    static bool remapRequested;
     internal static AppUser? SignIn()
+    {
+        var address=Environment.GetEnvironmentVariable("VCK_ACCOUNTS_URL");
+        if(!string.IsNullOrWhiteSpace(address))return SignInCore();
+        bool force=false;
+        while(true){
+            remapRequested=false;
+            try{if(!FindLibraryOnStartup(force))return null;}
+            catch(Exception ex){
+                if(MessageBox.Show("Mapovanie SharePoint: "+ex.Message+"\nVybrať priečinok znova?","VCK • SharePoint",MessageBoxButtons.RetryCancel,MessageBoxIcon.Warning)!=DialogResult.Retry)return null;
+                force=true;continue;
+            }
+            var user=SignInCore();
+            if(!remapRequested)return user;
+            force=true;
+        }
+    }
+    static AppUser? SignInCore()
     {
         var address=Environment.GetEnvironmentVariable("VCK_ACCOUNTS_URL");
         if(!string.IsNullOrWhiteSpace(address)){
@@ -43,20 +61,21 @@ internal sealed partial class MainWindow
             }catch(Exception ex){UiLanguage.Message("Centrálne účty: "+ex.Message);return null;}
         }
         try{
-            FindLibraryOnStartup();
             if(DiscoverAccounts() is { } folder)return LoginFolder(folder);
-        }catch(Exception ex){UiLanguage.Message("Kontrola spoločných účtov zlyhala: "+ex.Message);return null;}
+        }catch(Exception ex){remapRequested=MessageBox.Show("Kontrola spoločných účtov zlyhala: "+ex.Message+"\nZmeniť mapovanie?","VCK • SharePoint",MessageBoxButtons.YesNo,MessageBoxIcon.Warning)==DialogResult.Yes;return null;}
         var store=new AccountStore(AccountStore.DefaultPath);
         if(!File.Exists(AccountStore.DefaultPath)){
             try{store.Bootstrap("admin","admin",initialDev:true);}
             catch(Exception ex){UiLanguage.Message("Účty sa nepodarilo načítať: "+ex.Message,"VCK-METROLOGY CENTER",MessageBoxButtons.OK,MessageBoxIcon.Error);return null;}
         }
         using var login=new LoginWindow();
+        login.AllowMapping();
         var resumed=StartAccounts(store,login);
         if(resumed!=null)return resumed;
         int attempts=0;
         while(true){
             var result=login.ShowDialog();
+            if(result==DialogResult.Abort){remapRequested=true;return null;}
             if(result==DialogResult.Retry){
                 login.ResetSecret();
                 resumed=StartAccounts(store,login);
