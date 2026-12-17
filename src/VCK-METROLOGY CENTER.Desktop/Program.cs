@@ -406,6 +406,7 @@ internal sealed partial class MainWindow : Form
         CalibrationDraftEngine.Verify();
 #if !VCK_DEMO
         CalibrationInstrumentArt.VerifyPhotoRendering();
+        SystemAudit.Verify();
 #endif
         Navigate("Meradlá");
         foreach(var width in new[]{900,1160})

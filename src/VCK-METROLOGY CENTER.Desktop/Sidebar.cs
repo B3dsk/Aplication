@@ -298,6 +298,7 @@ internal sealed partial class MainWindow
         RequireAdmin();Put(stack,Note("Správa aplikácie • Lokálne účty DEV. Centrálne serverové oprávnenia zatiaľ nie sú zavedené."));
         Put(stack,SettingsTile("Používatelia","Účty, roly, oddelenia a heslá.",("Správa používateľov","Používatelia")));
 #if !VCK_DEMO
+        Put(stack,SettingsTile("Bezpečnosť a diagnostika","Lokálny audit iba na čítanie, kontrola integrity a export reportu.",("Security & System Audit Center","Security Audit")));
         if(CanReviewCalibration())Put(stack,SettingsTile("Interná kalibrácia (DEV)","Odborný náhľad – posuvné meradlá a mikrometre.",("Calibration Engine","Interná kalibrácia DEV")));
 #endif
         Put(stack,SettingsTile("Používateľské rozhranie","Nastavenie navigácie a úvodnej obrazovky.",("Viditeľnosť bočného menu","Editor menu"),("Editor dashboardu","Editor dashboardu")));
