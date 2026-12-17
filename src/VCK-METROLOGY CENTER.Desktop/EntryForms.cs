@@ -33,6 +33,7 @@ internal sealed partial class MainWindow
     {
         var path=Database;
         var messages=new List<string>();
+        bool extended=false;int problems=0;
         bool Ready()=>!IsDisposed&&!Disposing&&Enabled&&!busy&&!mailWorking&&Database==path;
         if(!string.IsNullOrWhiteSpace(syncFolder)){
             busy=true;
@@ -40,13 +41,15 @@ internal sealed partial class MainWindow
                 var folder=RequireSyncFolder();
                 var role=CurrentRole;
                 var department=currentUser.Department;
-                bool extended=ExchangeEnabled(folder,path);
+                extended=ExchangeEnabled(folder,path);
                 var affected=new HashSet<string>();
-                var baseline=await Task.Run(()=>LocalRecords.SyncImportedCatalogue(path,folder,role,department,affected));
-                var result=File.Exists(path)?await Task.Run(()=>LocalRecords.SyncNewInstruments(path,folder,role,department)):default;
+                var deleted=new HashSet<string>();
+                var baseline=await Task.Run(()=>LocalRecords.SyncImportedCatalogue(path,folder,role,department,affected,deleted));
+                var result=File.Exists(path)?await Task.Run(()=>LocalRecords.SyncNewInstruments(path,folder,role,department,deleted)):default;
                 var updates=extended?await Task.Run(()=>LocalRecords.SyncChanges(path,folder,role,department,affected)):default;
                 var receiptNumbers=new HashSet<string>();
                 var receipts=extended&&CanWrite?await Task.Run(()=>LocalRecords.SyncReceipts(path,folder,role,receiptNumbers)):default;
+                problems=baseline.Errors+baseline.Conflicts+result.Errors+result.Conflicts+updates.Errors+updates.Conflicts+receipts.Errors+receipts.Conflicts;
                 if(IsDisposed)return;
                 if(receipts!=default)
                     messages.Add($"Príjem a výdaj – prijaté operácie: {receipts.Imported}, konflikty alebo čakajúce väzby: {receipts.Conflicts}, chyby: {receipts.Errors}");
@@ -64,13 +67,13 @@ internal sealed partial class MainWindow
                 if(affected.Count>0)messages.Add("Skontrolujte ID: "+string.Join(", ",affected.Order().Take(5)));
                 if(result.Imported+result.Errors+result.Conflicts>0)
                     messages.Add($"Sync DEV – nové meradlá: {result.Imported}, konflikty: {result.Conflicts}, chyby: {result.Errors}");
-            }catch(Exception ex){messages.Add("Sync DEV: "+ex.Message);}
+            }catch(Exception ex){problems++;messages.Add("Sync DEV: "+ex.Message);}
             finally{busy=false;}
         }
         if(CanWrite&&Ready()&&File.Exists(path)&&DateTime.UtcNow>=nextCertificateScanUtc&&!string.IsNullOrWhiteSpace(syncFolder)){
             nextCertificateScanUtc=DateTime.UtcNow.AddMinutes(1);
             try{await ScanSharedCertificates(false);}
-            catch(Exception ex){messages.Add("Certifikáty: "+ex.Message);}
+            catch(Exception ex){problems++;messages.Add("Certifikáty: "+ex.Message);}
         }
         if(CanWrite&&Ready()&&File.Exists(path)){
             mirrorWorking=true;
@@ -84,6 +87,15 @@ internal sealed partial class MainWindow
         if(IsAdmin&&Ready()&&File.Exists(path)){
             try{var status=await TryAutoPublish();if(status.Length>0)messages.Add(status);}
             catch(Exception ex){messages.Add("Záloha: "+ex.Message);}
+        }
+        if(CanWrite&&Ready()&&File.Exists(path)&&!string.IsNullOrWhiteSpace(syncFolder)){
+            if(!extended)liveOverviewStatus="Rozšírená výmena je vypnutá alebo nedostupná. Zhoda PC neoverená.";
+            else{
+                busy=true;
+                try{var folder=RequireSyncFolder();liveOverviewStatus=await Task.Run(()=>PublishLiveOverview(path,folder,problems));}
+                catch(Exception ex){liveOverviewStatus="Kontrola PC: "+ex.Message;}
+                finally{busy=false;}
+            }
         }
         if(!IsDisposed){RefreshSidebarCounts();if(messages.Count>0)state.Text=string.Join("  •  ",messages);else state.Text="Lokálna kontrola dokončená "+DateTime.Now.ToString("HH:mm:ss")+" • cloudová zhoda neoverená."; }
     }

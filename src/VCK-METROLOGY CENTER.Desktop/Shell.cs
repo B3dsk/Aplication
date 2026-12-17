@@ -159,24 +159,21 @@ internal sealed partial class MainWindow
             var latest=Directory.Exists(backups)?new DirectoryInfo(backups).GetFiles("VCK-MC-*.db").OrderByDescending(f=>f.LastWriteTimeUtc).FirstOrDefault():null;
             Put(syncCard,Note(latest==null?"Spoločná záloha zatiaľ nie je dostupná.":"Najnovšia lokálne dostupná záloha: "+latest.LastWriteTime.ToString("dd.MM.yyyy HH:mm:ss")));
         }
-        var syncStatus=Note("Kontrola spoločnej zálohy každých 15 sekúnd.");
+        var syncStatus=Note(liveOverviewStatus);
         Put(syncCard,syncStatus);
         var syncTimer=new System.Windows.Forms.Timer{Interval=15000};
         void CheckSnapshot(){
             if(busy||mirrorWorking||mailWorking||testMode)return;
-            try{
-                var latest=LatestSharedSnapshot();
-                syncStatus.Text=latest==null?"Spoločná záloha nie je dostupná.":"Dostupná záloha: "+latest.LastWriteTime.ToString("dd.MM.yyyy HH:mm:ss")+" — načítajte cez Obnoviť údaje.";
-            }catch(Exception){syncStatus.Text="Spoločné úložisko nedostupné.";}
+            syncStatus.Text=liveOverviewStatus;
         }
         syncTimer.Tick+=(s,e)=>CheckSnapshot();
         syncCard.Disposed+=(s,e)=>syncTimer.Dispose();
         if(!testMode)syncTimer.Start();
-        Put(syncCard,Note("Počítadlá sú z lokálnej evidencie. Pôvodný import Excelu sa automaticky dopĺňa zo spoločného katalógu; konflikty sa neprepisujú. Pre kontrolu použite porovnanie so spoločnou zálohou."));
+        Put(syncCard,Note("Živý prehľad porovnáva posledné doručené hlásenia PC. Záloha je historická a neukazuje aktuálny stav kolegu. Konflikty sa neprepisujú."));
         Put(syncCard,Note("Prehľad načítaný: "+DateTime.Now.ToString("dd.MM.yyyy HH:mm:ss")));
         var syncActions=new FlowLayoutPanel{AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,WrapContents=true};
         syncActions.Controls.Add(ActionButton("Obnoviť údaje",RefreshSharedNow));
-        if(IsAdmin&&!testMode)syncActions.Controls.Add(ActionButton("Porovnať evidenciu so spoločnou zálohou",CompareSharedOverview));
+        if(IsAdmin&&!testMode){syncActions.Controls.Add(ActionButton("Porovnať aktuálne PC",CompareLiveWorkstations));syncActions.Controls.Add(ActionButton("Porovnať historickú zálohu",CompareSharedOverview));}
         if(IsAdmin)syncActions.Controls.Add(ActionButton("Správa synchronizácie",()=>{Navigate("Databáza");return Task.CompletedTask;}));
         Put(syncCard,syncActions);
         Put(stack,syncCard);

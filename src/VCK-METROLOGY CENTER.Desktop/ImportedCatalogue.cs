@@ -103,7 +103,7 @@ internal static partial class LocalRecords
         tx.Commit();
     }
 
-    internal static ExchangeResult SyncImportedCatalogue(string path,string shared,string role,string department,ISet<string>? affected=null)
+    internal static ExchangeResult SyncImportedCatalogue(string path,string shared,string role,string department,ISet<string>? affected=null,ISet<string>? sharedDeleted=null)
     {
         bool publish=role is "admin" or "workshop";
         if(!publish&&(role!="department"||string.IsNullOrWhiteSpace(department)))return default;
@@ -144,6 +144,7 @@ internal static partial class LocalRecords
                 }
             }catch(Exception){errors++;}
         }
+        if(sharedDeleted!=null)sharedDeleted.UnionWith(deleted);
         // Do not resurrect deleted records; remote deletion evidence never deletes a live local row.
         foreach(var id in deleted)if(existing.Contains(id)&&(publish||pending.ContainsKey(id)))conflicts.Add(id);
         foreach(var (id,value) in pending.OrderBy(kv=>kv.Key,StringComparer.Ordinal)){

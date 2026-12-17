@@ -1,0 +1,81 @@
+using System.Text.Json;
+namespace CckMc.Desktop;
+internal sealed partial class MainWindow
+{
+    string liveOverviewStatus="Aktuálne PC: zatiaľ bez doručených hlásení.";
+    sealed record WorkstationReport(string Id,DateTimeOffset At,long Build,int Problems,OverviewData Overview);
+    string WorkstationId()
+    {
+        var path=Path.Combine(root,"workstation-id.txt");
+        if(File.Exists(path)&&Guid.TryParseExact(File.ReadAllText(path),"N",out var saved))return saved.ToString("N");
+        Directory.CreateDirectory(root);
+        var id=Guid.NewGuid().ToString("N");AtomicText(path,id);return id;
+    }
+    static string WorkstationFolder(string shared)=>Path.Combine(shared,"Sync","WorkstationStatus-v1");
+    static bool SameOverview(OverviewData a,OverviewData b)=>a.Assets.Count==b.Assets.Count&&
+        a.Assets.All(kv=>b.Assets.TryGetValue(kv.Key,out var value)&&value==kv.Value)&&a.Certificates.SetEquals(b.Certificates);
+    static bool FreshReport(WorkstationReport report,DateTimeOffset now)=>report.At>=now.AddMinutes(-3)&&report.At<=now.AddMinutes(1);
+    static (WorkstationReport[] Reports,int Errors) ReadWorkstations(string folder,string own)
+    {
+        var list=new List<WorkstationReport>();int errors=0;
+        if(!Directory.Exists(folder))return ([],0);
+        foreach(var file in Directory.EnumerateFiles(folder,"*.json")){
+            try{
+                var id=Path.GetFileNameWithoutExtension(file);
+                if(id==own)continue;
+                if(!Guid.TryParseExact(id,"N",out _))throw new InvalidDataException();
+                using var stream=File.OpenRead(file);
+                if(stream.Length<1||stream.Length>32*1024*1024)throw new InvalidDataException();
+                var report=JsonSerializer.Deserialize<WorkstationReport>(stream);
+                if(report==null||report.Id!=id||report.Overview?.Assets==null||report.Overview.Certificates==null||report.Problems<0||
+                   report.Overview.Assets.Count>100000||report.Overview.Certificates.Count>200000)throw new InvalidDataException();
+                list.Add(report);
+            }catch(Exception){errors++;}
+        }
+        return (list.ToArray(),errors);
+    }
+    string PublishLiveOverview(string path,string shared,int problems)
+    {
+        var id=WorkstationId();var folder=WorkstationFolder(shared);Directory.CreateDirectory(folder);
+        var local=ReadOverview(path);var now=DateTimeOffset.UtcNow;
+        AtomicText(Path.Combine(folder,id+".json"),JsonSerializer.Serialize(new WorkstationReport(id,now,DesktopUpdates.Installed,problems,local)));
+        var (reports,errors)=ReadWorkstations(folder,id);
+        var fresh=reports.Where(x=>FreshReport(x,now)).ToArray();
+        int mismatches=fresh.Count(x=>!SameOverview(local,x.Overview)||x.Problems>0);
+        return $"PC {id[..8]} • posledná kontrola {DateTime.Now:HH:mm:ss} • aktuálne hlásenia iných PC: {fresh.Length}, rozdiely/chyby: {mismatches}, staré hlásenia: {reports.Length-fresh.Length}, chyby čítania: {errors}, lokálne problémy: {problems}. "+
+            (fresh.Length==0?"Zhoda neoverená.":mismatches+errors+problems>0||reports.Length!=fresh.Length?"Zhoda nepotvrdená.":"Kontrolované počty, ID, termíny a väzby PDF zodpovedajú doručeným aktuálnym hláseniam; stav ostatných PC a cloudu neoverený.");
+    }
+    async Task CompareLiveWorkstations()
+    {
+        RequireAdmin();
+        if(testMode||busy||mirrorWorking||mailWorking)return;
+        if(!File.Exists(Database)){UiLanguage.Message(this,"Lokálna evidencia zatiaľ neexistuje.");return;}
+        var shared=RequireSyncFolder();var path=Database;busy=true;
+        try{
+            var message=await Task.Run(()=>{
+                var id=WorkstationId();var now=DateTimeOffset.UtcNow;var local=ReadOverview(path);
+                var (reports,errors)=ReadWorkstations(WorkstationFolder(shared),id);
+                var lines=new List<string>{$"Tento PC: {id[..8]} | meradlá {local.Assets.Count} | certifikáty {local.Certificates.Count}"};
+                foreach(var r in reports.OrderByDescending(x=>x.At).Take(12)){
+                    lines.Add($"\nPC {r.Id[..8]} | build {r.Build} | {r.At.ToLocalTime():dd.MM. HH:mm:ss} | "+(FreshReport(r,now)?"nedávne hlásenie":"STARÉ HLÁSENIE")+$" | problémy: {r.Problems}");
+                    lines.Add(CompareOverview(local,r.Overview,"druhý PC"));
+                }
+                if(reports.Length==0)lines.Add("Žiadne hlásenie iného PC. Aktualizujte ostatné PC a zapnite spoločnú výmenu.");
+                if(reports.Length>12)lines.Add("Zobrazených 12 najnovších hlásení.");
+                if(errors>0)lines.Add("Chyby čítania hlásení: "+errors);
+                lines.Add("\nPorovnanie iba na čítanie. Ide o doručené hlásenia OneDrive, nie priame spojenie s PC; neoveruje všetky polia, históriu ani stav cloudu.");
+                return string.Join("\n",lines);
+            });
+            if(!IsDisposed)UiLanguage.Message(this,message);
+        }finally{busy=false;}
+    }
+    static void VerifyLiveOverview()
+    {
+        var a=new OverviewData(new(){{"A","valid"}},new(){"cert-A"});
+        var b=new OverviewData(new(){{"B","valid"}},new(){"cert-A"});
+        var now=DateTimeOffset.UtcNow;
+        var peer=new WorkstationReport(Guid.NewGuid().ToString("N"),now,171,0,a);
+        var copy=JsonSerializer.Deserialize<WorkstationReport>(JsonSerializer.Serialize(peer))!;
+        if(!SameOverview(a,copy.Overview)||SameOverview(a,b)||!FreshReport(copy,now)||FreshReport(copy with{At=now.AddMinutes(-4)},now))throw new Exception("Live overview regression");
+    }
+}

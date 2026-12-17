@@ -383,6 +383,8 @@ internal sealed partial class MainWindow : Form
         VerifyDashboardProfiles();
         VerifyDataSettings();
         VerifyOverviewComparison();
+        VerifyLiveOverview();
+        LocalRecords.VerifyLegacyAttachmentSync();
         LocalRecords.VerifyImportedCatalogue();
         LocalRecords.SelfTest();
         LocalRecords.VerifyReceipts();

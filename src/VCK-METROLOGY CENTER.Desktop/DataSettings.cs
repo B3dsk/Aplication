@@ -211,9 +211,23 @@ internal sealed partial class MainWindow
             }finally{busy=false;}
         }));
         Put(stack,Heading("Výmena záznamov medzi počítačmi (DEV)"));
-        Put(stack,Note("Prenos úprav, kalibrácií, príloh vrátane PDF a operácií príjmu a výdaja. Zapnite na každom pracovisku len pre anonymizované testovacie dáta."));
+        Put(stack,Note("Prenos úprav, kalibrácií, PDF a príjmu/výdaja. Spoločný správca môže výmenu zapnúť pre všetky PC jedným podpisom. Používajte iba schválené anonymizované DEV dáta."));
         var active=ExchangeEnabled(syncFolder,Database);
-        Put(stack,ActionButton(active?"Vypnúť výmenu záznamov":"Zapnúť výmenu záznamov",()=>{
+        if(sharedUsers!=null){
+            bool configured=!string.IsNullOrWhiteSpace(syncFolder)&&File.Exists(SharedExchangePolicy(syncFolder));
+            bool sharedActive=configured&&active;
+            Put(stack,Note("Spoločná výmena: "+(configured?(sharedActive?"zapnutá":"vypnutá"):"nenastavená; lokálna výmena "+(active?"zapnutá":"vypnutá"))));
+            Put(stack,ActionButton(sharedActive?"Vypnúť výmenu pre všetky PC":"Zapnúť výmenu pre všetky PC",()=>{
+                CheckDataIdle();
+                var folder=RequireSyncFolder();
+                if(UiLanguage.Message(this,(sharedActive?"Vypnúť spoločnú výmenu?":"Zapnúť výmenu úprav, kalibrácií, PDF a príjmu/výdaja pre všetky PC? Iba schválené anonymizované DEV dáta. Súbory sú dostupné osobám s prístupom k úložisku.")+"\r\n"+folder,
+                    "Spoločná výmena (DEV)",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return Task.CompletedTask;
+                var policy=SharedExchangePolicy(folder);
+                Directory.CreateDirectory(Path.GetDirectoryName(policy)!);
+                AtomicText(policy,sharedUsers.SignExchangePolicy(!sharedActive));
+                Navigate("Databáza");return Task.CompletedTask;
+            }));
+        }else Put(stack,ActionButton(active?"Vypnúť výmenu záznamov":"Zapnúť výmenu záznamov",()=>{
             CheckDataIdle();
             if(active)File.Delete(ExchangeFlag);
             else{
@@ -257,8 +271,14 @@ internal sealed partial class MainWindow
     }
     string ExchangeFlag=>Path.Combine(root,"record-exchange-dev.txt");
     static string ExchangeKey(string folder,string path)=>Path.GetFullPath(folder)+"\n"+Path.GetFullPath(path);
-    bool ExchangeEnabled(string folder,string path)=>!testMode&&!string.IsNullOrWhiteSpace(folder)&&File.Exists(ExchangeFlag)
-        &&string.Equals(File.ReadAllText(ExchangeFlag),ExchangeKey(folder,path),StringComparison.OrdinalIgnoreCase);
+    static string SharedExchangePolicy(string folder)=>Path.Combine(folder,"Sync","record-exchange-policy-v1.json");
+    bool ExchangeEnabled(string folder,string path)
+    {
+        if(testMode||string.IsNullOrWhiteSpace(folder))return false;
+        var policy=SharedExchangePolicy(folder);
+        if(sharedUsers!=null&&File.Exists(policy))return sharedUsers.ReadExchangePolicy(File.ReadAllText(policy));
+        return File.Exists(ExchangeFlag)&&string.Equals(File.ReadAllText(ExchangeFlag),ExchangeKey(folder,path),StringComparison.OrdinalIgnoreCase);
+    }
     string AutoPublishFlag=>Path.Combine(root,"auto-publish-dev.txt");
     string lastPublishedFingerprint="";
     async Task<string> TryAutoPublish()

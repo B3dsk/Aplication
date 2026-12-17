@@ -30,6 +30,9 @@ internal sealed partial class MainWindow
         second.Check();
         if(first.Login("admin","admin")!=null||first.Login("admin",adminPassword)==null||second.Login("admin",adminPassword)==null)
             throw new Exception("Portable administrator");
+        var on=first.SignExchangePolicy(true);
+        var off=first.SignExchangePolicy(false);
+        if(!second.ReadExchangePolicy(on)||second.ReadExchangePolicy(off))throw new Exception("Shared exchange setting failed");
         first.List();second.List();
         try{first.Write("create","TooShort","workshop",password:"12345");throw new Exception("Short shared password accepted");}catch(InvalidDataException){}
         first.Write("create","UserOne","workshop",password:password);
@@ -45,6 +48,8 @@ internal sealed partial class MainWindow
         try{guest.Write("create","Third","quality",password:password);throw new Exception("Non-admin write");}
         catch(UnauthorizedAccessException){}
         var session=guest.Login("UserOne",password)!;
+        if(!guest.ReadExchangePolicy(on))throw new Exception("Shared setting not readable by workshop");
+        try{guest.SignExchangePolicy(true);throw new Exception("Workshop changed shared setting");}catch(UnauthorizedAccessException){}
         if(!guest.Poll(session).Valid)throw new Exception("Valid session revoked");
         try{first.Write("reset","UserOne",password:"12345");throw new Exception("Short reset password accepted");}catch(InvalidDataException){}
         first.Write("reset","UserOne",password:password+"A");

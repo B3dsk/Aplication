@@ -183,6 +183,26 @@ internal static partial class LocalRecords
         Exec(db,tx,"UPDATE local_attachment SET certificate_number=$n,certificate_short=$s,detected_serial=$d WHERE sha256=$h AND instrument_id=(SELECT id FROM instrument WHERE asset_id=$a)",
             ("$a",asset),("$h",file.Hash),("$n",file.Number),("$s",file.ShortNumber),("$d",file.Serial));
     }
+    // Older builds and imported backups can contain attachments without an outgoing change.
+    // Preserve all existing tracked revisions and publish only missing document links.
+    static void BackfillLegacyAttachments(string path)
+    {
+        using var db=Open(path);using var tx=db.BeginTransaction();
+        var known=new HashSet<(string Asset,string Hash)>();
+        using(var c=Cmd(db,tx,"SELECT payload FROM dev_changes"))
+        using(var r=c.ExecuteReader())while(r.Read()){
+            var change=JsonSerializer.Deserialize<Change>((byte[])r.GetValue(0));
+            if(change?.Document is {} doc)known.Add((change.Target.Asset,doc.Hash));
+        }
+        var missing=new List<(string Asset,string Hash)>();
+        using(var c=Cmd(db,tx,"SELECT i.asset_id,a.sha256 FROM local_attachment a JOIN instrument i ON i.id=a.instrument_id WHERE NOT EXISTS(SELECT 1 FROM revoked_attachment r WHERE r.asset=i.asset_id AND r.hash=a.sha256)"))
+        using(var r=c.ExecuteReader())while(r.Read()){
+            var key=(r.GetString(0),r.GetString(1));
+            if(!known.Contains(key))missing.Add(key);
+        }
+        foreach(var (asset,hash) in missing)TrackFile(db,tx,asset,hash);
+        tx.Commit();
+    }
     internal static ExchangeResult SyncChanges(string path,string shared,string role,string department,ISet<string>? affected=null)
     {
         bool publish=role is "admin" or "workshop";
@@ -191,6 +211,7 @@ internal static partial class LocalRecords
         if(publish)Directory.CreateDirectory(folder);
         if(!Directory.Exists(folder))return default;
         Ensure(path);
+        if(publish)BackfillLegacyAttachments(path);
         using var db=Open(path);
         int imported=0,errors=0,conflicts=0;
         var deleted=DeletedAssets(db);

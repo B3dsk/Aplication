@@ -132,6 +132,31 @@ internal sealed partial class AccountStore
             return row.User;
         }
 
+        // Shared DEV settings must be issued by the authenticated master administrator.
+        internal string SignExchangePolicy(bool enabled)
+        {
+            lock(accountGate){
+                Refresh();
+                if(!HasAdmin||sessionRevision!=Digest(identity.EncryptedKey))throw new UnauthorizedAccessException("Vyžaduje sa spoločný správca.");
+                var body=Encoding.UTF8.GetBytes("VCK-RecordExchange-v1:"+(enabled?"on":"off"));
+                return JsonSerializer.Serialize(new Signed(body,signer!.SignData(body,HashAlgorithmName.SHA256)));
+            }
+        }
+        internal bool ReadExchangePolicy(string packet)
+        {
+            lock(accountGate){
+                if(sessionRevision==null||signedInSource!=source)throw new UnauthorizedAccessException("Spoločný účet nie je prihlásený.");
+                if(packet.Length>8192)throw new InvalidDataException("Neplatné nastavenie výmeny.");
+                var signed=JsonSerializer.Deserialize<Signed>(packet)??throw new InvalidDataException("Neplatné nastavenie výmeny.");
+                using var verifier=ECDsa.Create();
+                verifier.ImportSubjectPublicKeyInfo(identity.PublicKey,out _);
+                if(!verifier.VerifyData(signed.Body,signed.Signature,HashAlgorithmName.SHA256))throw new InvalidDataException("Neplatný podpis nastavenia výmeny.");
+                return Encoding.UTF8.GetString(signed.Body) switch{
+                    "VCK-RecordExchange-v1:on"=>true,"VCK-RecordExchange-v1:off"=>false,
+                    _=>throw new InvalidDataException("Neznáme nastavenie výmeny.")};
+            }
+        }
+
         // Explicit DEV password rotation; preserve the signing key and existing account history.
         internal void ChangeAdminPassword(string oldPassword,string newPassword,bool useDevDefault=false)
         {

@@ -21,20 +21,20 @@ internal sealed partial class MainWindow
         }
         tx.Commit();return new(assets,certs);
     }
-    static string CompareOverview(OverviewData local,OverviewData shared)
+    static string CompareOverview(OverviewData local,OverviewData shared,string label="záloha")
     {
         var missing=shared.Assets.Keys.Except(local.Assets.Keys).Order().ToArray();
         var extra=local.Assets.Keys.Except(shared.Assets.Keys).Order().ToArray();
         var changed=local.Assets.Keys.Intersect(shared.Assets.Keys).Count(k=>local.Assets[k]!=shared.Assets[k]);
         var missingCert=shared.Certificates.Except(local.Certificates).Count();
         var extraCert=local.Certificates.Except(shared.Certificates).Count();
-        return $"Nevyradené: lokálne {local.Assets.Count}, záloha {shared.Assets.Count}\n"+
+        return $"Nevyradené: lokálne {local.Assets.Count}, {label} {shared.Assets.Count}\n"+
             $"Chýbajú lokálne: {missing.Length} | Iba lokálne: {extra.Length} | Odlišný stav/termín: {changed}\n"+
-            $"Certifikáty (unikátne väzby ID + hash): lokálne {local.Certificates.Count}, záloha {shared.Certificates.Count}\n"+
+            $"Certifikáty (unikátne väzby ID + hash): lokálne {local.Certificates.Count}, {label} {shared.Certificates.Count}\n"+
             $"Chýbajú lokálne: {missingCert} | Iba lokálne: {extraCert}\n"+
             (missing.Length>0?"Chýbajúce ID (max. 20): "+string.Join(", ",missing.Take(20))+"\n":"")+
             (extra.Length>0?"Iba lokálne ID (max. 20): "+string.Join(", ",extra.Take(20))+"\n":"")+
-            (missing.Length+extra.Length+changed+missingCert+extraCert==0?"Kontrolované údaje zodpovedajú tejto zálohe.":"Kontrolované údaje sa líšia. Neprepisujte lokálnu DB bez kontroly zmien.");
+            (missing.Length+extra.Length+changed+missingCert+extraCert==0?"Kontrolované údaje zodpovedajú porovnávanému zdroju.":"Kontrolované údaje sa líšia. Neprepisujte lokálnu DB bez kontroly zmien.");
     }
     async Task CompareSharedOverview()
     {

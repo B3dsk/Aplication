@@ -74,7 +74,7 @@ internal static partial class LocalRecords
     =>Exec(db,tx,"INSERT INTO audit_log(occurred_at,actor,entity_type,entity_key,action,old_value,new_value) VALUES($time,$actor,$type,$key,$action,$old,$new)",
         ("$time",DateTimeOffset.UtcNow.ToString("O")),("$actor",SessionActor),("$type",type),("$key",key),("$action",action),("$old",oldValue==null?null:JsonSerializer.Serialize(oldValue)),("$new",JsonSerializer.Serialize(newValue)));
     internal readonly record struct ExchangeResult(int Imported,int Conflicts,int Errors);
-    internal static ExchangeResult SyncNewInstruments(string path,string shared,string role,string department)
+    internal static ExchangeResult SyncNewInstruments(string path,string shared,string role,string department,ISet<string>? sharedDeleted=null)
     {
         bool publish=role is "admin" or "workshop";
         if(!publish&&(role!="department"||string.IsNullOrWhiteSpace(department)))return default;
@@ -100,9 +100,11 @@ internal static partial class LocalRecords
         }
         HashSet<string> deleted;
         using(var db=Open(path))deleted=DeletedAssets(db);
+        if(sharedDeleted!=null)deleted.UnionWith(sharedDeleted);
         int imported=0,errors=0;
         // Release SQLite before touching a potentially slow network share.
         foreach(var input in outgoing){
+            if(deleted.Contains(Key(input.Asset)))continue;
             try{PublishCreation(folder,input);}
             catch(IOException){errors++;}
             catch(UnauthorizedAccessException){errors++;}
