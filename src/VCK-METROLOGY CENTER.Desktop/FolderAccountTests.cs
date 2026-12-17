@@ -1,0 +1,67 @@
+namespace CckMc.Desktop;
+internal sealed partial class MainWindow
+{
+    static void VerifyFolderAccounts()
+    {
+        using var temp=new TemporaryLibrary();
+        var root=temp.PathName;
+        var a=Path.Combine(root,"Plant Maintenance VCK - VCK-MC");
+        var b=Path.Combine(root,"second","VCK-MC");
+        foreach(var folder in new[]{a,b})
+            foreach(var sub in new[]{"Database","Certificates","Sync"})Directory.CreateDirectory(Path.Combine(folder,sub));
+        if(LibraryCandidates([a,root]).Length!=1||LibraryCandidates([root,b]).Length!=2)
+            throw new Exception("Library discovery");
+        var first=new AccountStore.FolderAccounts(a,Path.Combine(root,"a.pin"));
+        var second=new AccountStore.FolderAccounts(b,Path.Combine(root,"b.pin"));
+        void Sync(string from,string to){
+            var dir=Path.Combine(to,"Central_Accounts");
+            Directory.CreateDirectory(dir);
+            foreach(var file in Directory.GetFiles(Path.Combine(from,"Central_Accounts")))
+                File.Copy(file,Path.Combine(dir,Path.GetFileName(file)),true);
+        }
+        const string password="Only synthetic 2026";
+        first.Initialize(password);
+        Sync(a,b);
+        second.Check();
+        if(first.Login("admin","admin")!=null||first.Login("admin",password)==null||second.Login("admin",password)==null)
+            throw new Exception("Portable administrator");
+        first.List();second.List();
+        first.Write("create","UserOne","workshop",password:password);
+        second.Write("create","UserTwo","quality",password:password);
+        Sync(a,b);Sync(b,a);
+        if(first.List().Length!=3||second.List().Length!=3)throw new Exception("Independent concurrent writes");
+        var guest=new AccountStore.FolderAccounts(b,Path.Combine(root,"guest.pin"));
+        if(guest.Login("UserOne",password)?.Role!="workshop"||guest.Login("UserTwo",password)?.Role!="quality")
+            throw new Exception("Multiple users on same PC");
+        try{guest.Write("create","Third","quality",password:password);throw new Exception("Non-admin write");}
+        catch(UnauthorizedAccessException){}
+        first.Write("reset","UserOne",password:password+"A");
+        Sync(a,b);
+        if(guest.Login("UserOne",password)!=null||guest.Login("UserOne",password+"A")==null)
+            throw new Exception("Reset not visible");
+        second.List();first.List();
+        first.Write("update","UserOne",active:false);
+        second.Write("reset","UserOne",password:password+"B");
+        Sync(a,b);Sync(b,a);
+        if(guest.Login("UserOne",password+"B")!=null||first.List().Single(u=>u.Name=="UserOne").Active)
+            throw new Exception("Conflict not blocked");
+        first.Write("delete","UserOne");
+        Sync(a,b);
+        if(second.List().Length!=2)throw new Exception("Deletion not synced");
+        var entry=Directory.GetFiles(second.Folder,"*.vck").First();
+        var data=File.ReadAllBytes(entry);
+        File.Delete(entry);
+        try{second.Check();throw new Exception("Rollback accepted");}catch(InvalidDataException){}
+        File.WriteAllBytes(entry,data);
+        var packet=System.Text.Json.Nodes.JsonNode.Parse(data)!;
+        packet["Signature"]=Convert.ToBase64String(new byte[64]);
+        File.WriteAllText(entry,packet.ToJsonString());
+        try{second.Check();throw new Exception("Bad signature accepted");}catch(InvalidDataException){}
+        first.Close();second.Close();
+    }
+    sealed class TemporaryLibrary:IDisposable
+    {
+        internal readonly string PathName=Directory.CreateTempSubdirectory("vck-test-").FullName;
+        public void Dispose()=>Directory.Delete(PathName,true);
+    }
+}

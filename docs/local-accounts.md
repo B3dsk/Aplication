@@ -1,3 +1,5 @@
+> Historická dokumentácia starších verzií. Pre nové zostavenia použite [Central_Accounts](sharepoint-accounts.md).
+
 # Prepojenie účtov VCK Desktop (DEV)
 
 Oba počítače musia používať zostavenie s podporou párovania. Používajte iba skúšobné účty a jedinečné testovacie heslá. Pred pripojením zmeňte predvolené heslo lokálneho administrátora cez **Môj účet**.

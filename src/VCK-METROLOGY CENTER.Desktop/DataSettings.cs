@@ -105,7 +105,7 @@ internal sealed partial class MainWindow
     {
         RequireAdmin();
         Put(stack,ActionButton("Späť do nastavení",()=>{Navigate("Nastavenia");return Task.CompletedTask;}));
-        Put(stack,Note("Lokálny DEV režim – každý počítač má vlastnú evidenciu. Centrálne viacužívateľské pripojenie zatiaľ nie je aktívne."));
+        Put(stack,Note("Meradlá sa ukladajú lokálne. Spoločné účty v Central_Accounts sa načítavajú pri štarte VCK."));
         Put(stack,Heading("Spoločné úložisko OneDrive / SharePoint"));
         Put(stack,Note("Priraďte koreňový priečinok VCK-MC. Nové meradlá sa prenášajú automaticky. Ďalšie zmeny môžete zapnúť samostatne."));
         Put(stack,Note(string.IsNullOrWhiteSpace(syncFolder)?"Spoločný priečinok nie je nastavený.":syncFolder));
@@ -118,6 +118,8 @@ internal sealed partial class MainWindow
             try{
                 syncFolder=Path.GetFullPath(picker.SelectedPath);
                 var folder=RequireSyncFolder();
+                if(sharedUsers!=null&&!string.Equals(Path.GetFullPath(previous),folder,StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidOperationException("Počas prihlásenia cez Central_Accounts nemožno prepnúť spoločný priečinok.");
                 foreach(var name in new[]{"Database","Certificates","External_Calibrations","Documents","Backups","Exports"})
                     Directory.CreateDirectory(Path.Combine(folder,name));
                 SaveDataOptions(activeDataDirectory,sharePointLink);

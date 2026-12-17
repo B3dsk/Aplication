@@ -69,8 +69,4 @@ Desktopové EXE používa úroveň `asInvoker`. Spúšťač a predvolená lokál
 
 ## Spoločné účty pri štarte DEV
 
-Na zdrojovom PC vytvorte zdroj v časti Používatelia. Na každom ďalšom profile Windows raz nastavte synchronizovaný priečinok a v časti Používatelia zvoľte Pripojiť k zdroju. Párovací kód odovzdajte súkromne. Už spárované profily použijú existujúce nastavenie.
-
-Pripojený počítač pri štarte automaticky overí podpísaný zoznam zo synchronizovaného priečinka. Ide o poslednú kópiu sprístupnenú službou OneDrive. Zmeny sa prejavia po synchronizácii a ďalšom prihlásení. Aplikácia sa sama neprihlasuje do služby Microsoft. Ak priečinok chýba, obnovte synchronizáciu a kliknite na Skúsiť pripojenie znova. Lokálny administrátor zostáva dostupný.
-
-Len na vlastnom profile Windows môžete pri prihlásení spoločného účtu zvoliť Zapamätať spoločný účet na 30 dní. Kto má prístup k odomknutému profilu, môže otvoriť aj tento účet. Funkcia je predvolene vypnutá a nevzťahuje sa na lokálneho administrátora ani zdrojový PC. Windows chráni dočasné potvrdenie pre daný profil. Heslo sa neukladá. Zatvorenie okna ponechá voľbu v platnosti. Môj účet → Odhlásiť sa ju zruší. Pri zmene hesla, oprávnení alebo deaktivácii ďalšie overenie pôvodné potvrdenie odmietne.
+[Prvé nastavenie Central_Accounts](sharepoint-accounts.md). Alternatívou je [HTTPS služba](central-accounts.md). Staršie párovanie je podporované pre už pripojené profily, kým neprejdú na spoločné účty.

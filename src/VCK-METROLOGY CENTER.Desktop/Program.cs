@@ -190,6 +190,8 @@ internal sealed partial class MainWindow : Form
             try{
                 ConfigureSharedStorageOnStartup();
                 Navigate("Dashboard");
+                try{PromptSharedSetup();}
+                catch(Exception error){UiLanguage.Message(this,"Nastavenie účtov: "+error.Message);}
                 if(CanOpen("Meradlá")&&File.Exists(Database)&&!string.IsNullOrWhiteSpace(syncFolder)){
                     state.Text="Úvodná synchronizácia spoločnej evidencie...";
                     await RunSyncCycle();
@@ -389,6 +391,7 @@ internal sealed partial class MainWindow : Form
         VerifyRegisterDesign();
         DesktopThemes.Verify();
         AccountStore.Verify();
+        VerifyFolderAccounts();
         UiLanguage.Verify();
         CertificateMatcher.Verify();
         VerifyRolePolicy();

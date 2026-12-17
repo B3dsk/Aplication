@@ -7,7 +7,9 @@ internal sealed partial class MainWindow
     static CentralAccounts? central;
     void AccountWrite(Action local,string action,string name,string? role=null,string? department=null,bool? active=null,string? password=null,string? oldPassword=null)
     {
+        if(sharedUsers!=null){sharedUsers.Write(action,name,role,department,active,password);return;}
         if(central!=null){central.Write(action,name,role,department,active,password,oldPassword);return;}
+        if(DiscoverAccounts()!=null)throw new InvalidOperationException("V priečinku sú spoločné účty. Reštartujte aplikáciu.");
         local();
         PublishAfterChange();
     }
@@ -40,6 +42,10 @@ internal sealed partial class MainWindow
                 return central.Login();
             }catch(Exception ex){UiLanguage.Message("Centrálne účty: "+ex.Message);return null;}
         }
+        try{
+            FindLibraryOnStartup();
+            if(DiscoverAccounts() is { } folder)return LoginFolder(folder);
+        }catch(Exception ex){UiLanguage.Message("Kontrola spoločných účtov zlyhala: "+ex.Message);return null;}
         var store=new AccountStore(AccountStore.DefaultPath);
         if(!File.Exists(AccountStore.DefaultPath)){
             try{store.Bootstrap("admin","admin",initialDev:true);}
@@ -95,8 +101,13 @@ internal sealed partial class MainWindow
     {
         RequireManager();
         if(testMode)return;
-        var link=central==null?Pairing():null;
-        if(central==null)PairingControls(stack,link);
+        var link=central==null&&sharedUsers==null?Pairing():null;
+        if(sharedUsers!=null){
+            Put(stack,Note("SharePoint • Central_Accounts • zmeny prenáša OneDrive"));
+            if(!IsAdmin){Put(stack,Note("Používateľov spravuje spoločný administrátor."));return;}
+            Put(stack,ActionButton("Obnoviť účty",()=>{Navigate("Používatelia");return Task.CompletedTask;}));
+        }
+        else if(central==null)FolderOptions(stack,link);
         else{
             Put(stack,Note("Centrálne účty • "+central.Host));
             if(!IsAdmin){Put(stack,Note("Spoločné účty spravuje administrátor."));return;}
@@ -107,7 +118,9 @@ internal sealed partial class MainWindow
             try{users=Accounts.SharedList(link);}
             catch(Exception ex){Put(stack,Note("Účty nedostupné. Skontrolujte synchronizáciu priečinka. "+ex.Message));return;}
         }else{
-            users=central?.List()??Accounts.List(currentUser.Name);
+            users=sharedUsers?.List()??central?.List()??Accounts.List(currentUser.Name);
+            if(sharedUsers?.Conflicts is {Length:>0} conflicts)
+                Put(stack,Note("Zablokované pre konflikt: "+string.Join(", ",conflicts)+". Pri zhodnom mene odstráňte konfliktný účet a vytvorte ho znova. Pri zhodnom oddelení deaktivujte jeden účet."));
             var selected=new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList,Width=250};selected.Items.AddRange(users.Select(u=>(object)u.Name).ToArray());if(selected.Items.Count>0)selected.SelectedIndex=0;
             AppUser Pick()=>users.FirstOrDefault(u=>u.Name==selected.Text)??throw new InvalidOperationException("Vyberte používateľa.");
             var bar=new FlowLayoutPanel{AutoSize=true,WrapContents=true};
@@ -133,7 +146,7 @@ internal sealed partial class MainWindow
         RequireManager();using var f=new EntryDialog("Pridať používateľa",uiZoom);
         f.TextField("name","Meno účtu *");f.Choice("role","Rola *",["Dielňa","Oddelenie","Manažér kvality"]);
         f.Choice("dept","Oddelenie (povinné pre Basic user)",new[]{""}.Concat(AccountDepartments()));
-        f.PasswordField("password","Heslo (6–29 znakov) *");f.PasswordField("confirm","Zopakujte heslo *");
+        f.PasswordField("password",sharedUsers!=null?"Heslo (14–29 znakov) *":"Heslo (6–29 znakov) *");f.PasswordField("confirm","Zopakujte heslo *");
         while(f.ShowDialog(this)==DialogResult.OK){
             try{
                 var role=f.Value("role") switch{"Dielňa"=>"workshop","Oddelenie"=>"department",_=>"quality"};var dept=f.Value("dept");
@@ -159,7 +172,7 @@ internal sealed partial class MainWindow
     void ResetUser(AppUser user)
     {
         RequireManager();using var f=new EntryDialog("Reset hesla",uiZoom);f.ReadField("name","Účet",user.Name);
-        f.PasswordField("password","Nové heslo (6–29 znakov) *");f.PasswordField("confirm","Zopakujte heslo *");
+        f.PasswordField("password",sharedUsers!=null?"Nové heslo (14–29 znakov) *":"Nové heslo (6–29 znakov) *");f.PasswordField("confirm","Zopakujte heslo *");
         if(f.ShowDialog(this)!=DialogResult.OK)return;
         var pass=f.Secret("password");if(pass!=f.Secret("confirm"))throw new InvalidDataException("Heslá sa nezhodujú.");
         AccountWrite(()=>Accounts.Reset(currentUser.Name,user.Name,pass),"reset",user.Name,password:pass);state.Text="Heslo bolo zmenené.";
@@ -168,10 +181,12 @@ internal sealed partial class MainWindow
     {
         Put(stack,Note(currentUser.Name+" • "+RoleName(CurrentRole)+(CurrentRole=="department"?" • "+currentUser.Department:"")));
         Put(stack,ActionButton("Nastavenia",()=>{Navigate("Nastavenia");return Task.CompletedTask;}));
-        if(central==null&&!testMode&&!IsAdmin&&Pairing() is {Publisher:false})
+        if(sharedUsers!=null)
+            Put(stack,Note("Spoločné účty VCK • zmenu používateľského hesla vykonáva správca cez Používatelia."));
+        else if(central==null&&!testMode&&!IsAdmin&&Pairing() is {Publisher:false})
             Put(stack,Note("Heslo zmeníte na zdrojovom počítači."));
         else Put(stack,ActionButton("Zmeniť vlastné heslo",()=>{
-            using var f=new EntryDialog("Zmena hesla",uiZoom);f.PasswordField("old","Pôvodné heslo *");f.PasswordField("password","Nové heslo (6–29 znakov) *");f.PasswordField("confirm","Zopakujte heslo *");
+            using var f=new EntryDialog("Zmena hesla",uiZoom);f.PasswordField("old","Pôvodné heslo *");f.PasswordField("password",sharedUsers!=null?"Nové heslo (14–29 znakov) *":"Nové heslo (6–29 znakov) *");f.PasswordField("confirm","Zopakujte heslo *");
             if(f.ShowDialog(this)!=DialogResult.OK)return Task.CompletedTask;
             if(f.Secret("password")!=f.Secret("confirm"))throw new InvalidDataException("Heslá sa nezhodujú.");
             AccountWrite(()=>Accounts.Change(currentUser.Name,f.Secret("old"),f.Secret("password")),"password",currentUser.Name,password:f.Secret("password"),oldPassword:f.Secret("old"));
@@ -181,7 +196,8 @@ internal sealed partial class MainWindow
         Put(stack,ActionButton("Odhlásiť sa (ukončiť aplikáciu)",()=>{
             if(busy||mirrorWorking||mailWorking)throw new InvalidOperationException("Najprv dokončite operáciu.");
 #if !VCK_DEMO
-            if(!testMode && central!=null){
+            if(sharedUsers!=null)sharedUsers.Close();
+            else if(!testMode && central!=null){
                 central.Forget();
                 try{central.Write("logout",currentUser.Name);}catch(Exception){UiLanguage.Message("Odhlásenie sa uložilo iba na tomto PC.");}
             }else if(!testMode)ForgetLogin();

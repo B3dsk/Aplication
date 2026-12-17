@@ -29,10 +29,10 @@ internal static partial class LocalRecords
         return result.ToArray();
     }
 
-    internal static void TotalDelete(string path,AccountStore accounts,string password,DeleteTarget[] selected,CentralAccounts? central=null)
+    internal static void TotalDelete(string path,AccountStore accounts,string password,DeleteTarget[] selected,CentralAccounts? central=null,AccountStore.FolderAccounts? directory=null)
     {
         var actor=SessionActor;
-        if((central==null?accounts.Authenticate(actor,password):central.Confirm(actor,password)) is not {Active:true,Role:"admin"})
+        if((directory!=null?directory.Login(actor,password,true):central==null?accounts.Authenticate(actor,password):central.Confirm(actor,password)) is not {Active:true,Role:"admin"})
             throw new UnauthorizedAccessException("Vyžaduje sa platné heslo aktívneho administrátora.");
         if(selected.Length==0)throw new InvalidOperationException("Vyberte meradlá.");
         EnsureReceipts(path);

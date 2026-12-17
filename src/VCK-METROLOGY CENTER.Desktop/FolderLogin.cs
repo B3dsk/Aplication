@@ -1,0 +1,93 @@
+using System.Text.Json;
+
+namespace CckMc.Desktop;
+internal sealed partial class MainWindow
+{
+    static AccountStore.FolderAccounts? sharedUsers;
+    static string DirectoryPin=>AccountStore.DefaultPath+".directory-pin";
+    static string SharedSettings=>Path.Combine(Path.GetDirectoryName(AccountStore.DefaultPath)!,"data-source.json");
+
+    static AccountStore.FolderAccounts? DiscoverAccounts()
+    {
+        var root=File.Exists(SharedSettings)?JsonSerializer.Deserialize<DataOptions>(File.ReadAllText(SharedSettings))?.SyncFolder:null;
+        if(!string.IsNullOrWhiteSpace(root)&&Path.IsPathFullyQualified(root))
+        {
+            var directory=new AccountStore.FolderAccounts(root,DirectoryPin);
+            if(directory.Exists||Directory.Exists(directory.Folder)||File.Exists(DirectoryPin))return directory;
+        }
+        if(File.Exists(DirectoryPin))throw new InvalidDataException("Spoločný priečinok účtov nie je dostupný. Skontrolujte OneDrive.");
+        return null;
+    }
+
+#if !VCK_DEMO
+    static AppUser? LoginFolder(AccountStore.FolderAccounts directory)
+    {
+        using var form=new LoginWindow();
+        form.Connection("SharePoint • Zadajte meno a heslo účtu VCK.",false);
+        int attempts=0;
+        while(attempts<5)
+        {
+            try{
+                directory.Check();
+                if(form.ShowDialog()!=DialogResult.OK)return null;
+                var user=directory.Login(form.Username,form.Password);
+                if(user!=null){sharedUsers=directory;return user;}
+                attempts++;
+                UiLanguage.Message("Nesprávne heslo alebo účet nie je aktívny. Pri novom účte počkajte na synchronizáciu OneDrive.");
+            }catch(Exception ex){
+                if(MessageBox.Show("Spoločné účty sa nepodarilo overiť. Skontrolujte OneDrive.\n"+ex.Message,
+                    "VCK • SharePoint",MessageBoxButtons.RetryCancel,MessageBoxIcon.Warning)!=DialogResult.Retry)return null;
+            }
+            form.ResetSecret();form.DialogResult=DialogResult.None;
+        }
+        return null;
+    }
+
+#endif
+    void FolderOptions(TableLayoutPanel stack,AccountStore.Link? old)
+    {
+        if(old!=null){
+            Put(stack,Note("Staršie prepojenie je aktívne. Po zapnutí Central_Accounts budú mať prednosť spoločné účty."));
+        }
+        if(string.IsNullOrWhiteSpace(syncFolder)){
+            Put(stack,Note("Lokálne účty. Pre spoločné účty vyberte priečinok VCK-MC v Admin zóna → Databáza."));
+            if(IsAdmin)Put(stack,ActionButton("Databáza",()=>{Navigate("Databáza");return Task.CompletedTask;}));
+            return;
+        }
+        var folder=new AccountStore.FolderAccounts(syncFolder,DirectoryPin);
+        if(Directory.Exists(folder.Folder)||File.Exists(DirectoryPin)){
+            Put(stack,Note("Central_Accounts • zatvorte VCK a prihláste sa spoločným účtom."));
+            return;
+        }
+        Put(stack,Note("Lokálne účty • "+folder.Folder+"\nAk už spoločné účty existujú, počkajte na OneDrive a znova spustite VCK."));
+        if(!IsAdmin)return;
+        Put(stack,ActionButton("Zapnúť spoločné účty",()=>{SetupFolder(folder);return Task.CompletedTask;}));
+    }
+    void SetupFolder(AccountStore.FolderAccounts folder)
+    {
+        RequireAdmin();
+        var root=RequireSyncFolder();
+        using var form=new EntryDialog("Spoločné účty • SharePoint",uiZoom);
+        form.Section("Nový zoznam • lokálne účty sa nekopírujú");
+        form.ReadField("access","Oprávnenia SharePoint","Čítanie pre tím, zápis len pre správcov. Vytvorte iba raz.");
+        form.ReadField("folder","Spoločný priečinok",root);
+        form.PasswordField("pass","Nové spoločné heslo admin (14–29 znakov) *");
+        form.PasswordField("again","Zopakujte spoločné heslo *");
+        form.SubmitText("Vytvoriť spoločné účty");
+        while(form.ShowDialog(this)==DialogResult.OK)
+        {
+            var password=form.Secret("pass");
+            if(password!=form.Secret("again")||password.Trim().Length<14||password.Length>29){
+                UiLanguage.Message(this,"Zadajte dvakrát rovnaké heslo s 14 až 29 znakmi.");
+                form.DialogResult=DialogResult.None;
+                continue;
+            }
+            folder.Initialize(password);
+            if(folder.Login("admin",password)==null)throw new InvalidDataException("Overenie správcu zlyhalo.");
+            sharedUsers=folder;
+            Navigate("Používatelia");
+            UiLanguage.Message(this,"Spoločné účty sú pripravené. Používateľov pridáte v časti Používatelia. Na ďalších PC počkajte na synchronizáciu OneDrive.");
+            return;
+        }
+    }
+}

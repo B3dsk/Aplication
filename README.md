@@ -3,7 +3,11 @@ Vývojový projekt v0.1 DEV. Aktívny smer: natívna desktopová aplikácia Wind
 
 Žiadne reálne firemné údaje ani prihlasovacie údaje do repozitára. Projekt nie je validovaný na prevádzku. Spúšťač používa vývojový kanál desktop-dev; úspešné zostavenia main ho automaticky aktualizujú.
 
-## Centrálne účty DEV
+## Spoločné účty DEV
+
+[Prvý štart so SharePointom](docs/sharepoint-accounts.md) • VCK vyhľadá synchronizovaný priečinok a načíta Central_Accounts.
+
+### Voliteľná serverová verzia
 
 [Server účtov](https://github.com/B3dsk/Aplication/releases/download/desktop-dev/VCK-MC-Accounts.zip) · [Nastavenie HTTPS a pripojenie počítačov](docs/central-accounts.md)
 
