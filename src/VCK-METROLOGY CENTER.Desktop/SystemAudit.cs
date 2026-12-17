@@ -99,7 +99,7 @@ internal static class SystemAudit
         var rows=findings.ToArray();
         var sb=new StringBuilder();
         sb.AppendLine("VCK-MC | SECURITY & SYSTEM AUDIT | DEV");
-        sb.AppendLine($"Build {build} | {DateTimeOffset.Now:dd.MM.yyyy HH:mm:ss zzz}");
+        sb.AppendLine($"v{StartupBrand.Version} DEV | Build {DesktopUpdates.DisplayBuild} | interné ID vydania {build} | {DateTimeOffset.Now:dd.MM.yyyy HH:mm:ss zzz}");
         sb.AppendLine("Lokálna technická diagnostika – NIE bezpečnostná certifikácia ani penetračný test.");
         sb.AppendLine($"OK: {rows.Count(x=>x.Level=="OK")} | CHYBY: {rows.Count(x=>x.Level=="CHYBA")} | UPOZORNENIA: {rows.Count(x=>x.Level=="UPOZORNENIE")} | NEOVERENÉ: {rows.Count(x=>x.Level=="NEOVERENÉ")}");
         foreach(var row in rows){sb.AppendLine();sb.AppendLine($"[{row.Level}] {row.Check}");sb.AppendLine(row.Detail);}

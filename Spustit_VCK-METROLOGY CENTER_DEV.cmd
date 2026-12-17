@@ -50,7 +50,12 @@ try {
             $assets=@($release.assets | Where-Object { $_.name -ceq 'VCK-MC-win-x64.zip' })
             if ($assets.Count -ne 1 -or $assets[0].digest -notmatch '^sha256:([a-fA-F0-9]{64})$') { throw 'Release archive or digest missing.' }
             $hash=$Matches[1].ToUpperInvariant()
-            Write-Host ('Published release: '+($release.body -split '\. Development only',2)[0]) -ForegroundColor Cyan
+            if ($release.body -match '^VCK Desktop v(\d+\.\d+(?:\.\d+)?) build (\d+)\. Development only\. Display build (\d+)\.') {
+                $displayVersion=$Matches[1] -replace '\.0$',''
+                Write-Host ('Published release: v'+$displayVersion+' DEV Build '+$Matches[3]+' (internal ID '+$Matches[2]+')') -ForegroundColor Cyan
+            } else {
+                Write-Host ('Published release: '+($release.body -split '\. Development only',2)[0]) -ForegroundColor Cyan
+            }
             $archive=Find-Verified $hash
             if (!$archive) {
                 $url=$assets[0].browser_download_url

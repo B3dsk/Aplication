@@ -16,7 +16,7 @@ internal static class StartupBrand
     const string Channel="DEV";
 #endif
 #endif
-    internal static string Version=>typeof(StartupBrand).Assembly.GetName().Version!.ToString(3);
+    internal static string Version=>DesktopUpdates.DisplayVersion(typeof(StartupBrand).Assembly.GetName().Version!.ToString(3));
     internal static readonly Color Ink=Color.FromArgb(8,27,65);
     internal static readonly Color Blue=Color.FromArgb(24,78,185);
 
@@ -119,7 +119,7 @@ internal sealed class LoginWindow : Form
 #endif
     internal LoginWindow()
     {
-        Text=$"Prihlásenie do VCK-METROLOGY CENTER • v{StartupBrand.Version} • Build {DesktopUpdates.Installed}";
+        Text=$"Prihlásenie do VCK-METROLOGY CENTER • v{StartupBrand.Version} • Build {DesktopUpdates.DisplayBuild}";
         StartPosition=FormStartPosition.CenterScreen;
         AutoScaleDimensions=new SizeF(96,96);
         AutoScaleMode=AutoScaleMode.Dpi;

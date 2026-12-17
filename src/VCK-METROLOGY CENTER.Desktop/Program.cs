@@ -140,7 +140,7 @@ internal sealed partial class MainWindow : Form
 #if VCK_DEMO
         Text="VCK-METROLOGY CENTER | "+StartupBrand.Version+" DEMO";
 #else
-        Text="VCK-METROLOGY CENTER | "+StartupBrand.Version+" DEV";
+        Text="VCK-METROLOGY CENTER | "+StartupBrand.Version+" DEV • Build "+DesktopUpdates.DisplayBuild;
 #endif
         ClientSize=new Size(1160,700);
         MinimumSize=new Size(640,450);

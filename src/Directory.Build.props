@@ -1,8 +1,10 @@
 <Project>
   <PropertyGroup>
-    <Version>0.6.6</Version>
+    <Version>0.7.0</Version>
+    <DisplayBuildBase>190</DisplayBuildBase>
   </PropertyGroup>
   <ItemGroup Condition="'$(GITHUB_RUN_NUMBER)' != ''">
     <AssemblyMetadata Include="GitHubBuild" Value="$(GITHUB_RUN_NUMBER)" />
+    <AssemblyMetadata Include="DisplayBuildBase" Value="$(DisplayBuildBase)" />
   </ItemGroup>
 </Project>

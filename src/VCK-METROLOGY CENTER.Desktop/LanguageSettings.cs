@@ -32,6 +32,6 @@ internal sealed partial class MainWindow
 #if VCK_DEMO
     string SessionSubtitle()=>"v"+StartupBrand.Version+" DEMO • "+currentUser.Name+" • "+UiLanguage.T(RoleName(CurrentRole));
 #else
-    string SessionSubtitle()=>"v"+StartupBrand.Version+" DEV • "+currentUser.Name+" • "+UiLanguage.T(RoleName(CurrentRole));
+    string SessionSubtitle()=>"v"+StartupBrand.Version+" DEV • Build "+DesktopUpdates.DisplayBuild+" • "+currentUser.Name+" • "+UiLanguage.T(RoleName(CurrentRole));
 #endif
 }

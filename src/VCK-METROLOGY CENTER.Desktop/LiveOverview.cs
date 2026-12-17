@@ -4,7 +4,7 @@ internal sealed partial class MainWindow
 {
     readonly string reportSession=Guid.NewGuid().ToString("N");
     string liveOverviewStatus="Aktuálne PC: zatiaľ bez doručených hlásení.";
-    sealed record WorkstationReport(string Id,DateTimeOffset At,long Build,int Problems,OverviewData Overview,string? Session=null);
+    sealed record WorkstationReport(string Id,DateTimeOffset At,long Build,int Problems,OverviewData Overview,string? Session=null,string? DisplayVersion=null,string? DisplayBuild=null);
     string WorkstationId()
     {
         var path=Path.Combine(root,"workstation-id.txt");
@@ -40,7 +40,7 @@ internal sealed partial class MainWindow
     {
         var id=WorkstationId();var folder=WorkstationFolder(shared);Directory.CreateDirectory(folder);
         var local=ReadOverview(path);var now=DateTimeOffset.UtcNow;
-        AtomicText(Path.Combine(folder,id+".json"),JsonSerializer.Serialize(new WorkstationReport(id,now,DesktopUpdates.Installed,problems,local,reportSession)));
+        AtomicText(Path.Combine(folder,id+".json"),JsonSerializer.Serialize(new WorkstationReport(id,now,DesktopUpdates.Installed,problems,local,reportSession,StartupBrand.Version,DesktopUpdates.DisplayBuild)));
         var (reports,errors)=ReadWorkstations(folder,id);
         var fresh=reports.Where(x=>FreshReport(x,now)).ToArray();
         int mismatches=fresh.Count(x=>!SameFullOverview(local,x.Overview)||x.Problems>0);
@@ -59,7 +59,7 @@ internal sealed partial class MainWindow
                 var (reports,errors)=ReadWorkstations(WorkstationFolder(shared),id);
                 var lines=new List<string>{$"Tento PC: {id[..8]} | meradlá {local.Assets.Count} | certifikáty {local.Certificates.Count}"};
                 foreach(var r in reports.OrderByDescending(x=>x.At).Take(12)){
-                    lines.Add($"\nPC {r.Id[..8]} | build {r.Build} | {r.At.ToLocalTime():dd.MM. HH:mm:ss} | "+(FreshReport(r,now)?"nedávne hlásenie":"STARÉ HLÁSENIE")+$" | problémy: {r.Problems}");
+                    lines.Add($"\nPC {r.Id[..8]} | {(string.IsNullOrEmpty(r.DisplayBuild)?"interné ID "+r.Build:"v"+r.DisplayVersion+" DEV build "+r.DisplayBuild+" (ID "+r.Build+")")} | {r.At.ToLocalTime():dd.MM. HH:mm:ss} | "+(FreshReport(r,now)?"nedávne hlásenie":"STARÉ HLÁSENIE")+$" | problémy: {r.Problems}");
                     lines.Add(CompareOverview(local,r.Overview,"druhý PC"));
                     lines.Add(SameFullOverview(local,r.Overview)?"Odtlačok evidencie zhodný.":"Odtlačok evidencie rozdielny alebo nedostupný.");
                 }

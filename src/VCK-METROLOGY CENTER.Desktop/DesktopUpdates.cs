@@ -13,6 +13,19 @@ internal static class DesktopUpdates
     internal static readonly long Installed=long.TryParse(typeof(DesktopUpdates).Assembly
         .GetCustomAttributes<AssemblyMetadataAttribute>().FirstOrDefault(a=>a.Key=="GitHubBuild")?.Value,out var n)?n:0;
 
+    static readonly long DisplayBase=long.TryParse(typeof(DesktopUpdates).Assembly
+        .GetCustomAttributes<AssemblyMetadataAttribute>().FirstOrDefault(a=>a.Key=="DisplayBuildBase")?.Value,out var b)?b:0;
+    internal static string DisplayVersion(string version)
+    {
+        if(System.Version.TryParse(version,out var v)&&v.Build==0)return $"{v.Major}.{v.Minor}";
+        return version;
+    }
+    internal static string DisplayNumber(long internalId,long offset)
+        =>internalId>offset?(internalId-offset).ToString("D3",System.Globalization.CultureInfo.InvariantCulture):"—";
+    internal static string DisplayBuild=>DisplayNumber(Installed,DisplayBase);
+    internal static string DisplayRelease(string version,long internalId)
+        =>DisplayVersion(version)==StartupBrand.Version?"Build "+DisplayNumber(internalId,DisplayBase):"ID vydania "+internalId;
+
     static (string Version,long Build) Parse(string json)
     {
         using var doc=JsonDocument.Parse(json);
@@ -47,6 +60,9 @@ internal static class DesktopUpdates
             body="VCK Desktop v0.1 build 52. Development only.",
             assets=new[]{new{name=ArchiveName,digest="sha256:"+new string('a',64),browser_download_url=ArchiveUrl}}});
         if(Parse(sample)!=("0.1",52L))throw new InvalidOperationException("Release metadata");
+        if(DisplayNumber(191,190)!="001"||DisplayNumber(192,190)!="002"||DisplayNumber(190,190)!="—"||DisplayVersion("0.7.0")!="0.7"||DisplayVersion("0.6.6")!="0.6.6")throw new InvalidOperationException("Display build numbering regression");
+        var reset=Parse(sample.Replace("v0.1 build 52.","v0.7.0 build 191."));
+        if(reset.Build!=191||reset.Build<=190)throw new InvalidOperationException("Update sequence regression");
         foreach(var invalid in new[]{sample.Replace("desktop-dev","android-dev"),sample.Replace("sha256:","md5:"),sample.Replace("52.","0."),sample.Replace(ArchiveName,"CCK-MC-win-x64.zip"),sample.Replace("https://github.com/","https://example.invalid/"),sample.Replace("\"prerelease\":true","\"prerelease\":false")}){
             try{Parse(invalid);throw new InvalidOperationException("Invalid release accepted");}
             catch(InvalidDataException){}
@@ -64,7 +80,7 @@ internal sealed partial class MainWindow
         var card=WorkspaceCard();
         Put(card,Heading("Aktualizácie aplikácie"));
         var installed=DesktopUpdates.Installed;
-        var info=Note($"VCK-METROLOGY CENTER   v{StartupBrand.Version} DEV"+(installed>0?$"   ·   #{installed}":""));
+        var info=Note($"VCK-METROLOGY CENTER   v{StartupBrand.Version} DEV"+(installed>0?$"   ·   Build {DesktopUpdates.DisplayBuild}":""));
         Put(card,info);
         var status=Note("Spúšťač kontroluje GitHub pri každom štarte.");
         Put(card,status);
@@ -76,8 +92,8 @@ internal sealed partial class MainWindow
                 var latest=await DesktopUpdates.Check();
                 if(card.IsDisposed||IsDisposed)return;
                 if(installed==0){status.Text="Lokálne zostavenie bez čísla vydania.";return;}
-                if(latest.Build<=installed){status.Text=UiLanguage.T("Používate aktuálny build.")+" #"+installed;return;}
-                status.Text=$"GitHub   v{latest.Version} DEV   ·   #{latest.Build}";
+                if(latest.Build<=installed){status.Text=UiLanguage.T("Používate aktuálny build.")+" "+DesktopUpdates.DisplayBuild;return;}
+                status.Text=$"GitHub   v{DesktopUpdates.DisplayVersion(latest.Version)} DEV   ·   {DesktopUpdates.DisplayRelease(latest.Version,latest.Build)}";
                 if(Environment.GetEnvironmentVariable("VCK_UPDATE_RESTART")!="1"){
                     status.Text+="   "+UiLanguage.T("Zatvorte aplikáciu a znova ju spustite cez DEV spúšťač.");
                     return;

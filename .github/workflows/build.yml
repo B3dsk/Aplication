@@ -13,12 +13,17 @@ jobs:
     runs-on: windows-latest
     outputs:
       version: ${{ steps.version.outputs.value }}
+      display_build: ${{ steps.version.outputs.display_build }}
     steps:
       - uses: actions/checkout@v4
       - id: version
         shell: pwsh
         run: |
-          $version = ([xml](Get-Content -Raw src/Directory.Build.props)).Project.PropertyGroup.Version
+          $props = ([xml](Get-Content -Raw src/Directory.Build.props)).Project.PropertyGroup
+          $version = $props.Version
+          $display = [long]$env:GITHUB_RUN_NUMBER - [long]$props.DisplayBuildBase
+          if ($display -lt 1) { throw "Invalid display build number" }
+          "display_build=$($display.ToString('D3'))" >> $env:GITHUB_OUTPUT
           if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'Expected major.minor.patch version' }
           "value=$version" >> $env:GITHUB_OUTPUT
       - uses: actions/setup-dotnet@v4
@@ -116,7 +121,7 @@ jobs:
           fi
           sha256sum dist/*.zip
           version="${{ needs.desktop.outputs.version }}"
-          notes="VCK Desktop v$version build $GITHUB_RUN_NUMBER. Development only. Optional read-only LAN server uses unencrypted HTTP. Development build from commit $BUILD_SHA. Build and synthetic self-test passed. Not validated for production; anonymized test data only. Web module paused."
+          notes="VCK Desktop v$version build $GITHUB_RUN_NUMBER. Development only. Display build ${{ needs.desktop.outputs.display_build }}. Optional read-only LAN server uses unencrypted HTTP. Development build from commit $BUILD_SHA. Build and synthetic self-test passed. Not validated for production; anonymized test data only. Web module paused."
           if gh release view desktop-dev >/dev/null 2>&1; then
             test "$(gh release view desktop-dev --json isDraft,isPrerelease --jq '.isDraft == false and .isPrerelease == true')" = true
             # Keep the approved management demo until explicitly refreshed.
