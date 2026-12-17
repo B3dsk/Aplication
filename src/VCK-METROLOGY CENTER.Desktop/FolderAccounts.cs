@@ -48,13 +48,15 @@ internal sealed partial class AccountStore
         internal const int AdminMinimum=AccountStore.PasswordMinimum;
         internal const int PasswordMaximum=AccountStore.PasswordMaximum;
         internal static bool ValidAdminPassword(string password)=>ValidSecret(password);
+        internal const string DevDefaultAdminPassword="admin";
+        internal static bool ValidDevAdminPassword(string password)=>ValidAdminPassword(password)||password==DevDefaultAdminPassword;
         static void Password(string password)
         {
             ValidateSecret(password);
         }
-        internal void Initialize(string password)
+        internal void Initialize(string password,bool useDevDefault=false)
         {
-            if(!ValidAdminPassword(password))throw new InvalidDataException($"Heslo správcu musí mať {AdminMinimum} až {PasswordMaximum} znakov.");
+            if(!(useDevDefault&&password==DevDefaultAdminPassword)&&!ValidAdminPassword(password))throw new InvalidDataException($"Heslo správcu musí mať {AdminMinimum} až {PasswordMaximum} znakov.");
             if(!Directory.Exists(root)||File.Exists(pinPath))throw new InvalidOperationException("Skontrolujte pripojenie k pôvodnému priečinku.");
             Directory.CreateDirectory(Folder);
             if(Directory.EnumerateFileSystemEntries(Folder).Any())throw new InvalidOperationException("Účty už existujú alebo prebieha synchronizácia. Reštartujte VCK.");
@@ -128,6 +130,22 @@ internal sealed partial class AccountStore
             signedInSource=source;
             sessionRevision=values[0].Id;
             return row.User;
+        }
+
+        // Explicit DEV password rotation; preserve the signing key and existing account history.
+        internal void ChangeAdminPassword(string oldPassword,string newPassword,bool useDevDefault=false)
+        {
+            lock(accountGate){
+                Refresh();
+                if(!HasAdmin||sessionRevision!=Digest(identity.EncryptedKey)||LoginCore("admin",oldPassword,true)==null)
+                    throw new UnauthorizedAccessException("Vyžaduje sa platné pôvodné heslo spoločného správcu.");
+                if(!(useDevDefault&&newPassword==DevDefaultAdminPassword)&&!ValidAdminPassword(newPassword))
+                    throw new InvalidDataException($"Heslo správcu musí mať {AdminMinimum} až {PasswordMaximum} znakov.");
+                var encrypted=signer!.ExportEncryptedPkcs8PrivateKey(newPassword,new PbeParameters(PbeEncryptionAlgorithm.Aes256Cbc,HashAlgorithmName.SHA256,Iterations));
+                Save(IdentityPath,JsonSerializer.SerializeToUtf8Bytes(new Identity(identity.PublicKey,encrypted)),true);
+                Refresh();
+                sessionRevision=Digest(identity.EncryptedKey);
+            }
         }
 
         // Revalidate the authenticated revision without retaining the password.

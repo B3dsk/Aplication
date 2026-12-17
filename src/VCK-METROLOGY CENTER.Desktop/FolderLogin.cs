@@ -35,7 +35,7 @@ internal sealed partial class MainWindow
                 var user=directory.Login(form.Username,form.Password);
                 if(user!=null){sharedUsers=directory;return user;}
                 attempts++;
-                UiLanguage.Message("Nesprávne heslo alebo účet nie je aktívny. Pri novom účte počkajte na synchronizáciu OneDrive.");
+                UiLanguage.Message(string.Equals(form.Username,"admin",StringComparison.OrdinalIgnoreCase)?"Spoločný účet admin má vlastné heslo nastavené pri vytvorení Central_Accounts. Predvolené admin funguje iba vtedy, ak bolo výslovne nastavené. Skontrolujte mapovanie a pôvodné heslo.":"Nesprávne heslo alebo účet nie je aktívny. Pri novom účte počkajte na synchronizáciu OneDrive.");
             }catch(Exception ex){
                 UiLanguage.Message("Spoločné účty sa nepodarilo overiť. Skontrolujte OneDrive alebo zmeňte mapovanie.\n"+ex.Message);
             }
@@ -64,6 +64,7 @@ internal sealed partial class MainWindow
         if(!IsAdmin)return;
         Put(stack,ActionButton("Zapnúť spoločné účty",()=>{SetupFolder(folder);return Task.CompletedTask;}));
     }
+    static bool ConfirmDevDefault(IWin32Window owner)=>MessageBox.Show(owner,"Heslo admin je verejne známe a nesmie chrániť reálne firemné údaje. Použiť iba v oddelenom DEV testovacom úložisku?","VCK • DEV",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)==DialogResult.Yes;
     void SetupFolder(AccountStore.FolderAccounts folder)
     {
         RequireAdmin();
@@ -72,18 +73,21 @@ internal sealed partial class MainWindow
         form.Section("Nový zoznam • lokálne účty sa nekopírujú");
         form.ReadField("access","Oprávnenia SharePoint","Čítanie pre tím, zápis len pre správcov. Vytvorte iba raz.");
         form.ReadField("folder","Spoločný priečinok",root);
-        form.PasswordField("pass",$"Nové spoločné heslo admin ({AccountStore.FolderAccounts.AdminMinimum}–{AccountStore.FolderAccounts.PasswordMaximum} znakov) *");
-        form.PasswordField("again","Zopakujte spoločné heslo *");
+        form.ReadField("dev","DEV – predvolený účet","admin / admin je možné použiť výhradne pre anonymizované testovacie dáta.");
+        form.PasswordField("pass",$"Nové spoločné heslo admin ({AccountStore.FolderAccounts.AdminMinimum}–{AccountStore.FolderAccounts.PasswordMaximum} znakov alebo DEV admin) *","admin");
+        form.PasswordField("again","Zopakujte spoločné heslo *","admin");
         form.SubmitText("Vytvoriť spoločné účty");
         while(form.ShowDialog(this)==DialogResult.OK)
         {
             var password=form.Secret("pass");
-            if(password!=form.Secret("again")||!AccountStore.FolderAccounts.ValidAdminPassword(password)){
-                UiLanguage.Message(this,$"Zadajte dvakrát rovnaké heslo s {AccountStore.FolderAccounts.AdminMinimum} až {AccountStore.FolderAccounts.PasswordMaximum} znakmi.");
+            if(password!=form.Secret("again")||!AccountStore.FolderAccounts.ValidDevAdminPassword(password)){
+                UiLanguage.Message(this,$"Zadajte dvakrát rovnaké heslo s {AccountStore.FolderAccounts.AdminMinimum} až {AccountStore.FolderAccounts.PasswordMaximum} znakmi, alebo použite predvolené DEV heslo admin.");
                 form.DialogResult=DialogResult.None;
                 continue;
             }
-            folder.Initialize(password);
+            var useDefault=password==AccountStore.FolderAccounts.DevDefaultAdminPassword;
+            if(useDefault&&!ConfirmDevDefault(this)){form.DialogResult=DialogResult.None;continue;}
+            folder.Initialize(password,useDefault);
             if(folder.Login("admin",password)==null)throw new InvalidDataException("Overenie správcu zlyhalo.");
             sharedUsers=folder;
             Navigate("Používatelia");

@@ -201,7 +201,21 @@ internal sealed partial class MainWindow
     {
         Put(stack,Note(currentUser.Name+" • "+RoleName(CurrentRole)+(CurrentRole=="department"?" • "+currentUser.Department:"")));
         Put(stack,ActionButton("Nastavenia",()=>{Navigate("Nastavenia");return Task.CompletedTask;}));
-        if(sharedUsers!=null)
+        if(sharedUsers!=null&&IsAdmin)
+            Put(stack,ActionButton("Zmeniť heslo spoločného admina",()=>{
+                using var f=new EntryDialog("Zmena spoločného hesla admin",uiZoom);
+                f.PasswordField("old","Pôvodné heslo *");
+                f.PasswordField("password","Nové heslo (6–29 znakov alebo DEV admin) *");
+                f.PasswordField("confirm","Zopakujte heslo *");
+                if(f.ShowDialog(this)!=DialogResult.OK)return Task.CompletedTask;
+                var pass=f.Secret("password");
+                if(pass!=f.Secret("confirm"))throw new InvalidDataException("Heslá sa nezhodujú.");
+                var useDefault=pass==AccountStore.FolderAccounts.DevDefaultAdminPassword;
+                if(useDefault&&!ConfirmDevDefault(this))return Task.CompletedTask;
+                sharedUsers.ChangeAdminPassword(f.Secret("old"),pass,useDefault);
+                state.Text="Spoločné heslo bolo zmenené. Ostatné účty zostali zachované.";return Task.CompletedTask;
+            }));
+        else if(sharedUsers!=null)
             Put(stack,Note("Spoločné účty VCK • zmenu používateľského hesla vykonáva správca cez Používatelia."));
         else if(central==null&&!testMode&&!IsAdmin&&Pairing() is {Publisher:false})
             Put(stack,Note("Heslo zmeníte na zdrojovom počítači."));

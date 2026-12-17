@@ -76,7 +76,19 @@ internal sealed partial class MainWindow
         packet["Signature"]=Convert.ToBase64String(new byte[64]);
         File.WriteAllText(entry,packet.ToJsonString());
         try{second.Check();throw new Exception("Bad signature accepted");}catch(InvalidDataException){}
-        first.Close();second.Close();
+        File.WriteAllBytes(entry,data);
+        // Existing credentials cannot be bypassed by the DEV default.
+        try{first.ChangeAdminPassword("wrong","admin",true);throw new Exception("Unauthenticated admin reset");}catch(UnauthorizedAccessException){}
+        first.ChangeAdminPassword(adminPassword,"admin",true);
+        Sync(a,b);
+        if(second.Poll(admin).Valid||second.Login("admin",adminPassword)!=null||second.Login("admin","admin")==null)
+            throw new Exception("DEV default rotation");
+        if(second.List().Length!=2)throw new Exception("Accounts lost during admin rotation");
+        var fresh=Path.Combine(root,"fresh");Directory.CreateDirectory(fresh);
+        var freshAccounts=new AccountStore.FolderAccounts(fresh,Path.Combine(root,"fresh.pin"));
+        freshAccounts.Initialize("admin",true);
+        if(freshAccounts.Login("admin","admin")==null)throw new Exception("DEV default bootstrap");
+        freshAccounts.Close();first.Close();second.Close();
     }
     sealed class TemporaryLibrary:IDisposable
     {
