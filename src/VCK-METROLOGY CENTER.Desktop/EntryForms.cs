@@ -5,7 +5,7 @@ namespace CckMc.Desktop;
 
 internal sealed partial class MainWindow
 {
-    readonly System.Windows.Forms.Timer mirrorTimer=new(){Interval=15000};
+    readonly System.Windows.Forms.Timer mirrorTimer=new(){Interval=SyncIntervalMs};
     bool mirrorWorking;
     DateTime nextCertificateScanUtc=DateTime.MinValue;
     readonly Dictionary<string,string> certificateScanCache=new(StringComparer.OrdinalIgnoreCase);

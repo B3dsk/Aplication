@@ -71,14 +71,14 @@ internal sealed partial class MainWindow
         form.Section("Nový zoznam • lokálne účty sa nekopírujú");
         form.ReadField("access","Oprávnenia SharePoint","Čítanie pre tím, zápis len pre správcov. Vytvorte iba raz.");
         form.ReadField("folder","Spoločný priečinok",root);
-        form.PasswordField("pass","Nové spoločné heslo admin (14–29 znakov) *");
+        form.PasswordField("pass",$"Nové spoločné heslo admin ({AccountStore.FolderAccounts.AdminMinimum}–{AccountStore.FolderAccounts.PasswordMaximum} znakov) *");
         form.PasswordField("again","Zopakujte spoločné heslo *");
         form.SubmitText("Vytvoriť spoločné účty");
         while(form.ShowDialog(this)==DialogResult.OK)
         {
             var password=form.Secret("pass");
-            if(password!=form.Secret("again")||password.Trim().Length<14||password.Length>29){
-                UiLanguage.Message(this,"Zadajte dvakrát rovnaké heslo s 14 až 29 znakmi.");
+            if(password!=form.Secret("again")||!AccountStore.FolderAccounts.ValidAdminPassword(password)){
+                UiLanguage.Message(this,$"Zadajte dvakrát rovnaké heslo s {AccountStore.FolderAccounts.AdminMinimum} až {AccountStore.FolderAccounts.PasswordMaximum} znakmi.");
                 form.DialogResult=DialogResult.None;
                 continue;
             }

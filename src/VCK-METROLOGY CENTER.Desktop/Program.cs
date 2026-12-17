@@ -192,6 +192,7 @@ internal sealed partial class MainWindow : Form
                 Navigate("Dashboard");
                 try{PromptSharedSetup();}
                 catch(Exception error){UiLanguage.Message(this,"Nastavenie účtov: "+error.Message);}
+                StartAccountChecks();
                 if(CanOpen("Meradlá")&&File.Exists(Database)&&!string.IsNullOrWhiteSpace(syncFolder)){
                     state.Text="Úvodná synchronizácia spoločnej evidencie...";
                     await RunSyncCycle();
@@ -421,6 +422,7 @@ internal sealed partial class MainWindow : Form
 
     protected override void Dispose(bool disposing)
     {
+        if(disposing){accountTimer.Dispose();if(!testMode)sharedUsers?.Close();}
         base.Dispose(disposing);
         if(disposing){sidebarTips.Dispose();sidebarTimer.Dispose();mailTimer.Dispose();mirrorTimer.Dispose();foreach(var f in fonts.Values)f.Dispose();fonts.Clear();}
     }

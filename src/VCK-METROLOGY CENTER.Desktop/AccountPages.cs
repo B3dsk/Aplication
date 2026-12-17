@@ -103,7 +103,7 @@ internal sealed partial class MainWindow
         if(testMode)return;
         var link=central==null&&sharedUsers==null?Pairing():null;
         if(sharedUsers!=null){
-            Put(stack,Note("SharePoint • Central_Accounts • zmeny prenáša OneDrive"));
+            Put(stack,Note("SharePoint • Central_Accounts • kontrola každých 15 sekúnd"));
             if(!IsAdmin){Put(stack,Note("Používateľov spravuje spoločný administrátor."));return;}
             Put(stack,ActionButton("Obnoviť účty",()=>{Navigate("Používatelia");return Task.CompletedTask;}));
         }
@@ -122,6 +122,7 @@ internal sealed partial class MainWindow
             if(sharedUsers?.Conflicts is {Length:>0} conflicts)
                 Put(stack,Note("Zablokované pre konflikt: "+string.Join(", ",conflicts)+". Pri zhodnom mene odstráňte konfliktný účet a vytvorte ho znova. Pri zhodnom oddelení deaktivujte jeden účet."));
             var selected=new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList,Width=250};selected.Items.AddRange(users.Select(u=>(object)u.Name).ToArray());if(selected.Items.Count>0)selected.SelectedIndex=0;
+            if(sharedUsers!=null)accountSelection=selected;
             AppUser Pick()=>users.FirstOrDefault(u=>u.Name==selected.Text)??throw new InvalidOperationException("Vyberte používateľa.");
             var bar=new FlowLayoutPanel{AutoSize=true,WrapContents=true};
             bar.Controls.Add(ActionButton("+ Pridať používateľa",()=>{CreateUser();return Task.CompletedTask;}));

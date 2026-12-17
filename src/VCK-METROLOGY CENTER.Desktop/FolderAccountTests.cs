@@ -20,27 +20,44 @@ internal sealed partial class MainWindow
                 File.Copy(file,Path.Combine(dir,Path.GetFileName(file)),true);
         }
         const string password="Only synthetic 2026";
-        first.Initialize(password);
+        const string adminPassword="Test123!";
+        try{first.Initialize("1234567");throw new Exception("Short admin password accepted");}
+        catch(InvalidDataException){}
+        if(!AccountStore.FolderAccounts.ValidAdminPassword(password)||AccountStore.FolderAccounts.ValidAdminPassword(new string('x',30)))
+            throw new Exception("Admin length regression");
+        first.Initialize(adminPassword);
         Sync(a,b);
         second.Check();
-        if(first.Login("admin","admin")!=null||first.Login("admin",password)==null||second.Login("admin",password)==null)
+        if(first.Login("admin","admin")!=null||first.Login("admin",adminPassword)==null||second.Login("admin",adminPassword)==null)
             throw new Exception("Portable administrator");
         first.List();second.List();
         first.Write("create","UserOne","workshop",password:password);
         second.Write("create","UserTwo","quality",password:password);
         Sync(a,b);Sync(b,a);
+        var admin=new AppUser("admin","admin","",true);
+        if(first.Poll(admin)!=(true,true)||second.Poll(admin)!=(true,true))throw new Exception("New account missed by poll");
         if(first.List().Length!=3||second.List().Length!=3)throw new Exception("Independent concurrent writes");
+        if(second.Poll(admin)!=(true,false))throw new Exception("Unchanged list rebuilt");
         var guest=new AccountStore.FolderAccounts(b,Path.Combine(root,"guest.pin"));
         if(guest.Login("UserOne",password)?.Role!="workshop"||guest.Login("UserTwo",password)?.Role!="quality")
             throw new Exception("Multiple users on same PC");
         try{guest.Write("create","Third","quality",password:password);throw new Exception("Non-admin write");}
         catch(UnauthorizedAccessException){}
+        var session=guest.Login("UserOne",password)!;
+        if(!guest.Poll(session).Valid)throw new Exception("Valid session revoked");
         first.Write("reset","UserOne",password:password+"A");
         Sync(a,b);
+        if(guest.Poll(session).Valid||!second.Poll(admin).Changed)throw new Exception("Session survived password reset");
+        try{second.Write("update","UserOne",active:false);throw new Exception("Stale edit accepted");}
+        catch(InvalidOperationException){}
         if(guest.Login("UserOne",password)!=null||guest.Login("UserOne",password+"A")==null)
             throw new Exception("Reset not visible");
         second.List();first.List();
         first.Write("update","UserOne",active:false);
+        var other=new AccountStore.FolderAccounts(a,Path.Combine(root,"other.pin"));
+        var active=other.Login("UserTwo",password)!;
+        first.Write("update","UserTwo",active:false);
+        if(other.Poll(active).Valid)throw new Exception("Deactivated session still valid");
         second.Write("reset","UserOne",password:password+"B");
         Sync(a,b);Sync(b,a);
         if(guest.Login("UserOne",password+"B")!=null||first.List().Single(u=>u.Name=="UserOne").Active)

@@ -18,13 +18,18 @@ internal sealed partial class AccountStore
         string IdentityPath=>Path.Combine(Folder,"directory.json");
         ECDsa? signer;
         string? signedInSource;
+        string? sessionRevision;
+        readonly object accountGate=new();
         string source="";
         Identity identity=null!;
         Dictionary<string,Item[]> heads=new();
         Dictionary<string,string[]> displayed=new();
         internal bool HasAdmin=>signer!=null;
         internal bool Exists=>File.Exists(IdentityPath);
-        internal void Close(){signer?.Dispose();signer=null;}
+        internal void Close()
+        {
+            lock(accountGate){signer?.Dispose();signer=null;sessionRevision=null;}
+        }
         static string Digest(byte[] bytes)=>Convert.ToHexString(SHA256.HashData(bytes));
         static byte[] ReadBytes(string path,int limit=65536)
         {
@@ -40,6 +45,9 @@ internal sealed partial class AccountStore
             try{File.WriteAllBytes(temp,bytes);File.Move(temp,file,replace);}
             finally{if(File.Exists(temp))File.Delete(temp);}
         }
+        internal const int AdminMinimum=8;
+        internal const int PasswordMaximum=29;
+        internal static bool ValidAdminPassword(string password)=>password.Trim().Length>=AdminMinimum&&password.Length<=PasswordMaximum;
         static void Password(string password)
         {
             ValidateSecret(password);
@@ -47,7 +55,7 @@ internal sealed partial class AccountStore
         }
         internal void Initialize(string password)
         {
-            Password(password);
+            if(!ValidAdminPassword(password))throw new InvalidDataException($"Heslo správcu musí mať {AdminMinimum} až {PasswordMaximum} znakov.");
             if(!Directory.Exists(root)||File.Exists(pinPath))throw new InvalidOperationException("Skontrolujte pripojenie k pôvodnému priečinku.");
             Directory.CreateDirectory(Folder);
             if(Directory.EnumerateFileSystemEntries(Folder).Any())throw new InvalidOperationException("Účty už existujú alebo prebieha synchronizácia. Reštartujte VCK.");
@@ -97,6 +105,10 @@ internal sealed partial class AccountStore
             heads.Values.Count(g=>g.Length==1 && !g[0].Value.Deleted && g[0].Value.User is {Active:true,Role:"department"} u && u.Department==user.Department)>1;
         internal AppUser? Login(string name,string password,bool confirm=false)
         {
+            lock(accountGate)return LoginCore(name,password,confirm);
+        }
+        AppUser? LoginCore(string name,string password,bool confirm)
+        {
             Refresh();
             if(Key(name)=="ADMIN"){
                 var key=ECDsa.Create();
@@ -105,7 +117,7 @@ internal sealed partial class AccountStore
                     if(!key.ExportSubjectPublicKeyInfo().SequenceEqual(identity.PublicKey)){key.Dispose();return null;}
                 }catch(CryptographicException){key.Dispose();return null;}
                 if(confirm){key.Dispose();return HasAdmin?Administrator:null;}
-                Close();signer=key;signedInSource=source;
+                Close();signer=key;signedInSource=source;sessionRevision=Digest(identity.EncryptedKey);
                 return Administrator;
             }
             if(confirm)return null;
@@ -113,10 +125,36 @@ internal sealed partial class AccountStore
             if(!heads.TryGetValue(Key(name),out var values)||values.Length!=1)return null;
             var row=values[0].Value;
             if(row.Deleted||!row.User.Active||DuplicateDepartment(row.User))return null;
-            return CryptographicOperations.FixedTimeEquals(Hash(password,row.Salt),row.Hash)?row.User:null;
+            if(!CryptographicOperations.FixedTimeEquals(Hash(password,row.Salt),row.Hash))return null;
+            signedInSource=source;
+            sessionRevision=values[0].Id;
+            return row.User;
+        }
+
+        // Revalidate the authenticated revision without retaining the password.
+        // Leave displayed untouched so a stale edit cannot overwrite a remote change.
+        internal (bool Valid,bool Changed) Poll(AppUser current)
+        {
+            lock(accountGate)
+            {
+                Refresh();
+                if(current.Role=="admin"){
+                    var changed=heads.Count!=displayed.Count || heads.Any(pair=>
+                        !displayed.TryGetValue(pair.Key,out var ids)||!ids.SequenceEqual(pair.Value.Select(x=>x.Id)));
+                    return (HasAdmin&&sessionRevision==Digest(identity.EncryptedKey)&&current==Administrator,changed);
+                }
+                var valid=heads.TryGetValue(Key(current.Name),out var entries)&&entries.Length==1&&
+                    entries[0].Id==sessionRevision&&!entries[0].Value.Deleted&&entries[0].Value.User==current&&
+                    current.Active&&!DuplicateDepartment(current);
+                return (valid,false);
+            }
         }
         internal string[] Conflicts=>heads.Values.Where(g=>g.Length>1||DuplicateDepartment(g[0].Value.User)).Select(g=>g[0].Value.User.Name).ToArray();
         internal AppUser[] List()
+        {
+            lock(accountGate)return ListCore();
+        }
+        AppUser[] ListCore()
         {
             if(!HasAdmin)throw new UnauthorizedAccessException();
             Refresh();
@@ -126,8 +164,13 @@ internal sealed partial class AccountStore
         }
         internal void Write(string action,string name,string? role=null,string? department=null,bool? active=null,string? password=null)
         {
+            lock(accountGate)WriteCore(action,name,role,department,active,password);
+        }
+        void WriteCore(string action,string name,string? role,string? department,bool? active,string? password)
+        {
             if(signer==null||Key(name)=="ADMIN")throw new UnauthorizedAccessException("Vyžaduje sa spoločný správca.");
             Refresh();
+            if(sessionRevision!=Digest(identity.EncryptedKey))throw new UnauthorizedAccessException("Prihláste sa znova.");
             var id=Key(name);
             var versions=heads.GetValueOrDefault(id)??[];
             var parents=versions.Select(v=>v.Id).ToArray();
