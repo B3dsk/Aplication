@@ -23,6 +23,7 @@ internal sealed partial class MainWindow
     void RequireManager(){if(!CanManage)throw new UnauthorizedAccessException("Správa používateľov nie je povolená.");}
     const string Scope="($all=1 OR i.department_id IN (SELECT id FROM department WHERE name=$department))";
     void BindScope(SqliteCommand cmd){cmd.Parameters.AddWithValue("$all",CanWrite?1:0);cmd.Parameters.AddWithValue("$department",CurrentRole=="department"?currentUser.Department:"");}
+#if !VCK_DEMO
     internal static AppUser? SignIn()
     {
         var store=new AccountStore(AccountStore.DefaultPath);
@@ -31,21 +32,45 @@ internal sealed partial class MainWindow
             catch(Exception ex){UiLanguage.Message("Účty sa nepodarilo načítať: "+ex.Message,"VCK-METROLOGY CENTER",MessageBoxButtons.OK,MessageBoxIcon.Error);return null;}
         }
         using var login=new LoginWindow();
+        var resumed=StartAccounts(store,login);
+        if(resumed!=null)return resumed;
         int attempts=0;
-        while(login.ShowDialog()==DialogResult.OK){
+        while(true){
+            var result=login.ShowDialog();
+            if(result==DialogResult.Retry){
+                login.ResetSecret();
+                resumed=StartAccounts(store,login);
+                if(resumed!=null)return resumed;
+                continue;
+            }
+            if(result!=DialogResult.OK)return null;
             try{
-                var secret=login.Password;
-                var user=LoginAccount(store,login.Username,secret);
-                if(user!=null){
+                var name=login.Username;
+                var link=store.Current(name)?.Role=="admin"?null:Pairing();
+                AccountStore.Ticket? ticket=null;
+                var user=link is {Publisher:false}
+                    ?store.LoginReader(link,name,login.Password,login.Remember,out ticket)
+                    :store.Authenticate(name,login.Password);
+                if(user!=null)
+                {
+                    ForgetLogin();
+                    if(ticket!=null)
+                    {
+                        try{AtomicText(SessionFile,AccountStore.ProtectTicket(ticket));}
+                        catch(Exception){UiLanguage.Message("Prihlásenie platí iba do zatvorenia aplikácie.");}
+                    }
                     return user;
                 }
                 UiLanguage.Message("Nesprávne meno, heslo alebo neaktívny účet.","VCK-METROLOGY CENTER",MessageBoxButtons.OK,MessageBoxIcon.Warning);
                 if(++attempts>=5)return null;
-            }catch(Exception ex){UiLanguage.Message("Účty sa nepodarilo načítať: "+ex.Message,"VCK-METROLOGY CENTER",MessageBoxButtons.OK,MessageBoxIcon.Error);return null;}
+            }catch(Exception ex){
+                UiLanguage.Message("Účty sa nepodarilo načítať. Skontrolujte OneDrive a prihláste sa znova.\n"+ex.Message,
+                    "VCK-METROLOGY CENTER",MessageBoxButtons.OK,MessageBoxIcon.Error);
+            }
             login.ResetSecret();login.DialogResult=DialogResult.None;
         }
-        return null;
     }
+#endif
     string[] AccountDepartments()
     {
         RequireManager();if(!File.Exists(Database))return [];
@@ -132,7 +157,13 @@ internal sealed partial class MainWindow
             if(f.Secret("password")!=f.Secret("confirm"))throw new InvalidDataException("Heslá sa nezhodujú.");
             Accounts.Change(currentUser.Name,f.Secret("old"),f.Secret("password"));PublishAfterChange();state.Text="Heslo bolo zmenené.";return Task.CompletedTask;
         }));
-        Put(stack,ActionButton("Odhlásiť sa (ukončiť aplikáciu)",()=>{if(busy||mirrorWorking||mailWorking)throw new InvalidOperationException("Najprv dokončite operáciu.");Close();return Task.CompletedTask;}));
+        Put(stack,ActionButton("Odhlásiť sa (ukončiť aplikáciu)",()=>{
+            if(busy||mirrorWorking||mailWorking)throw new InvalidOperationException("Najprv dokončite operáciu.");
+#if !VCK_DEMO
+            if(!testMode)ForgetLogin();
+#endif
+            Close();return Task.CompletedTask;
+        }));
     }
     bool AttachmentTableExists()
     {

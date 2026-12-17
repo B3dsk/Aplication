@@ -15,12 +15,10 @@ internal sealed partial class MainWindow
     }
     static void SavePairing(AccountLink link){
         var bytes=ProtectedData.Protect(JsonSerializer.SerializeToUtf8Bytes(link),null,DataProtectionScope.CurrentUser);
+#if !VCK_DEMO
+        ForgetLogin();
+#endif
         AtomicText(PairingPath,Convert.ToBase64String(bytes));
-    }
-    static AppUser? LoginAccount(AccountStore store,string name,string secret){
-        if(store.Current(name)?.Role=="admin")return store.Authenticate(name,secret);
-        var link=Pairing();
-        return link==null?store.Authenticate(name,secret):store.SignInShared(link,name,secret);
     }
     void PublishAfterChange(){
         try{
@@ -38,7 +36,7 @@ internal sealed partial class MainWindow
     }
     void PairingControls(TableLayoutPanel stack,AccountLink? link){
         Put(stack,Note(link==null?"Účty sú lokálne. Na PC s účtami zvoľte Vytvoriť zdroj. Na druhom PC zadajte kód zo zdroja. Kód odovzdajte súkromne.":
-            (link.Publisher?"Zdroj účtov – zmeny sa odosielajú automaticky.":"Pripojený PC – účty a heslá sa spravujú na zdrojovom PC. Prihlásenie načíta poslednú dostupnú verziu.")+" "+link.Folder));
+            (link.Publisher?"Zdroj účtov – zmeny sa odosielajú automaticky.":"Pripojený PC – účty a heslá sa spravujú na zdrojovom PC. Pri štarte sa automaticky overí posledná dostupná verzia.")+" "+link.Folder));
         if(!IsAdmin)return;
         var bar=new FlowLayoutPanel{AutoSize=true,WrapContents=true};
         Put(stack,bar);
@@ -76,6 +74,9 @@ internal sealed partial class MainWindow
             RequireAdmin();
             if(MessageBox.Show(this,"Prepnúť na pôvodné lokálne účty? Zdieľaná kópia zostane dostupná. Po odpojení zdroja prestanú ostatné PC dostávať zmeny.",
                 "Odpojiť",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)==DialogResult.Yes){
+#if !VCK_DEMO
+                ForgetLogin();
+#endif
                 File.Delete(PairingPath);Navigate("Používatelia");
             }
             return Task.CompletedTask;

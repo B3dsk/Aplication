@@ -107,7 +107,8 @@ jobs:
           notes="VCK Desktop v$version build $GITHUB_RUN_NUMBER. Development only. Optional read-only LAN server uses unencrypted HTTP. Development build from commit $BUILD_SHA. Build and synthetic self-test passed. Not validated for production; anonymized test data only. Web module paused."
           if gh release view desktop-dev >/dev/null 2>&1; then
             test "$(gh release view desktop-dev --json isDraft,isPrerelease --jq '.isDraft == false and .isPrerelease == true')" = true
-            gh release upload desktop-dev dist/*.zip --clobber
+            # Keep the approved management demo until explicitly refreshed.
+            gh release upload desktop-dev dist/VCK-MC-DEV.zip dist/*-win-x64.zip --clobber
             gh release edit desktop-dev --title "VCK-METROLOGY CENTER – Desktop DEV v$version" --notes "$notes" --prerelease
           else
             gh release create desktop-dev dist/*.zip --target "$BUILD_SHA" --title "VCK-METROLOGY CENTER – Desktop DEV v$version" --notes "$notes" --prerelease

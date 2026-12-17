@@ -85,6 +85,19 @@ internal sealed class LoginWindow : Form
     internal string Password=>secret.Text;
     internal void ResetSecret(){reveal.Checked=false;secret.Clear();ActiveControl=secret;}
 
+#if !VCK_DEMO
+    readonly CheckBox remember=new(){Text="Zapamätať spoločný účet na 30 dní",AutoSize=true};
+    readonly Label connection=new(){AutoSize=true,MaximumSize=new Size(390,0)};
+    readonly Button reconnect=new(){Text="Skúsiť pripojenie znova",AutoSize=true,Visible=false,DialogResult=DialogResult.Retry};
+    internal bool Remember=>remember.Checked;
+    internal void Connection(string message,bool reader,bool retry=false)
+    {
+        connection.Text=message;
+        reconnect.Visible=retry;
+        remember.Visible=reader;
+        if(!reader)remember.Checked=false;
+    }
+#endif
     internal LoginWindow()
     {
         Text="Prihlásenie do VCK-METROLOGY CENTER";
@@ -119,6 +132,11 @@ internal sealed class LoginWindow : Form
         Field("Používateľské meno *",name);
         Field("Heslo *",secret);
         Row(reveal,9);
+#if !VCK_DEMO
+        Row(remember,6);
+        Row(connection,6);
+        Row(reconnect,4);
+#endif
         reveal.CheckedChanged+=(_,_)=>secret.UseSystemPasswordChar=!reveal.Checked;
         var submit=new Button{Text="Prihlásiť",DialogResult=DialogResult.OK,Height=44,FlatStyle=FlatStyle.Flat,
             BackColor=StartupBrand.Blue,ForeColor=Color.White,UseVisualStyleBackColor=false};
@@ -146,7 +164,12 @@ internal sealed class LoginWindow : Form
             var area=Screen.FromControl(this).WorkingArea;
             MinimumSize=Size.Empty;
             MaximumSize=Size.Empty;
-            var desired=SizeFromClientSize(new Size((int)Math.Round(480*DeviceDpi/96.0),(int)Math.Round(570*DeviceDpi/96.0)));
+#if VCK_DEMO
+            const int height=570;
+#else
+            const int height=715;
+#endif
+            var desired=SizeFromClientSize(new Size((int)Math.Round(480*DeviceDpi/96.0),(int)Math.Round(height*DeviceDpi/96.0)));
             Size=new Size(Math.Min(desired.Width,Math.Max(1,area.Width-16)),Math.Min(desired.Height,Math.Max(1,area.Height-16)));
             MinimumSize=MaximumSize=Size;
             CenterToScreen();
