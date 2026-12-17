@@ -42,6 +42,8 @@ internal sealed partial class MainWindow
                 var role=CurrentRole;
                 var department=currentUser.Department;
                 extended=ExchangeEnabled(folder,path);
+                try{if(await CurrentDatabaseCycle(folder,false,0)){path=Database;if(!IsDisposed)Navigate(page);}}
+                catch(Exception ex){currentDbStatus="Aktuálna DB: "+ex.Message;messages.Add(currentDbStatus);}
                 var affected=new HashSet<string>();
                 var deleted=new HashSet<string>();
                 var baseline=await Task.Run(()=>LocalRecords.SyncImportedCatalogue(path,folder,role,department,affected,deleted));
@@ -89,15 +91,15 @@ internal sealed partial class MainWindow
             catch(Exception ex){messages.Add("Záloha: "+ex.Message);}
         }
         if(CanWrite&&Ready()&&File.Exists(path)&&!string.IsNullOrWhiteSpace(syncFolder)){
-            if(!extended){liveOverviewStatus="Rozšírená výmena je vypnutá alebo nedostupná. Zhoda PC neoverená.";graphStatus="Cloud: výmena vypnutá alebo nedostupná.";graphNext=DateTimeOffset.MinValue;}
+            if(!extended)liveOverviewStatus="Rozšírená výmena je vypnutá alebo nedostupná. Zhoda PC neoverená.";
             else{
                 busy=true;
-                try{var folder=RequireSyncFolder();liveOverviewStatus=await Task.Run(()=>PublishLiveOverview(path,folder,problems));await VerifyCloudNow(path,folder,problems);}
-                catch(Exception ex){liveOverviewStatus="Kontrola PC: "+ex.Message;graphStatus="Cloud: posledný cyklus nedokončený.";graphNext=DateTimeOffset.MinValue;}
+                try{var folder=RequireSyncFolder();if(await CurrentDatabaseCycle(folder,true,problems)){path=Database;if(!IsDisposed)Navigate(page);}liveOverviewStatus=await Task.Run(()=>PublishLiveOverview(path,folder,problems));}
+                catch(Exception ex){problems++;currentDbStatus="Aktuálna DB: "+ex.Message;liveOverviewStatus="Kontrola PC nedokončená."; }
                 finally{busy=false;}
             }
         }
-        if(!IsDisposed){RefreshSidebarCounts();if(messages.Count>0)state.Text=string.Join("  •  ",messages);else state.Text="Lokálna kontrola "+DateTime.Now.ToString("HH:mm:ss")+" • "+graphStatus; }
+        if(!IsDisposed){RefreshSidebarCounts();if(messages.Count>0)state.Text=string.Join("  •  ",messages);else state.Text="Lokálna kontrola "+DateTime.Now.ToString("HH:mm:ss")+" • "+currentDbStatus; }
     }
     async Task AfterWrite(Action write)
     {

@@ -30,6 +30,8 @@ internal sealed partial class MainWindow
         second.Check();
         if(first.Login("admin","admin")!=null||first.Login("admin",adminPassword)==null||second.Login("admin",adminPassword)==null)
             throw new Exception("Portable administrator");
+        var dbPolicy=first.SignCurrentDbPolicy(true);
+        if(!second.ReadCurrentDbPolicy(dbPolicy)||second.ReadCurrentDbPolicy(first.SignCurrentDbPolicy(false)))throw new Exception("Current DB policy");
         var on=first.SignExchangePolicy(true);
         var off=first.SignExchangePolicy(false);
         if(!second.ReadExchangePolicy(on)||second.ReadExchangePolicy(off))throw new Exception("Shared exchange setting failed");

@@ -157,6 +157,26 @@ internal sealed partial class AccountStore
             }
         }
 
+        internal string SignCurrentDbPolicy(bool enabled)
+        {
+            lock(accountGate){
+                Refresh();
+                if(!HasAdmin||sessionRevision!=Digest(identity.EncryptedKey))throw new UnauthorizedAccessException("Vyžaduje sa spoločný správca.");
+                var body=Encoding.UTF8.GetBytes("VCK-CurrentDb-v2:"+(enabled?"on":"off"));
+                return JsonSerializer.Serialize(new Signed(body,signer!.SignData(body,HashAlgorithmName.SHA256)));
+            }
+        }
+        internal bool ReadCurrentDbPolicy(string packet)
+        {
+            lock(accountGate){
+                if(sessionRevision==null||signedInSource!=source)throw new UnauthorizedAccessException("Spoločný účet nie je prihlásený.");
+                if(packet.Length>8192)throw new InvalidDataException("Neplatné nastavenie aktuálnej DB.");
+                var signed=JsonSerializer.Deserialize<Signed>(packet)??throw new InvalidDataException();
+                using var verifier=ECDsa.Create();verifier.ImportSubjectPublicKeyInfo(identity.PublicKey,out _);
+                if(!verifier.VerifyData(signed.Body,signed.Signature,HashAlgorithmName.SHA256))throw new InvalidDataException("Neplatný podpis nastavenia.");
+                return Encoding.UTF8.GetString(signed.Body) switch{"VCK-CurrentDb-v2:on"=>true,"VCK-CurrentDb-v2:off"=>false,_=>throw new InvalidDataException("Neplatný typ nastavenia.")};
+            }
+        }
         // Explicit DEV password rotation; preserve the signing key and existing account history.
         internal void ChangeAdminPassword(string oldPassword,string newPassword,bool useDevDefault=false)
         {

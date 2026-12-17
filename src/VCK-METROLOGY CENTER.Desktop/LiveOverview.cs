@@ -2,6 +2,7 @@ using System.Text.Json;
 namespace CckMc.Desktop;
 internal sealed partial class MainWindow
 {
+    readonly string reportSession=Guid.NewGuid().ToString("N");
     string liveOverviewStatus="Aktuálne PC: zatiaľ bez doručených hlásení.";
     sealed record WorkstationReport(string Id,DateTimeOffset At,long Build,int Problems,OverviewData Overview,string? Session=null);
     string WorkstationId()
@@ -44,7 +45,7 @@ internal sealed partial class MainWindow
         var fresh=reports.Where(x=>FreshReport(x,now)).ToArray();
         int mismatches=fresh.Count(x=>!SameFullOverview(local,x.Overview)||x.Problems>0);
         return $"PC {id[..8]} • posledná kontrola {DateTime.Now:HH:mm:ss} • aktuálne hlásenia iných PC: {fresh.Length}, rozdiely/chyby: {mismatches}, staré hlásenia: {reports.Length-fresh.Length}, chyby čítania: {errors}, lokálne problémy: {problems}. "+
-            (fresh.Length==0?"Zhoda neoverená.":mismatches+errors+problems>0||reports.Length!=fresh.Length?"Zhoda nepotvrdená.":"Kontrolované dáta zodpovedajú doručeným hláseniam; priama cloudová kontrola je samostatná.");
+            (fresh.Length==0?"Zhoda neoverená.":mismatches+errors+problems>0||reports.Length!=fresh.Length?"Zhoda nepotvrdená.":"Kontrolované dáta zodpovedajú doručeným hláseniam OneDrive.");
     }
     async Task CompareLiveWorkstations()
     {

@@ -250,6 +250,11 @@ internal sealed partial class MainWindow
                 File.WriteAllText(AutoPublishFlag,RequireSyncFolder());
             }else if(File.Exists(AutoPublishFlag))File.Delete(AutoPublishFlag);
         };
+        Put(stack,Heading("Aktuálna spoločná DB bez hlavného PC (DEV)"));
+        Put(stack,Note(currentDbStatus));
+        Put(stack,ActionButton(!string.IsNullOrWhiteSpace(syncFolder)&&CurrentDbEnabled(syncFolder)?"Vypnúť aktuálnu DB pre všetky PC":"Zapnúť aktuálnu DB pre všetky PC",ConfigureCurrentDb));
+        Put(stack,ActionButton("Prevziať aktuálnu východiskovú DB",ChooseCurrentBaseline));
+        Put(stack,Note("Správca raz založí východiskovú revíziu na existujúcom PC. Potom každý oprávnený PC môže publikovať. Novšia nadväzujúca DB sa preberá iba pri bezpečnej zhode lokálneho stavu. Historické zálohy sú oddelené."));
         Put(stack,Heading("Aktuálnosť spoločnej evidencie"));
         if(!string.IsNullOrWhiteSpace(syncFolder))
         {
