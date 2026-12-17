@@ -126,7 +126,7 @@ internal sealed partial class MainWindow
     void AlertsPage(TableLayoutPanel stack)
     {
         Put(stack,Note("Sledované obdobie: "+alertWeeks+" týž. ("+alertWeeks*7+" dní). Zmena v Nastavenia → Upozornenia na kalibrácie."));
-        if(testMode||!File.Exists(Database)){Put(stack,Note("Nie sú dostupné údaje meradiel."));return;}
+
         using var terms=Terms();
         using var alerts=AlertData(terms,DateOnly.FromDateTime(DateTime.Today),alertWeeks);
         var choices=new[]{"Všetky upozornenia","Po termíne","Končí kalibrácia","Neurčený termín"};

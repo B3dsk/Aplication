@@ -255,19 +255,12 @@ internal sealed partial class MainWindow
     void RefreshSidebarCounts()
     {
         if(!quickTitle.Checked||!MenuFor(CurrentRole).QuickSummary)return;
-        if(testMode||!File.Exists(Database)){SetSidebarCounts(null,null,null,null);return;}
+
         try{
             using var terms=Terms();
             var active=terms.AsEnumerable().Where(r=>Convert.ToString(r["Metrologický stav"])!="retired").ToArray();
             using var alerts=AlertData(terms,DateOnly.FromDateTime(DateTime.Today),alertWeeks);
-            int? certificates=null;
-            if(CanOpen("Certifikáty")){
-                certificates=0;
-                if(AttachmentTableExists()){
-                    using var certs=Query("SELECT count(*) FROM local_attachment a JOIN instrument i ON i.id=a.instrument_id WHERE a.kind='certificate' AND "+Scope);
-                    certificates=Convert.ToInt32(certs.Rows[0][0]);
-                }
-            }
+            int? certificates=3;
             SetSidebarCounts(active.Length,alerts.AsEnumerable().Count(r=>r.Field<string>("Upozornenie")=="Po termíne"),alerts.AsEnumerable().Count(r=>r.Field<string>("Upozornenie")=="Končí kalibrácia"),alerts.AsEnumerable().Count(r=>r.Field<string>("Upozornenie")=="Neurčený termín"),certificates);
         }catch{SetSidebarCounts(null,null,null,null);}
     }

@@ -46,26 +46,15 @@ internal sealed partial class MainWindow
             {
                 case "Dashboard": Dashboard(stack);break;
                 case "Kalibrácie": CalibrationPage(stack);break;
-                case "Externé kalibrácie": ExternalCalibrationPage(stack);break;
-                case "Príjem / výdaj": ReceiptPage(stack);break;
-                case "Certifikáty": CertificatePage(stack);break;
-                case "Oddelenia": ReadPage(stack,"SELECT d.name AS 'Oddelenie',COUNT(i.id) AS 'Počet meradiel' FROM department d LEFT JOIN instrument i ON i.department_id=d.id GROUP BY d.id ORDER BY d.name","Prehľad priradenia meradiel.");break;
-                case "Audit trail": Put(stack,ActionButton("Späť do nastavení",()=>{Navigate("Nastavenia");return Task.CompletedTask;}));ReadPage(stack,"SELECT occurred_at AS 'Čas UTC',actor AS 'Používateľ',entity_type AS 'Typ',entity_key AS 'ID',action AS 'Operácia' FROM audit_log ORDER BY id DESC","Záznamy importu a zmien. Úplný audit bude rozšírený.");break;
-                case "Import / Export": Put(stack,ActionButton("Späť do nastavení",()=>{Navigate("Nastavenia");return Task.CompletedTask;}));ExcelPage(stack);break;
                 case "Upozornenia": AlertsPage(stack);break;
-                case "Nastavenia": SettingsPage(stack);break;
-                case "Nastavenia upozornení": AddAlertSettings(stack);Put(stack,ActionButton("Späť do nastavení",()=>{Navigate("Nastavenia");return Task.CompletedTask;}));break;
-                case "Editor dashboardu": DashboardEditor(stack);break;
-                case "Editor menu": MenuEditor(stack);break;
+                case "Nastavenia": AddZoomSettings(stack);break;
                 case "Admin zóna": AdminPage(stack);break;
-                case "Databáza": DataSettingsPage(stack);break;
-                case "Používatelia": UsersPage(stack);break;
-                case "Môj účet": MyAccountPage(stack);break;
+                default: DemoPage(stack);break;
             }
         }catch(Exception ex){Put(stack,Note("Chyba pri načítaní: "+ex.Message));}
         UiLanguage.Apply(surface);
         ApplyPageTypography(surface,BodyFont);
-        state.Text="Lokálny vývojový režim – "+page;
+        state.Text="DEMO • fiktívne údaje – "+page;
         surface.AutoScrollPosition=Point.Empty;
         ApplyCurrentTheme();
     }
@@ -105,7 +94,8 @@ internal sealed partial class MainWindow
     }
     DataTable Terms()
     {
-        var table=Query("SELECT i.asset_id AS 'ID',i.name AS 'Meradlo',d.name AS 'Oddelenie',i.last_calibration AS 'Posledná kalibrácia',i.interval_months AS 'Interval (mesiace)',i.metrological_state AS 'Metrologický stav' FROM instrument i JOIN department d ON d.id=i.department_id WHERE "+Scope+" ORDER BY i.asset_id");
+        var table=DemoRows();
+        table.Columns["Stav"]!.ColumnName="Metrologický stav";
         AddNextCalibration(table);
         AddDueStatus(table,"Metrologický stav");
         return table;
@@ -128,54 +118,7 @@ internal sealed partial class MainWindow
     }
     void Dashboard(TableLayoutPanel stack)
     {
-        var syncCard=WorkspaceCard();
-        Put(syncCard,Heading("Synchronizácia údajov"));
-        var configured=!string.IsNullOrWhiteSpace(syncFolder);
-        var available=configured&&Directory.Exists(syncFolder);
-        Put(syncCard,Note(!configured?"● Spoločné úložisko nie je nastavené.":available?"● OneDrive – lokálne dostupné, cloudová synchronizácia neoverená.":"● Spoločné úložisko nedostupné."));
-        if(available)
-        {
-            var backups=Path.Combine(syncFolder,"Backups");
-            var latest=Directory.Exists(backups)?new DirectoryInfo(backups).GetFiles("VCK-MC-*.db").OrderByDescending(f=>f.LastWriteTimeUtc).FirstOrDefault():null;
-            Put(syncCard,Note(latest==null?"Spoločná záloha zatiaľ nie je dostupná.":"Najnovšia lokálne dostupná záloha: "+latest.LastWriteTime.ToString("dd.MM.yyyy HH:mm:ss")));
-        }
-        var syncStatus=Note("Kontrola spoločnej zálohy každých 15 sekúnd.");
-        Put(syncCard,syncStatus);
-        var syncTimer=new System.Windows.Forms.Timer{Interval=15000};
-        void CheckSnapshot(){
-            if(busy||mirrorWorking||mailWorking||testMode)return;
-            try{
-                var latest=LatestSharedSnapshot();
-                syncStatus.Text=latest==null?"Spoločná záloha nie je dostupná.":"Dostupná záloha: "+latest.LastWriteTime.ToString("dd.MM.yyyy HH:mm:ss")+" — načítajte cez Obnoviť údaje.";
-            }catch(Exception){syncStatus.Text="Spoločné úložisko nedostupné.";}
-        }
-        syncTimer.Tick+=(s,e)=>CheckSnapshot();
-        syncCard.Disposed+=(s,e)=>syncTimer.Dispose();
-        if(!testMode)syncTimer.Start();
-        Put(syncCard,Note("Prehľad načítaný: "+DateTime.Now.ToString("dd.MM.yyyy HH:mm:ss")));
-        var syncActions=new FlowLayoutPanel{AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,WrapContents=true};
-        syncActions.Controls.Add(ActionButton("Obnoviť údaje",()=>{Navigate("Dashboard");return Task.CompletedTask;}));
-        if(IsAdmin)syncActions.Controls.Add(ActionButton("Správa synchronizácie",()=>{Navigate("Databáza");return Task.CompletedTask;}));
-        Put(syncCard,syncActions);
-        Put(stack,syncCard);
-        // Dashboard uses the authenticated account and its restricted role profile.
-        if(CurrentRole=="quality"){Put(stack,Note("Správa používateľských účtov."));Put(stack,ActionButton("Používatelia",()=>{Navigate("Používatelia");return Task.CompletedTask;}));return;}
         var profile=DashboardProfileFor(CurrentRole);
-        if(testMode||!File.Exists(Database))
-        {
-            var welcome=WorkspaceCard();
-            Put(welcome,Heading("Evidencia meradiel"));
-            Put(welcome,Note("Prvé spustenie – zatiaľ bez databázy. Načítajte existujúcu evidenciu."));
-            var actions=new FlowLayoutPanel{AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,WrapContents=true,Margin=new Padding(0,16,0,0)};
-            if(IsAdmin){
-                actions.Controls.Add(ActionButton("Načítať testovací Excel",Import));
-                actions.Controls.Add(ActionButton("Nastaviť zdroj údajov",()=>{Navigate("Databáza");return Task.CompletedTask;}));
-            }
-            if(profile.Actions&&CanWrite)actions.Controls.Add(ActionButton("+ Nové meradlo",NewInstrument));
-            if(actions.Controls.Count>0)Put(welcome,actions);
-            Put(stack,welcome);
-            return;
-        }
         using var data=Terms();
 
         if(profile.Summary)
@@ -207,9 +150,9 @@ internal sealed partial class MainWindow
         {
             var actionCard=WorkspaceCard();Put(actionCard,Heading("Rýchle akcie"));
             var actions=new FlowLayoutPanel{AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,WrapContents=true};
-            actions.Controls.Add(ActionButton("+ Nové meradlo",NewInstrument));
-            actions.Controls.Add(ActionButton("+ Nová kalibrácia",()=>NewCalibration()));
-            actions.Controls.Add(ActionButton("+ Priložiť certifikát",()=>UploadAttachment()));Put(actionCard,actions);Put(stack,actionCard);
+            foreach(var target in new[]{"Meradlá","Kalibrácie","Certifikáty"})
+                actions.Controls.Add(ActionButton(target,()=>{Navigate(target);return Task.CompletedTask;}));
+            Put(actionCard,actions);Put(stack,actionCard);
         }
         if(profile.Departments)
         {
@@ -241,9 +184,7 @@ internal sealed partial class MainWindow
     }
     void CalibrationPage(TableLayoutPanel stack)
     {
-        if(CanWrite)Put(stack,ActionButton("+ Nová kalibrácia",()=>NewCalibration()));
-        Put(stack,Note("Plán kalibrácií vypočítaný z posledného dátumu a intervalu."));
-        if(testMode||!File.Exists(Database)){Put(stack,Note("Najprv importujte testovaciu databázu."));return;}
+
         var data=Terms();data.DefaultView.Sort="[Nasledujúca kalibrácia] ASC";AddReadGrid(stack,data);
     }
     void ExcelPage(TableLayoutPanel stack)
@@ -273,7 +214,7 @@ internal sealed partial class MainWindow
     }
     void ShowInstrument(string asset)
     {
-        using var data=Query("SELECT i.asset_id AS 'ID',i.name AS 'Názov',i.manufacturer AS 'Výrobca',i.serial AS 'Sériové číslo',d.name AS 'Oddelenie',i.measurement_range AS 'Merací rozsah',i.purpose AS 'Účel použitia',i.responsible_person AS 'Zodpovedná osoba',i.last_calibration AS 'Posledná kalibrácia',i.interval_months AS 'Interval (mesiace)',i.metrological_state AS 'Metrologický stav' FROM instrument i JOIN department d ON d.id=i.department_id WHERE i.asset_id=$asset AND "+Scope,asset);
+        using var data=DemoRows(asset);
         if(data.Rows.Count==0)return;
         AddNextCalibration(data);
         using var dialog=new EntryDialog("Karta meradla",uiZoom,readOnly:true);
@@ -285,32 +226,10 @@ internal sealed partial class MainWindow
             dialog.TextField("detail"+index++,col.ColumnName,string.IsNullOrWhiteSpace(value)?"Neurčené":value);
         }
         dialog.Section("História kalibrácií");
-        using(var history=Query("SELECT c.calibration_date,c.result,coalesce(c.certificate_number,'') FROM calibration c JOIN instrument i ON i.id=c.instrument_id WHERE i.asset_id=$asset AND "+Scope+" ORDER BY c.calibration_date DESC,c.id DESC",asset)){
-            int n=0;foreach(DataRow r in history.Rows)dialog.ReadField("calhistory"+n++,Convert.ToString(r[0])??"",Convert.ToString(r[1])+" | "+Convert.ToString(r[2]));
-        }
-        dialog.Section("Akcie");
-        string? action=null;
-        if(CanWrite){
-        dialog.AddAction("Upraviť meradlo",()=>{action="edit";dialog.Close();});
-        dialog.AddAction("Nová kalibrácia",()=>{action="cal";dialog.Close();});
-        dialog.AddAction("Priložiť súbor",()=>{action="upload";dialog.Close();});}
-        dialog.AddAction("Certifikáty a prílohy",()=>{action="cert";dialog.Close();});
+        var row=data.Rows[0];
+        dialog.ReadField("calhistory",row["Posledná kalibrácia"].ToString()!,DemoResult(row));
+        if(HasCertificate(row))
+            dialog.AddAction("Certifikát",()=>DemoCertificate(row,dialog));
         dialog.ShowDialog(this);
-        if(action=="cert")BeginInvoke(new Action(async()=>{
-            try{
-                if(AttachmentTableExists()){
-                    using var files=Query("SELECT a.id,a.filename FROM local_attachment a JOIN instrument i ON i.id=a.instrument_id WHERE i.asset_id=$asset AND "+Scope+" ORDER BY a.id DESC",asset);
-                    if(files.Rows.Count==1&&string.Equals(Path.GetExtension(Convert.ToString(files.Rows[0][1])),".pdf",StringComparison.OrdinalIgnoreCase)){
-                        var file=ReadScopedAttachment(Convert.ToInt64(files.Rows[0][0]));
-                        await CertificatePreview.ShowAsync(this,file.Name,file.Bytes);return;
-                    }
-                }
-                certificateAssetFilter=asset;Navigate("Certifikáty");
-            }catch(Exception ex){UiLanguage.Message(this,ex.Message,"VCK-METROLOGY CENTER",MessageBoxButtons.OK,MessageBoxIcon.Error);}
-        }));
-        else if(action!=null)BeginInvoke(new Action(async()=>{
-            try{if(action=="edit")await EditInstrument(asset);else if(action=="cal")await NewCalibration(asset);else await UploadAttachment(asset);}
-            catch(Exception ex){UiLanguage.Message(this,ex.Message,"VCK-METROLOGY CENTER",MessageBoxButtons.OK,MessageBoxIcon.Error);}
-        }));
     }
 }

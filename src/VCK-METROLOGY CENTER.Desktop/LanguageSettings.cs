@@ -29,5 +29,5 @@ internal sealed partial class MainWindow
         };
         Put(card,languages);Put(stack,card);
     }
-    string SessionSubtitle()=>"v"+StartupBrand.Version+" DEV • "+currentUser.Name+" • "+UiLanguage.T(RoleName(CurrentRole));
+    string SessionSubtitle()=>"v"+StartupBrand.Version+" DEMO • "+currentUser.Name+" • "+UiLanguage.T(RoleName(CurrentRole));
 }
