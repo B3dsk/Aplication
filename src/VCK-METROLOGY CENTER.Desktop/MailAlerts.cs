@@ -92,21 +92,66 @@ internal sealed partial class MainWindow
             status.Text="Stav: "+mailStatus;state.Text="E-mailové nastavenia uložené.";
             return Task.CompletedTask;
         }));
-        Put(stack,ActionButton("Odoslať skúšobný e-mail",async()=>{
-            if(testMode||mailWorking)return;
-            var options=ReadOptions(true);
-            var password=pass.Text.Length>0?pass.Text:Environment.GetEnvironmentVariable("CCKMC_SMTP_PASSWORD")??"";
-            if(UiLanguage.Message(this,"Odoslať skúšobnú správu na: "+string.Join("; ",options.Recipients)+"?","VCK-METROLOGY CENTER",MessageBoxButtons.YesNo,MessageBoxIcon.Question)!=DialogResult.Yes)return;
+        var test=new Button{Text="Odoslať skúšobný e-mail",AutoSize=true,Padding=new Padding(14,8,14,8)};
+        StyleAction(test);
+        Put(stack,test);
+        test.Click+=async(_,_)=>{
+            const string caption="Skúšobný e-mail";
+            void Report(string result,MessageBoxIcon icon)
+            {
+                if(IsDisposed||Disposing)return;
+                if(!status.IsDisposed)status.Text="Stav: "+result;
+                UiLanguage.Message(this,result,caption,MessageBoxButtons.OK,icon);
+            }
+            if(testMode||busy||mailWorking){
+                Report(testMode?"Interný testovací režim blokuje odoslanie.":mailWorking?"Práve prebieha odosielanie.":"Aplikácia pracuje. Skúste to po dokončení operácie.",MessageBoxIcon.Information);
+                return;
+            }
             mailWorking=true;
+            test.Enabled=false;
+            bool accepted=false;
             try{
+                var options=ReadOptions(true);
+                var password=pass.Text.Length>0?pass.Text:Environment.GetEnvironmentVariable("CCKMC_SMTP_PASSWORD")??"";
+                if(options.User.Length>0&&password.Length==0)throw new InvalidDataException("Chýba SMTP heslo pre toto spustenie.");
+                if(UiLanguage.Message(this,"Odoslať skúšobnú správu na: "+string.Join("; ",options.Recipients)+"?",caption,MessageBoxButtons.YesNo,MessageBoxIcon.Question)!=DialogResult.Yes){
+                    status.Text="Test zrušený. Správa nebola odoslaná.";
+                    return;
+                }
+                test.Text="Odosielam…";
+                mailStatus="Čakám na odpoveď SMTP servera (limit 30 s).";
+                status.Text="Stav: "+mailStatus;
                 await SendMail(options,password,UiLanguage.T("VCK-METROLOGY CENTER – test upozornení"),UiLanguage.T("Toto je skúšobná správa bez údajov meradiel."));
-                mailStatus="SMTP server prijal skúšobnú správu.";
-                if(!status.IsDisposed)status.Text="Stav: "+mailStatus;
-            }catch(Exception ex){
-                mailStatus="Skúšobné odoslanie zlyhalo ("+ex.GetType().Name+").";
-                if(!status.IsDisposed)status.Text="Stav: "+mailStatus;
-            }finally{mailWorking=false;}
-        }));
+                accepted=true;
+                mailStatus="SMTP server prijal skúšobnú správu. Doručenie do schránky zatiaľ nie je potvrdené.";
+            }catch(InvalidDataException ex){mailStatus=ex.Message;}
+            catch(Exception ex){mailStatus=MailFailure(ex);}
+            finally{
+                mailWorking=false;
+                if(!test.IsDisposed){test.Enabled=true;test.Text=UiLanguage.T("Odoslať skúšobný e-mail");}
+            }
+            Report(mailStatus,accepted?MessageBoxIcon.Information:MessageBoxIcon.Warning);
+        };
+    }
+    static string MailFailure(Exception error)
+    {
+        // Never echo raw SMTP replies, account names or credentials.
+        for(Exception? e=error;e!=null;e=e.InnerException){
+            if(e is OperationCanceledException or TimeoutException)return "Časový limit uplynul. Odoslanie nie je potvrdené. Pred opakovaním skontrolujte schránku.";
+            if(e is System.Security.Authentication.AuthenticationException)return "Nepodarilo sa overiť TLS spojenie. Skontrolujte server a certifikát s IT.";
+            if(e is System.Net.Sockets.SocketException)return "Chyba sieťového spojenia. Skontrolujte SMTP server a port STARTTLS.";
+        }
+        if(error is SmtpFailedRecipientException)return "Server odmietol aspoň jedného príjemcu. Ostatní mohli správu dostať.";
+        if(error is SmtpException smtp){
+            var code=System.Text.RegularExpressions.Regex.Match(smtp.Message,@"[245]\.\d{1,3}\.\d{1,3}").Value;
+            var number=(int)smtp.StatusCode;
+            var label=number>0?"SMTP "+number:"SMTP";
+            if(code.Length>0)label+=" ("+code+")";
+            if(number is 530 or 535||code.StartsWith("5.7."))
+                return label+" – Skontrolujte prihlásenie a oprávnenie odosielať. IT môže overiť SMTP AUTH a požiadavku OAuth.";
+            return label+" – Odoslanie nie je potvrdené. Skontrolujte server, port STARTTLS a oprávnenia.";
+        }
+        return "Odoslanie nie je potvrdené ("+error.GetType().Name+").";
     }
     static async Task SendMail(MailOptions options,string password,string subject,string body)
     {
@@ -153,6 +198,9 @@ internal sealed partial class MainWindow
     static void VerifyMailSettings()
     {
         MailOptions.Default.Validate(false);
+        var failure=MailFailure(new SmtpException((SmtpStatusCode)535,"5.7.139 private@example.test"));
+        if(!failure.Contains("5.7.139")||failure.Contains("private")||!MailFailure(new OperationCanceledException()).Contains("limit"))
+            throw new InvalidOperationException("SMTP diagnostic regression");
         var example=new MailOptions(true,"smtp.example.test",587,"sender@example.test","recipient@example.test","","08:00");
         example.Validate(true);
         foreach(var invalid in new[]{example with{To="invalid"},example with{Port=465},example with{Time="99:00"},example with{To="a@example.test;a@example.test"}})
