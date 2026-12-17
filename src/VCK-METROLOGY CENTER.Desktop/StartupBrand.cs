@@ -124,7 +124,7 @@ internal sealed class LoginWindow : Form
         AutoScaleDimensions=new SizeF(96,96);
         AutoScaleMode=AutoScaleMode.Dpi;
         Font=body;
-        ClientSize=new Size(480,590);
+        ClientSize=new Size(480,560);
         BackColor=Color.White;
         ForeColor=Color.FromArgb(25,34,48);
         AutoScroll=true;
@@ -132,25 +132,32 @@ internal sealed class LoginWindow : Form
         FormBorderStyle=FormBorderStyle.FixedDialog;
         MaximizeBox=false;
         MinimizeBox=false;
-        var card=new TableLayoutPanel{Dock=DockStyle.Top,AutoSize=true,ColumnCount=1,RowCount=0,Margin=Padding.Empty};
+        var card=new TableLayoutPanel{Dock=DockStyle.Top,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,ColumnCount=1,RowCount=0,Margin=Padding.Empty};
         card.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
         Controls.Add(card);
         void Row(Control control,int top=0,int inset=28)
         {
             control.Margin=new Padding(inset,top,inset,0);
             control.Dock=DockStyle.Top;
-            control.TabIndex=card.RowCount;
+            int row=card.RowCount++;control.TabIndex=row;
             card.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            card.Controls.Add(control,0,card.RowCount++);
+            card.Controls.Add(control,0,row);
         }
-        Row(StartupBrand.Header(100),0,0);
-        Row(new Label{Text="Prihlásenie",Font=heading,AutoSize=true},20);
+        var banner=StartupBrand.Header(86);banner.MinimumSize=new Size(0,86);
+        Row(banner,0,0);
+        Row(new Label{Text="Prihlásenie",Font=heading,AutoSize=true},18);
         void Field(string caption,Control control){
             Row(new Label{Text=caption,AutoSize=true,ForeColor=Muted},10);
             if(control is TextBox input){
-                var frame=new Panel{Height=44,AutoSize=false,BackColor=Color.White,Padding=new Padding(12,0,12,0)};
-                frame.Controls.Add(input);input.Dock=DockStyle.None;input.Anchor=AnchorStyles.Left|AnchorStyles.Right;
-                void Place(){input.SetBounds(frame.Padding.Left,Math.Max(1,(frame.ClientSize.Height-input.PreferredHeight)/2),Math.Max(1,frame.ClientSize.Width-frame.Padding.Horizontal),input.PreferredHeight);frame.Invalidate();}
+                var frame=new Panel{Height=44,MinimumSize=new Size(0,44),AutoSize=false,BackColor=Color.White,Padding=new Padding(12,0,12,0)};
+                frame.Controls.Add(input);input.Dock=DockStyle.None;input.Anchor=AnchorStyles.None;
+                void Place(){
+                    var h=input.PreferredHeight;
+                    int minimum=h+Math.Max(12,(int)Math.Round(16*frame.DeviceDpi/96.0));
+                    if(frame.MinimumSize.Height<minimum)frame.MinimumSize=new Size(0,minimum);
+                    input.SetBounds(frame.Padding.Left,Math.Max(2,(frame.ClientSize.Height-h)/2),Math.Max(1,frame.ClientSize.Width-frame.Padding.Horizontal),h);
+                    frame.Invalidate();
+                }
                 frame.SizeChanged+=(_,_)=>Place();input.FontChanged+=(_,_)=>Place();
                 input.GotFocus+=(_,_)=>frame.Invalidate();input.LostFocus+=(_,_)=>frame.Invalidate();
                 frame.Paint+=(_,e)=>{if(frame.Width<2||frame.Height<2)return;e.Graphics.SmoothingMode=SmoothingMode.AntiAlias;using var p=RoundRect(frame.ClientRectangle,8*frame.DeviceDpi/96f);using var pen=new Pen(input.Focused?Accent:BorderColor);e.Graphics.DrawPath(pen,p);};
@@ -162,7 +169,7 @@ internal sealed class LoginWindow : Form
         Row(reveal,9);
 #if !VCK_DEMO
         Row(remember,6);
-        var divider=new Panel{Height=1,BackColor=BorderColor};Row(divider,12);
+        var divider=new Panel{Height=1,MinimumSize=new Size(0,1),BackColor=BorderColor};Row(divider,12);
         Row(connection,12);Row(libraryName,3);Row(mappingState,7);
         Row(reconnect,4);
         StyleButton(mapping,false);Row(mapping,12);
@@ -177,34 +184,38 @@ internal sealed class LoginWindow : Form
         language.Items.AddRange(["Slovenčina (SK)","English (EN)","Čeština (CZ)"]);
         language.SelectedIndex=UiLanguage.Current switch{"en"=>1,"cs"=>2,_=>0};
         Field("Jazyk",language);
-        card.Padding=new Padding(0,0,0,24);
+        card.Padding=new Padding(0,0,0,22);
         void Translate(){
             UiLanguage.Apply(this);
             name.AccessibleName=UiLanguage.T("Používateľské meno *");
             secret.AccessibleName=UiLanguage.T("Heslo *");
             language.AccessibleName=UiLanguage.T("Jazyk");
         }
+        void FitContent()
+        {
+            if(IsDisposed)return;
+            var area=Screen.FromControl(this).WorkingArea;
+            MinimumSize=Size.Empty;MaximumSize=Size.Empty;
+            int width=(int)Math.Round(480*DeviceDpi/96.0);
+            var maxClient=new Size(Math.Max(1,area.Width-(Width-ClientSize.Width)-24),
+                Math.Max(1,area.Height-(Height-ClientSize.Height)-24));
+            width=Math.Min(width,maxClient.Width);
+            ClientSize=new Size(width,Math.Min(ClientSize.Height,maxClient.Height));
+            card.PerformLayout();PerformLayout();
+            int desiredHeight=Math.Max(card.Height,card.GetPreferredSize(new Size(card.Width,0)).Height);
+            ClientSize=new Size(width,Math.Max(1,Math.Min(desiredHeight,maxClient.Height)));
+            card.PerformLayout();PerformLayout();
+            MinimumSize=MaximumSize=Size;
+            CenterToScreen();
+        }
         Translate();
         language.SelectedIndexChanged+=(_,_)=>{
             if(language.SelectedIndex<0)return;
-            try{UiLanguage.Change(new[]{"sk","en","cs"}[language.SelectedIndex]);Translate();}
+            try{UiLanguage.Change(new[]{"sk","en","cs"}[language.SelectedIndex]);Translate();if(Visible)FitContent();}
             catch(Exception ex){UiLanguage.Message(this,ex.Message,"VCK-METROLOGY CENTER",MessageBoxButtons.OK,MessageBoxIcon.Error);}
         };
-        Load+=(_,_)=>{
-            var area=Screen.FromControl(this).WorkingArea;
-            MinimumSize=Size.Empty;
-            MaximumSize=Size.Empty;
-#if VCK_DEMO
-            const int height=510;
-#else
-            const int height=670;
-#endif
-            var desired=SizeFromClientSize(new Size((int)Math.Round(480*DeviceDpi/96.0),(int)Math.Round(height*DeviceDpi/96.0)));
-            Size=new Size(Math.Min(desired.Width,Math.Max(1,area.Width-16)),Math.Min(desired.Height,Math.Max(1,area.Height-16)));
-            MinimumSize=MaximumSize=Size;
-            CenterToScreen();
-            ActiveControl=secret;
-        };
+        Load+=(_,_)=>{FitContent();ActiveControl=secret;};
+        Shown+=(_,_)=>{FitContent();ActiveControl=secret;};
         FormClosing+=(_,e)=>{
             if(DialogResult!=DialogResult.OK)return;
             var invalid=Username.Length==0?name:string.IsNullOrWhiteSpace(Password)?secret:null;
@@ -218,13 +229,15 @@ internal sealed class LoginWindow : Form
 
     static GraphicsPath RoundRect(Rectangle rect,float radius)
     {
-        var p=new GraphicsPath();float w=Math.Max(1,rect.Width-1),h=Math.Max(1,rect.Height-1),d=Math.Min(radius*2,Math.Min(w,h));
-        p.AddArc(0,0,d,d,180,90);p.AddArc(w-d,0,d,d,270,90);p.AddArc(w-d,h-d,d,d,0,90);p.AddArc(0,h-d,d,d,90,90);p.CloseFigure();return p;
+        var p=new GraphicsPath();float x=1,y=1,w=Math.Max(1,rect.Width-3),h=Math.Max(1,rect.Height-3),d=Math.Min(radius*2,Math.Min(w,h));
+        p.AddArc(x,y,d,d,180,90);p.AddArc(x+w-d,y,d,d,270,90);p.AddArc(x+w-d,y+h-d,d,d,0,90);p.AddArc(x,y+h-d,d,d,90,90);p.CloseFigure();return p;
     }
     static void StyleButton(Button button,bool primary)
     {
         button.FlatStyle=FlatStyle.Flat;button.UseVisualStyleBackColor=false;button.BackColor=primary?Accent:Color.White;
-        button.ForeColor=primary?Color.White:Color.FromArgb(25,34,48);button.FlatAppearance.BorderSize=primary?0:1;
+        button.ForeColor=primary?Color.White:Color.FromArgb(25,34,48);button.FlatAppearance.BorderSize=0;
+        button.MinimumSize=new Size(0,44);
+        if(!primary)button.Paint+=(_,e)=>{if(button.Width<4||button.Height<4)return;e.Graphics.SmoothingMode=SmoothingMode.AntiAlias;using var p=RoundRect(Rectangle.Inflate(button.ClientRectangle,-1,-1),8*button.DeviceDpi/96f);using var pen=new Pen(BorderColor);e.Graphics.DrawPath(pen,p);};
         button.FlatAppearance.BorderColor=BorderColor;button.FlatAppearance.MouseOverBackColor=primary?StartupBrand.Ink:Color.FromArgb(240,244,249);
         button.Cursor=Cursors.Hand;
         void Shape(){if(button.Width<2||button.Height<2)return;using var p=RoundRect(button.ClientRectangle,8*button.DeviceDpi/96f);var old=button.Region;button.Region=new Region(p);old?.Dispose();}
@@ -256,6 +269,11 @@ internal sealed class LoginWindow : Form
         if(!login.mappingState.Visible||login.libraryName.Text!="VCK-MC"||!login.mapping.Visible||login.mapping.Height<login.mapping.Font.Height||login.mapping.DialogResult!=DialogResult.Abort)throw new InvalidOperationException("SharePoint mapping button missing or clipped");
 #endif
         if(login.FormBorderStyle!=FormBorderStyle.FixedDialog||login.MinimumSize!=login.MaximumSize||login.MaximizeBox)throw new InvalidOperationException("Login window size lock");
+        foreach(var field in new[]{login.name,login.secret}){
+            if(field.Parent==null||field.Parent.Height<field.Height+8||field.Top<4||field.Bottom>field.Parent.Height-4)throw new InvalidOperationException("Login field frame clipped");
+        }
+        var layout=(TableLayoutPanel)login.Controls[0];
+        if(login.ClientSize.Height-layout.Height>Math.Max(12,login.DeviceDpi/4))throw new InvalidOperationException("Unused login window space");
         if(!login.secret.UseSystemPasswordChar||login.AcceptButton==null)throw new InvalidOperationException("Login defaults");
         login.secret.Text=" example ";
         login.reveal.Checked=true;
