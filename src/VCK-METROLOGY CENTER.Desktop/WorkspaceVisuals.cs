@@ -9,6 +9,10 @@ internal sealed partial class MainWindow
 
     static void BrandBand(TableLayoutPanel band,Label main,Label detail)
     {
+        // Use the approved Windows artwork, independently of the selected theme.
+        using var icon=System.Drawing.Icon.ExtractIcon(Application.ExecutablePath,0,128);
+        var logo=icon?.ToBitmap();
+        band.Disposed+=(_,_)=>logo?.Dispose();
         band.BackColor=Color.White;
         main.ForeColor=Navy;
         detail.ForeColor=Muted;
@@ -19,13 +23,12 @@ internal sealed partial class MainWindow
             var g=e.Graphics;
             using var rule=new Pen(p.Border);
             g.DrawLine(rule,0,band.Height-1,band.Width,band.Height-1);
-            // Engraved scale in the gutter, independent of title length.
-            int unit=Math.Max(1,band.Padding.Left/10);
-            using var mark=new Pen(p.Heading,Math.Max(1,unit/2));
-            for(int i=-4;i<=4;i++){
-                int y=band.Height/2+i*unit;
-                g.DrawLine(mark,3*unit,y,(i%4==0?8:6)*unit,y);
-            }
+            if(logo is null)return;
+            int gutter=band.Padding.Left;
+            int side=Math.Min(gutter*2/3,band.Height-8);
+            if(side<=0)return;
+            g.InterpolationMode=InterpolationMode.HighQualityBicubic;
+            g.DrawImage(logo,(gutter-side)/2,(band.Height-side)/2,side,side);
         };
     }
 

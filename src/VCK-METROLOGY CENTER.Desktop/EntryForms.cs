@@ -237,7 +237,7 @@ internal sealed partial class MainWindow
             Font=bodyFont;frame.Font=bodyFont;sections.Font=bodyFont;buttons.Font=bodyFont;
             heading.Font=headingFont;hint.Font=bodyFont;
             heading.Margin=new Padding(0,0,0,Px(4));hint.Margin=Padding.Empty;
-            banner.Padding=new Padding(Px(20),Px(14),Px(20),Px(14));
+            banner.Padding=new Padding(Px(72),Px(14),Px(20),Px(14));
             buttons.Padding=new Padding(Px(8));
             foreach(var group in groups){group.Font=bodyFont;group.Padding=new Padding(Px(20),Px(10),Px(20),Px(16));}
             foreach(var picture in calibrationPictures){int height=Px(picture.Tag is int h?h:104);picture.MinimumSize=new Size(0,height);picture.Height=height;}
