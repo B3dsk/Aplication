@@ -1,131 +1,70 @@
-name: Desktop build, test and DEV update
+name: Isolated management DEMO from build 184
 on:
   push:
-    branches: [main, demo/build-184]
+    branches: [demo/build-184]
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  group: desktop-${{ github.ref }}
+  group: management-demo-184
   cancel-in-progress: false
 jobs:
-  desktop:
+  demo:
     runs-on: windows-latest
-    outputs:
-      version: ${{ steps.version.outputs.value }}
     steps:
       - uses: actions/checkout@v4
-      - id: version
-        shell: pwsh
-        run: |
-          $version = ([xml](Get-Content -Raw src/Directory.Build.props)).Project.PropertyGroup.Version
-          if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'Expected major.minor.patch version' }
-          "value=$version" >> $env:GITHUB_OUTPUT
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
-      - run: dotnet run --project "src/VCK-METROLOGY CENTER.Import" --configuration Release -- self-test
-      - run: dotnet publish "src/VCK-METROLOGY CENTER.Desktop/VCK-METROLOGY CENTER.Desktop.csproj" -c Release -r win-x64 --self-contained true -p:PortableDesktop=true -o packages/DEV/VCK-MC/Source
-      - name: Bundle server only in the desktop-dev package
-        run: dotnet publish "src/VCK-METROLOGY CENTER.DevServer" -c Release -r win-x64 --self-contained true -o packages/DEV/VCK-MC/Source/DEV-Server
-      - name: Test packaged DEV server and launcher syntax
-        shell: powershell
-        run: |
-          & './packages/DEV/VCK-MC/Source/DEV-Server/VCK-METROLOGY CENTER.DevServer.exe' --self-test
-          if ($LASTEXITCODE -ne 0) { throw 'DEV server self-test failed' }
-          $cmd = Get-Content -Raw -LiteralPath 'Spustit_VCK-METROLOGY CENTER_DEV.cmd'
-          $body = ($cmd -split '(?m)^# CCKMC-START\r?\n',2)[1]
-          if (!$body) { throw 'Launcher script missing' }
-          [void][scriptblock]::Create($body)
-      - name: Publish isolated demo with sample certificates
+      - name: Publish only the isolated DEMO
         run: dotnet publish "src/VCK-METROLOGY CENTER.Desktop" -c Release -r win-x64 --self-contained true -p:PortableDesktop=true -p:ManagementDemo=true -o packages/DEMO/VCK-MC/Source
-      - name: Test both extracted Windows packages
+      - name: Test portable layout and DEMO calibration
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Path packages/DEV/VCK-MC/Source/Tools | Out-Null
-          Copy-Item -LiteralPath 'Spustit_VCK-METROLOGY CENTER_DEV.cmd' -Destination packages/DEV/VCK-MC/Source/Tools/
-          foreach ($kind in 'DEV','DEMO') {
-            $zip = "VCK-MC-$kind.zip"
-            [IO.Compression.ZipFile]::CreateFromDirectory("$PWD/packages/$kind","$PWD/$zip")
-            Expand-Archive -LiteralPath $zip -DestinationPath "Test $kind"
-            $root = Join-Path $PWD "Test $kind/VCK-MC"
-            if ((Get-ChildItem -LiteralPath $root -Force).Count -ne 2) { throw "Unexpected $kind layout" }
-            $items = @('VCK-MC.exe','Source/VCK-METROLOGY CENTER.dll','Source/hostfxr.dll','Source/schema.sql','Source/tessdata/slk.traineddata')
-            if ($kind -eq 'DEV') {
-              $items += 'Source/DEV-Server/VCK-METROLOGY CENTER.DevServer.exe','Source/Tools/Spustit_VCK-METROLOGY CENTER_DEV.cmd'
-            } else {
-              $items += 'Source/Certificates/DEMO-001.pdf'
-              if (Test-Path "$root/Source/DEV-Server") { throw 'Server in demo' }
-            }
-            foreach ($item in $items) {
-              if (!(Test-Path -LiteralPath (Join-Path $root $item) -PathType Leaf)) { throw "Missing $item" }
-            }
-            $p = Start-Process -FilePath "$root/VCK-MC.exe" -ArgumentList '--layout-self-test' -PassThru
-            if (!$p.WaitForExit(90000)) { $p.Kill(); throw "$kind desktop test timed out" }
-            if ($p.ExitCode -ne 0) {
-              if (Test-Path "$root/Source/layout-test-error.txt") { Get-Content "$root/Source/layout-test-error.txt" }
-              throw "$kind desktop test failed"
-            }
-            Get-FileHash $zip -Algorithm SHA256
+          $zip = "$PWD/VCK-MC-DEMO.zip"
+          [IO.Compression.ZipFile]::CreateFromDirectory("$PWD/packages/DEMO",$zip)
+          Expand-Archive -LiteralPath $zip -DestinationPath "Test DEMO"
+          $root = Join-Path $PWD "Test DEMO/VCK-MC"
+          if ((Get-ChildItem -LiteralPath $root -Force).Count -ne 2) { throw 'Unexpected portable layout' }
+          foreach ($item in @('VCK-MC.exe','Source/VCK-METROLOGY CENTER.dll','Source/hostfxr.dll','Source/schema.sql','Source/tessdata/slk.traineddata','Source/Certificates/DEMO-001.pdf','Source/Certificates/DEMO-002.pdf','Source/Certificates/DEMO-003.pdf')) {
+            if (!(Test-Path -LiteralPath (Join-Path $root $item) -PathType Leaf)) { throw "Missing $item" }
           }
-      - name: Test central accounts with two concurrent administrators over HTTPS
-        shell: pwsh
-        run: |
-          dotnet publish src/AccountServer -c Release -r win-x64 --self-contained true -o accounts
-          if ($LASTEXITCODE -ne 0) { throw 'Accounts build failed' }
-          python tests/accounts.py "$PWD/accounts/VCK-Accounts.exe"
-          if ($LASTEXITCODE -ne 0) { throw 'Accounts HTTPS test failed' }
-          Copy-Item docs/central-accounts.md accounts/
-          [IO.Compression.ZipFile]::CreateFromDirectory("$PWD/accounts","$PWD/VCK-MC-Accounts.zip")
+          if (Test-Path "$root/Source/DEV-Server") { throw 'Server in DEMO' }
+          $p = Start-Process -FilePath "$root/VCK-MC.exe" -ArgumentList '--layout-self-test' -PassThru
+          if (!$p.WaitForExit(90000)) { $p.Kill(); throw 'DEMO test timed out' }
+          if ($p.ExitCode -ne 0) {
+            if (Test-Path "$root/Source/layout-test-error.txt") { Get-Content "$root/Source/layout-test-error.txt" }
+            throw 'DEMO test failed'
+          }
+          Get-FileHash $zip -Algorithm SHA256
       - uses: actions/upload-artifact@v4
         with:
-          name: VCK-MC-win-x64
-          path: VCK-MC-*.zip
+          name: VCK-MC-DEMO-184
+          path: VCK-MC-DEMO.zip
           if-no-files-found: error
-  publish-dev:
-    needs: desktop
-    if: github.ref == 'refs/heads/main'
+  release-demo:
+    needs: demo
+    if: github.ref == 'refs/heads/demo/build-184'
     runs-on: ubuntu-latest
     permissions:
       contents: write
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
-      BUILD_SHA: ${{ github.sha }}
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: VCK-MC-win-x64
+          name: VCK-MC-DEMO-184
           path: dist
-      - name: Publish latest successful main build
+      - name: Publish dedicated DEMO only after tests pass
         shell: bash
         run: |
           set -euo pipefail
-          if [ "$(gh api "repos/$GH_REPO/git/ref/heads/main" --jq .object.sha)" != "$BUILD_SHA" ]; then
-            echo "Newer main commit exists; skipping stale build."
-            exit 0
-          fi
           unzip -tq dist/VCK-MC-DEMO.zip
-          unzip -q dist/VCK-MC-DEV.zip
-          # Keep the existing DEV launcher entry point; no duplicate legacy EXE.
-          (cd VCK-MC && mv VCK-MC.exe "VCK-METROLOGY CENTER.exe" && zip -qr ../dist/VCK-MC-win-x64.zip .)
-          unzip -tq dist/VCK-MC-win-x64.zip
-          test "$(unzip -Z1 dist/VCK-MC-win-x64.zip | grep -Ei '^[^/]+\.exe$')" = "VCK-METROLOGY CENTER.exe"
-          if unzip -Z1 dist/VCK-MC-win-x64.zip | grep -Ei '(^|/)CCK-MC\.exe$'; then
-            echo "Legacy duplicate EXE in package"; exit 1
-          fi
-          sha256sum dist/*.zip
-          version="${{ needs.desktop.outputs.version }}"
-          notes="VCK Desktop v$version build $GITHUB_RUN_NUMBER. Development only. Optional read-only LAN server uses unencrypted HTTP. Development build from commit $BUILD_SHA. Build and synthetic self-test passed. Not validated for production; anonymized test data only. Web module paused."
-          if gh release view desktop-dev >/dev/null 2>&1; then
-            test "$(gh release view desktop-dev --json isDraft,isPrerelease --jq '.isDraft == false and .isPrerelease == true')" = true
-            # Keep the approved management demo until explicitly refreshed.
-            gh release upload desktop-dev dist/VCK-MC-DEV.zip dist/VCK-MC-Accounts.zip dist/VCK-MC-win-x64.zip --clobber
-            # Retire the duplicate legacy download only after the current asset is uploaded.
-            if gh release view desktop-dev --json assets --jq '.assets[].name' | grep -Fxq 'CCK-MC-win-x64.zip'; then
-              gh release delete-asset desktop-dev CCK-MC-win-x64.zip --yes
-            fi
-            gh release edit desktop-dev --title "VCK-METROLOGY CENTER – Desktop DEV v$version" --notes "$notes" --prerelease
+          (cd dist && sha256sum VCK-MC-DEMO.zip > VCK-MC-DEMO.sha256)
+          tag=management-demo-184
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" dist/VCK-MC-DEMO.zip dist/VCK-MC-DEMO.sha256 --clobber
           else
-            gh release create desktop-dev dist/*.zip --target "$BUILD_SHA" --title "VCK-METROLOGY CENTER – Desktop DEV v$version" --notes "$notes" --prerelease
+            gh release create "$tag" dist/VCK-MC-DEMO.zip dist/VCK-MC-DEMO.sha256 --target "$GITHUB_SHA" --prerelease --title "VCK-MC DEMO – based on Build 184" --notes "Standalone Windows demonstration only. Synthetic instruments, sample PDFs and calibration walkthrough. No production database, synchronization or approved calibration output."
           fi
