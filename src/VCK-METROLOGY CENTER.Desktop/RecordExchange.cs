@@ -203,7 +203,7 @@ internal static partial class LocalRecords
         foreach(var (asset,hash) in missing)TrackFile(db,tx,asset,hash);
         tx.Commit();
     }
-    internal static ExchangeResult SyncChanges(string path,string shared,string role,string department,ISet<string>? affected=null)
+    internal static ExchangeResult SyncChanges(string path,string shared,string role,string department,ISet<string>? affected=null,ISet<string>? sharedDeleted=null,ICollection<string>? diagnostics=null)
     {
         bool publish=role is "admin" or "workshop";
         if(!publish&&(role!="department"||string.IsNullOrWhiteSpace(department)))return default;
@@ -215,6 +215,10 @@ internal static partial class LocalRecords
         using var db=Open(path);
         int imported=0,errors=0,conflicts=0;
         var deleted=DeletedAssets(db);
+        var existing=new HashSet<string>(StringComparer.Ordinal);
+        using(var c=Cmd(db,null,"SELECT asset_id FROM instrument"))using(var r=c.ExecuteReader())while(r.Read())existing.Add(Key(r.GetString(0)));
+        var historical=new HashSet<string>(StringComparer.Ordinal);
+        void Detail(string message){if(diagnostics!=null&&diagnostics.Count<100)diagnostics.Add(message);}
         var seen=new HashSet<string>();
         var outgoing=new List<(string Hash,byte[] Data)>();
         using(var c=Cmd(db,null,"SELECT digest,outgoing,payload FROM dev_changes"))
@@ -245,10 +249,12 @@ internal static partial class LocalRecords
                 if(change?.Target==null||new object?[]{change.Edit,change.Calibration,change.Document,change.Revoke}.Count(x=>x!=null)!=1)
                     throw new InvalidDataException();
                 if(!publish&&change.Target.Department!=department)continue;
-                if(deleted.Contains(Key(change.Target.Asset)))continue;
+                var asset=Key(change.Target.Asset);
+                if(deleted.Contains(asset)||(sharedDeleted?.Contains(asset)==true&&!existing.Contains(asset))){historical.Add(asset);continue;}
                 changes.Add((hash,change));
             }catch(Exception){errors++;}
         }
+        if(historical.Count>0)Detail("Historické zmeny vynechané pre evidované odstránenie (bez mazania): "+string.Join(", ",historical.Order().Take(100)));
         // Resolve parent revisions first, regardless of OneDrive delivery order.
         var forks=changes.Where(x=>x.Item.Edit!=null)
             .GroupBy(x=>(x.Item.Target,x.Item.Edit!.Before.Revision)).Where(g=>g.Count()>1).Select(g=>g.Key).ToHashSet();
@@ -267,29 +273,29 @@ internal static partial class LocalRecords
                         bytes=Verified(ExchangePath(folder,file.Hash+".bin",false),file.Hash,MaxAttachment);
                     }
                     using var tx=db.BeginTransaction();
-                    if(Identify(db,tx,asset)!=change.Target)throw new InvalidOperationException();
+                    if(Identify(db,tx,asset)!=change.Target)throw new InvalidOperationException("Identita meradla (oddelenie alebo sériové číslo) sa nezhoduje.");
                     if(change.Edit is {} edit){
-                        if(forks.Contains((change.Target,edit.Before.Revision)))throw new InvalidOperationException();
+                        if(forks.Contains((change.Target,edit.Before.Revision)))throw new InvalidOperationException("Súbežné úpravy rovnakého meradla.");
                         if(ReadProfile(db,tx,asset).Revision!=edit.Before.Revision){
                             deferred.Add((hash,change));continue;
                         }
                         ApplyEdit(db,tx,asset,edit,true);
                     }else if(change.Calibration is {} cal){
-                        if(cal.Asset!=asset||dates.Contains((change.Target,cal.Date)))throw new InvalidOperationException();
+                        if(cal.Asset!=asset||dates.Contains((change.Target,cal.Date)))throw new InvalidOperationException("Rozdielna identita alebo súbežné kalibrácie.");
                         using var c=Cmd(db,tx,"SELECT COUNT(*) FROM calibration c JOIN instrument i ON i.id=c.instrument_id WHERE i.asset_id=$a AND c.calibration_date=$d",
                             ("$a",asset),("$d",cal.Date.ToString("yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture)));
-                        if(Convert.ToInt64(c.ExecuteScalar())!=0)throw new InvalidOperationException();
+                        if(Convert.ToInt64(c.ExecuteScalar())!=0)throw new InvalidOperationException("Kalibrácia s týmto dátumom už existuje.");
                         StoreCalibration(db,tx,cal,true);
                     }else if(change.Revoke is {} revoke)ApplyRevocation(db,tx,asset,revoke,true);
                     else ImportFile(db,tx,asset,change.Document!,bytes!);
                     Track(db,tx,change,true,hash);
                     tx.Commit();imported++;
-                }catch(InvalidOperationException){conflicts++;affected?.Add(change.Target.Asset);}
-                catch(Exception){errors++;affected?.Add(change.Target.Asset);}
+                }catch(InvalidOperationException ex){conflicts++;affected?.Add(change.Target.Asset);Detail(change.Target.Asset+": "+ex.Message);}
+                catch(Exception ex){errors++;affected?.Add(change.Target.Asset);Detail(change.Target.Asset+": "+ex.GetType().Name+" – "+ex.Message);}
             }
             if(deferred.Count==pending.Count){
                 conflicts+=deferred.Count;
-                foreach(var entry in deferred)affected?.Add(entry.Item.Target.Asset);
+                foreach(var entry in deferred){affected?.Add(entry.Item.Target.Asset);Detail(entry.Item.Target.Asset+": čaká na predchádzajúcu revíziu úpravy.");}
                 break;
             }
             pending=deferred.ToList();

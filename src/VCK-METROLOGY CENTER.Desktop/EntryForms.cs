@@ -51,7 +51,7 @@ internal sealed partial class MainWindow
                 var deleted=new HashSet<string>();
                 var baseline=await Task.Run(()=>LocalRecords.SyncImportedCatalogue(path,folder,role,department,affected,deleted));
                 var result=File.Exists(path)?await Task.Run(()=>LocalRecords.SyncNewInstruments(path,folder,role,department,deleted,affected)):default;
-                var updates=extended?await Task.Run(()=>LocalRecords.SyncChanges(path,folder,role,department,affected)):default;
+                var updates=extended?await Task.Run(()=>LocalRecords.SyncChanges(path,folder,role,department,affected,deleted,details)):default;
                 var receiptNumbers=new HashSet<string>();
                 var receipts=extended&&CanWrite?await Task.Run(()=>LocalRecords.SyncReceipts(path,folder,role,receiptNumbers)):default;
                 problems+=baseline.Errors+baseline.Conflicts+result.Errors+result.Conflicts+updates.Errors+updates.Conflicts+receipts.Errors+receipts.Conflicts;

@@ -46,6 +46,20 @@ internal static partial class LocalRecords
             if(SyncChanges(path,shared,"admin","")!=default ||
                SyncReceipts(path,shared,"admin",new HashSet<string>())!=default)
                 throw new Exception("Stale records replayed");
+            // A second PC with no local deletion audit must honor shared deletion evidence
+            // for absent assets, without suppressing unknown or still-existing assets.
+            var clean=Path.Combine(dir,"clean-delete.db");
+            var sharedDeleted=new HashSet<string>();
+            SyncImportedCatalogue(path,shared,"admin","");
+            SyncImportedCatalogue(clean,shared,"admin","",null,sharedDeleted);
+            SyncNewInstruments(clean,shared,"admin","",sharedDeleted);
+            var diagnostics=new List<string>();
+            if(!sharedDeleted.Contains("A")||SyncChanges(clean,shared,"admin","",null,sharedDeleted,diagnostics)!=default||!diagnostics.Any(s=>s.Contains("Historické zmeny")))
+                throw new Exception("Shared deletion evidence not honored for missing asset");
+            if(SyncChanges(clean,shared,"admin","").Conflicts==0)throw new Exception("Missing asset silently suppressed without deletion evidence");
+            AddInstrument(clean,input with{Asset="A"});
+            SyncChanges(clean,shared,"admin","",null,sharedDeleted);
+            if(!DeleteCandidates(clean).Any(x=>x.Asset=="A"))throw new Exception("Live asset automatically deleted");
             using var conn=Open(path);
             using var verify=Cmd(conn,null,"""
                 SELECT NOT EXISTS(SELECT 1 FROM calibration) AND NOT EXISTS(SELECT 1 FROM local_attachment)
