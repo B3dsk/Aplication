@@ -16,6 +16,26 @@ internal static class CalibrationInstrumentArt
             return new Bitmap(original);
         }catch(Exception ex) when(ex is IOException or UnauthorizedAccessException or ArgumentException or System.Runtime.InteropServices.ExternalException or OutOfMemoryException or NotSupportedException){return null;}
     }
+    internal static void VerifyPhotoRendering()
+    {
+        var path=Path.Combine(Path.GetTempPath(),"vck-photo-"+Guid.NewGuid().ToString("N")+".png");
+        try{
+            using(var source=new Bitmap(240,120)){
+                using(var canvas=Graphics.FromImage(source))canvas.Clear(Color.Navy);
+                source.Save(path,System.Drawing.Imaging.ImageFormat.Png);
+            }
+            using var loaded=LoadPhoto(path);
+            if(loaded==null||loaded.Width!=240||loaded.Height!=120)throw new InvalidOperationException("Calibration photo decode regression");
+            foreach(var micrometer in new[]{false,true}){
+                using var result=new Bitmap(500,180);
+                using(var canvas=Graphics.FromImage(result))DrawPhoto(canvas,new Rectangle(0,0,500,180),loaded,"Synthetic test",SystemFonts.DefaultFont,micrometer);
+                if(result.GetPixel(250,60).B<80||result.GetPixel(250,60).R>40)throw new InvalidOperationException("Calibration photo rendering regression");
+            }
+            File.Delete(path);
+            using var missing=LoadPhoto(path);
+            if(missing!=null)throw new InvalidOperationException("Missing photo regression");
+        }finally{if(File.Exists(path))File.Delete(path);}
+    }
     internal static void DrawPhoto(Graphics g,Rectangle bounds,Bitmap? photo,string caption,Font font,bool micrometer)
     {
         if(bounds.Width<20||bounds.Height<20)return;

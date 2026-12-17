@@ -239,7 +239,7 @@ internal sealed partial class MainWindow
             banner.Padding=new Padding(Px(20),Px(14),Px(20),Px(14));
             buttons.Padding=new Padding(Px(8));
             foreach(var group in groups){group.Font=bodyFont;group.Padding=new Padding(Px(20),Px(10),Px(20),Px(16));}
-            foreach(var picture in calibrationPictures){picture.MinimumSize=new Size(0,Px(104));picture.Height=Px(104);}
+            foreach(var picture in calibrationPictures){int height=Px(picture.Tag is int h?h:104);picture.MinimumSize=new Size(0,height);picture.Height=height;}
             foreach(var label in labels){label.Font=labelFont;label.Margin=new Padding(0,Px(10),0,Px(5));}
             foreach(var input in values.Values)
             {
@@ -356,6 +356,7 @@ internal sealed partial class MainWindow
             var picture=new Panel{Height=Px(104),MinimumSize=new Size(0,Px(104)),BackColor=Color.FromArgb(245,248,251),AccessibleName=description};
 #if !VCK_DEMO
             if(photoPath!=null){
+                picture.Tag=160;picture.MinimumSize=new Size(0,Px(160));picture.Height=Px(160);
                 // Decode once; no open image file lock or network request while painting.
                 var photo=CalibrationInstrumentArt.LoadPhoto(photoPath);
                 picture.Paint+=(_,e)=>CalibrationInstrumentArt.DrawPhoto(e.Graphics,picture.ClientRectangle,photo,description,picture.Font,micrometer);
