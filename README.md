@@ -3,6 +3,10 @@ Vývojový projekt v0.1 DEV. Aktívny smer: natívna desktopová aplikácia Wind
 
 Žiadne reálne firemné údaje ani prihlasovacie údaje do repozitára. Projekt nie je validovaný na prevádzku. Spúšťač používa vývojový kanál desktop-dev; úspešné zostavenia main ho automaticky aktualizujú.
 
+## Centrálne účty DEV
+
+[Server účtov](https://github.com/B3dsk/Aplication/releases/download/desktop-dev/VCK-MC-Accounts.zip) · [Nastavenie HTTPS a pripojenie počítačov](docs/central-accounts.md)
+
 ## Windows x64
 
 [Stiahnuť DEV](https://github.com/B3dsk/Aplication/releases/download/desktop-dev/VCK-MC-DEV.zip) · [Stiahnuť DEMO](https://github.com/B3dsk/Aplication/releases/download/desktop-dev/VCK-MC-DEMO.zip)

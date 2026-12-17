@@ -6,7 +6,9 @@ namespace CckMc.Desktop;
 internal sealed record AppUser(string Name,string Role,string Department,bool Active);
 internal sealed partial class AccountStore(string path)
 {
+#if !ACCOUNT_SERVER
     internal static string DefaultPath=>Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),StartupBrand.DataFolder,"data","accounts.db");
+#endif
     const int Iterations=600000;
     static string Key(string value)=>value.Trim().Normalize().ToUpperInvariant();
     SqliteConnection Open(bool create=false,string? alternate=null)
@@ -125,6 +127,7 @@ internal sealed partial class AccountStore(string path)
         if(Find(db,tx,actor)!=u)throw new UnauthorizedAccessException("Účet sa zmenil.");
         ReplaceSecret(db,tx,u,newSecret);Audit(db,tx,actor,"change_password",u,u);tx.Commit();
     }
+#if !ACCOUNT_SERVER
     internal static void Verify()
     {
         var dir=Path.Combine(Path.GetTempPath(),"cckmc-account-test-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(dir);
@@ -157,4 +160,5 @@ internal sealed partial class AccountStore(string path)
             if(s.Authenticate("DemoAdmin","New admin test phrase")==null)throw new Exception("Password change regression.");
         }finally{Directory.Delete(dir,true);}
     }
+#endif
 }

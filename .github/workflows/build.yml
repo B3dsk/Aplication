@@ -68,6 +68,15 @@ jobs:
             }
             Get-FileHash $zip -Algorithm SHA256
           }
+      - name: Test central accounts with two concurrent administrators over HTTPS
+        shell: pwsh
+        run: |
+          dotnet publish src/AccountServer -c Release -r win-x64 --self-contained true -o accounts
+          if ($LASTEXITCODE -ne 0) { throw 'Accounts build failed' }
+          python tests/accounts.py "$PWD/accounts/VCK-Accounts.exe"
+          if ($LASTEXITCODE -ne 0) { throw 'Accounts HTTPS test failed' }
+          Copy-Item docs/central-accounts.md accounts/
+          [IO.Compression.ZipFile]::CreateFromDirectory("$PWD/accounts","$PWD/VCK-MC-Accounts.zip")
       - uses: actions/upload-artifact@v4
         with:
           name: VCK-MC-win-x64
@@ -108,7 +117,7 @@ jobs:
           if gh release view desktop-dev >/dev/null 2>&1; then
             test "$(gh release view desktop-dev --json isDraft,isPrerelease --jq '.isDraft == false and .isPrerelease == true')" = true
             # Keep the approved management demo until explicitly refreshed.
-            gh release upload desktop-dev dist/VCK-MC-DEV.zip dist/*-win-x64.zip --clobber
+            gh release upload desktop-dev dist/VCK-MC-DEV.zip dist/VCK-MC-Accounts.zip dist/*-win-x64.zip --clobber
             gh release edit desktop-dev --title "VCK-METROLOGY CENTER – Desktop DEV v$version" --notes "$notes" --prerelease
           else
             gh release create desktop-dev dist/*.zip --target "$BUILD_SHA" --title "VCK-METROLOGY CENTER – Desktop DEV v$version" --notes "$notes" --prerelease
