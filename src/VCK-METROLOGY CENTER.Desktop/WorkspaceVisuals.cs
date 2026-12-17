@@ -3,40 +3,30 @@ using System.Drawing.Drawing2D;
 namespace CckMc.Desktop;
 internal sealed partial class MainWindow
 {
-    static Color NavigationBase=>DesktopThemes.IsClassic?StartupBrand.Ink:DesktopThemes.Current.Side;
-    static Color NavigationHover=>DesktopThemes.IsClassic?Color.FromArgb(29,57,102):DesktopThemes.Current.Selection;
-    static Color NavigationCaption=>DesktopThemes.IsClassic?Color.FromArgb(153,201,245):DesktopThemes.Current.Muted;
+    static Color NavigationBase=>DesktopThemes.IsClassic?Color.FromArgb(16,29,49):DesktopThemes.Current.Side;
+    static Color NavigationHover=>DesktopThemes.IsClassic?Color.FromArgb(34,53,79):DesktopThemes.Current.Selection;
+    static Color NavigationCaption=>DesktopThemes.IsClassic?Color.FromArgb(160,182,211):DesktopThemes.Current.Muted;
 
     static void BrandBand(TableLayoutPanel band,Label main,Label detail)
     {
+        band.BackColor=Color.White;
+        main.ForeColor=Navy;
+        detail.ForeColor=Muted;
         main.BackColor=detail.BackColor=Color.Transparent;
-        band.SizeChanged+=(_,_)=>band.Invalidate(true);
+        band.SizeChanged+=(_,_)=>band.Invalidate();
         band.Paint+=(_,e)=>{
-            int w=band.ClientSize.Width,h=band.ClientSize.Height;
-            if(w<2||h<2)return;
+            var p=DesktopThemes.Current;
             var g=e.Graphics;
-            var state=g.Save();
-            var accent=DesktopThemes.IsClassic?StartupBrand.Blue:DesktopThemes.Current.Accent;
-            using var brush=new LinearGradientBrush(band.ClientRectangle,StartupBrand.Ink,accent,0f);
-            g.FillRectangle(brush,band.ClientRectangle);
-            g.SmoothingMode=SmoothingMode.AntiAlias;
-            int edge=Math.Max(main.Right,detail.Right);
-            if(w-edge>h*1.6){
-                g.TranslateTransform(w-h*.74f,h*.77f);
-                g.ScaleTransform(h/100f,h/100f);
-                using var tick=new Pen(Color.FromArgb(145,198,231,255),1.6f);
-                for(int i=0;i<60;i++){
-                    g.DrawLine(tick,51,0,i%5==0?66:58,0);
-                    g.RotateTransform(6);
-                }
-                using var pointer=new Pen(Color.FromArgb(89,233,222),3);
-                g.DrawLine(pointer,0,0,-34,-27);
-                g.FillEllipse(Brushes.White,-4,-4,8,8);
+            using var rule=new Pen(p.Border);
+            g.DrawLine(rule,0,band.Height-1,band.Width,band.Height-1);
+            // Engraved scale in the gutter, independent of title length.
+            int unit=Math.Max(1,band.Padding.Left/10);
+            using var mark=new Pen(p.Heading,Math.Max(1,unit/2));
+            for(int i=-4;i<=4;i++){
+                int y=band.Height/2+i*unit;
+                g.DrawLine(mark,3*unit,y,(i%4==0?8:6)*unit,y);
             }
-            g.Restore(state);
         };
-        main.SizeChanged+=(_,_)=>band.Invalidate(true);
-        detail.SizeChanged+=(_,_)=>band.Invalidate(true);
     }
 
     // Only mutually exclusive deadline states are shown on this scale.

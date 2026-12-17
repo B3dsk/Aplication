@@ -177,6 +177,7 @@ internal sealed partial class MainWindow
             save.Paint+=(_,e)=>DrawNavigationIcon(e.Graphics,save,"confirm");
             cancel.Paint+=(_,e)=>DrawNavigationIcon(e.Graphics,cancel,"dismiss");
             buttons.Controls.Add(save);buttons.Controls.Add(cancel);
+            StyleAction(save);StyleAction(cancel);
             actionButtons.Add(save);actionButtons.Add(cancel);
             frame.Controls.Add(banner,0,0);frame.Controls.Add(sections,0,1);frame.Controls.Add(buttons,0,2);
             Controls.Add(frame);

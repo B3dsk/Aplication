@@ -19,13 +19,38 @@ internal sealed partial class MainWindow
         Put(intro,Heading("Calibration Engine – odborný náhľad DEV"));
         Put(intro,Note("Výlučne fiktívne meradlá. Pracovné kroky a výpočty na odborné posúdenie. Nejde o schválený kalibračný postup. Nácvik nemení evidenciu, kalibračné termíny, certifikáty ani SharePoint."));
         Put(stack,intro);
-        var methods=WorkspaceCard();Put(methods,Heading("Druhy meradiel"));
-        Put(methods,ActionButton("Posuvné meradlá – ukážka",()=>StartExampleCalibration(false)));
-        Put(methods,ActionButton("Strmeňové mikrometre – ukážka",()=>StartExampleCalibration(true)));
-        Put(methods,ActionButton("Načítať lokálny pracovný postup JSON",LoadCalibrationReview));
+        Put(stack,Heading("Druhy meradiel"));
+        var methods=MetricGrid();
+        methods.RowCount=1;
+        methods.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        void AddMethod(bool micrometer,string code,string name,string ranges)
+        {
+            var tile=WorkspaceCard();
+            tile.Dock=DockStyle.Fill;
+            tile.Margin=new Padding(0,0,12,4);
+            var image=CalibrationInstrumentArt.LoadEmbeddedPhoto(micrometer);
+            var preview=new PictureBox{
+                Image=image,SizeMode=PictureBoxSizeMode.Zoom,Height=LogicalToDeviceUnits(124),
+                Margin=new Padding(0,0,0,12),AccessibleName=name,TabStop=false
+            };
+            preview.Disposed+=(_,_)=>image.Dispose();
+            Put(tile,preview);
+            Put(tile,Heading(code+"   "+name));
+            Put(tile,Note(ranges+" mm"));
+            var start=ActionButton("Začať nácvik",()=>StartExampleCalibration(micrometer));
+            start.AccessibleName=start.Text+" – "+name;
+            start.BackColor=Navy;
+            start.ForeColor=Color.White;
+            Put(tile,start);
+            methods.Controls.Add(tile,micrometer?1:0,0);
+        }
+        AddMethod(false,"P-11","Posuvné meradlo","0–150  /  0–300");
+        AddMethod(true,"P-12","Strmeňový mikrometer","0–25  /  25–50  /  50–75  /  75–100");
         Put(stack,methods);
+        FitDashboardMetrics(methods,340);
+        Put(stack,ActionButton("Načítať lokálny pracovný postup JSON",LoadCalibrationReview));
         var refs=WorkspaceCard();Put(refs,Heading("Etalóny – fiktívny katalóg"));
-        Put(refs,Note("DEMO-BLOCKS: koncové mierky | DEMO-BALL: guľôčka | DEMO-FLAT: rovinná mierka | DEMO-FORCE: silomer | DEMO-ROLLER: valček | DEMO-STEP: stupňová mierka."));
+        Put(refs,Note("DEMO-BLOCKS: koncové mierky | DEMO-BALL: guľôčka\r\nDEMO-FLAT: rovinná mierka | DEMO-FORCE: silomer\r\nDEMO-ROLLER: valček | DEMO-STEP: stupňová mierka."));
         Put(refs,Note("Simulovaná platnosť: tieto položky sú určené výlučne na nácvik. Reálna evidencia, korekcie a certifikáty ešte nie sú zavedené."));
         Put(stack,refs);
         var history=WorkspaceCard();Put(history,Heading("Lokálne záznamy nácviku"));

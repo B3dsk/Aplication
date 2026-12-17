@@ -87,8 +87,8 @@ internal sealed partial class MainWindow
     }
     void ApplyPageTypography(Control control,Font body)
     {
-        if(control is Label pageLabel&&Equals(pageLabel.Tag,"page-heading"))control.Font=MakeFont(BodyPoints(uiZoom)*1.75f,FontStyle.Bold);
-        else if(control is Label label&&label.Tag is string tag&&tag=="heading")control.Font=MakeFont(BodyPoints(uiZoom)*1.35f,FontStyle.Bold);
+        if(control is Label pageLabel&&Equals(pageLabel.Tag,"page-heading"))control.Font=MakeFont(BodyPoints(uiZoom)*1.6f,FontStyle.Bold);
+        else if(control is Label label&&label.Tag is string tag&&tag=="heading")control.Font=MakeFont(BodyPoints(uiZoom)*1.15f,FontStyle.Bold);
         else if(control is Label metric&&metric.Tag is string metricTag&&metricTag=="metric")control.Font=MakeFont(BodyPoints(uiZoom)*1.9f,FontStyle.Bold);
         else control.Font=body;
         if(control is DataGridView view)StyleGrid(view,body);
@@ -105,7 +105,7 @@ internal sealed partial class MainWindow
     Label Note(string text)=>new(){Text=text,AutoSize=true,ForeColor=Muted,MaximumSize=new Size(Math.Max(200,content.ClientSize.Width-65),0),Margin=new Padding(0,0,0,12)};
     Button ActionButton(string text,Func<Task> action)
     {
-        var b=new Button{Text=text,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,Padding=new Padding(10,7,10,7),Margin=new Padding(0,0,8,8)};
+        var b=new Button{Text=text,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,Padding=new Padding(14,8,14,8),Margin=new Padding(0,0,8,8)};
         StyleAction(b);
         b.Click+=async(s,e)=>{if(busy)return;try{await action();}catch(Exception ex){UiLanguage.Message(this,ex.Message,"VCK-METROLOGY CENTER",MessageBoxButtons.OK,MessageBoxIcon.Error);}};
         return b;

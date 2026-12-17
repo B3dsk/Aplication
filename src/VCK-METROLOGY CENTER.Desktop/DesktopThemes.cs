@@ -10,7 +10,7 @@ internal static class DesktopThemes
     static DesktopPalette Light(string id,string name,string en,string cs,string accent,string bg,string side,string selection)=>new(id,name,en,cs,C(accent),C(accent),C(bg),Color.White,C(side),C("192A37"),C("536575"),C("D7E1E9"),C(selection),C("A62128"),C("1C6E42"),C("FDEEEE"));
     static DesktopPalette Dark(string id,string name,string en,string cs,string accent,string heading,string bg,string card,string side,string selection)=>new(id,name,en,cs,C(accent),C(heading),C(bg),C(card),C(side),C("F0F4FA"),C("B6C5D5"),C("526178"),C(selection),C("FF9A9F"),C("79D8A7"),C("50282E"));
     internal static readonly DesktopPalette[] All=[
-        Light("classic","VCK klasická","VCK Classic","VCK klasická","184EB9","F4F7FA","EAF1F7","D7E8F4"),
+        Light("classic","VCK klasická","VCK Classic","VCK klasická","1958CA","F4F7FA","ECF2FB","DBEAFE"),
         Light("cobalt","Kobaltová","Cobalt","Kobaltová","174AA1","F0F5FF","DCE8FC","C5D9FA"),
         Light("teal","Tyrkysová","Teal","Tyrkysová","13665F","F0FAF8","DDF3ED","C5E8E2"),
         Light("forest","Lesná","Forest","Lesní","285B39","F3F8F1","DFEDDE","CDE5CB"),
@@ -74,14 +74,14 @@ internal static class DesktopThemes
         var p=Current;
         g.BackgroundColor=p.Card;g.GridColor=p.Border;g.EnableHeadersVisualStyles=false;
         g.ColumnHeadersDefaultCellStyle.BackColor=p.Side;
-        g.ColumnHeadersDefaultCellStyle.ForeColor=p.Heading;
+        g.ColumnHeadersDefaultCellStyle.ForeColor=p.Text;
         g.ColumnHeadersDefaultCellStyle.SelectionBackColor=p.Selection;
         g.ColumnHeadersDefaultCellStyle.SelectionForeColor=p.Text;
         g.DefaultCellStyle.BackColor=p.Card;g.DefaultCellStyle.ForeColor=p.Text;
         g.DefaultCellStyle.SelectionBackColor=p.Selection;g.DefaultCellStyle.SelectionForeColor=p.Text;
         g.AlternatingRowsDefaultCellStyle.BackColor=p.Background;g.AlternatingRowsDefaultCellStyle.ForeColor=p.Text;
         g.RowHeadersDefaultCellStyle.BackColor=p.Side;g.RowHeadersDefaultCellStyle.ForeColor=p.Text;
-        foreach(DataGridViewColumn col in g.Columns){col.DefaultCellStyle.ForeColor=p.Text;col.DefaultCellStyle.SelectionForeColor=p.Text;}
+        foreach(DataGridViewColumn col in g.Columns){col.DefaultCellStyle.ForeColor=col.Name=="ID"?p.Heading:p.Text;col.DefaultCellStyle.SelectionForeColor=p.Text;}
     }
     internal static void Apply(Control c)
     {
@@ -101,8 +101,11 @@ internal static class DesktopThemes
         if(c is Button b&&b.FlatStyle==FlatStyle.Flat){
             if(!IsClassic){b.FlatAppearance.BorderColor=p.Border;b.FlatAppearance.MouseOverBackColor=p.Selection;b.FlatAppearance.MouseDownBackColor=p.Selection;}
             else{b.FlatAppearance.BorderColor=Color.FromArgb(218,228,235);b.FlatAppearance.MouseOverBackColor=Color.FromArgb(234,241,247);}
+            if(IsClassic&&raw.Back.ToArgb()==Color.FromArgb(24,59,86).ToArgb())
+                b.BackColor=p.Accent;
             if(b.BackColor==p.Accent)
             {
+                b.FlatAppearance.BorderColor=p.Accent;
                 b.FlatAppearance.MouseOverBackColor=ControlPaint.Dark(p.Accent,0.12f);
                 b.FlatAppearance.MouseDownBackColor=ControlPaint.Dark(p.Accent,0.25f);
             }

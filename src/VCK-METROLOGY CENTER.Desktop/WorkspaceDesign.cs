@@ -7,6 +7,7 @@ internal sealed partial class MainWindow
     static void StyleAction(Button b)
     {
         bool primary=b.Text=="Načítať testovací Excel"||b.Text.StartsWith("+")||b.Text.StartsWith("Vydať meradlo")||b.Text.StartsWith("Uložiť");
+        b.Cursor=Cursors.Hand;
         b.FlatStyle=FlatStyle.Flat;b.FlatAppearance.BorderSize=1;b.FlatAppearance.BorderColor=primary?Navy:LineColor;
         b.BackColor=primary?Navy:Color.White;b.ForeColor=primary?Color.White:Ink;
         b.UseVisualStyleBackColor=false;
@@ -20,14 +21,14 @@ internal sealed partial class MainWindow
         view.CellBorderStyle=DataGridViewCellBorderStyle.SingleHorizontal;
         view.ColumnHeadersBorderStyle=DataGridViewHeaderBorderStyle.None;
         view.ColumnHeadersDefaultCellStyle.BackColor=Navy;view.ColumnHeadersDefaultCellStyle.ForeColor=Color.White;
-        view.ColumnHeadersDefaultCellStyle.Padding=new Padding(10,8,10,8);
+        view.ColumnHeadersDefaultCellStyle.Padding=new Padding(12,10,12,10);
         view.ColumnHeadersDefaultCellStyle.SelectionBackColor=Navy;
         view.ColumnHeadersDefaultCellStyle.SelectionForeColor=Color.White;
         view.ColumnHeadersDefaultCellStyle.WrapMode=DataGridViewTriState.True;
         view.DefaultCellStyle.Font=body;view.ColumnHeadersDefaultCellStyle.Font=MakeFont(BodyPoints(uiZoom),FontStyle.Bold);view.RowHeadersDefaultCellStyle.Font=body;
         view.DefaultCellStyle.ForeColor=Ink;view.DefaultCellStyle.BackColor=Color.White;
         view.DefaultCellStyle.SelectionBackColor=Color.FromArgb(215,232,244);view.DefaultCellStyle.SelectionForeColor=Ink;
-        view.DefaultCellStyle.Padding=new Padding(8,5,8,5);
+        view.DefaultCellStyle.Padding=new Padding(12,7,12,7);
         view.AlternatingRowsDefaultCellStyle.BackColor=Color.FromArgb(247,249,251);
         view.RowHeadersVisible=false;view.SelectionMode=DataGridViewSelectionMode.FullRowSelect;
         view.CellFormatting-=RegisterCell;
@@ -36,7 +37,7 @@ internal sealed partial class MainWindow
     }
     TableLayoutPanel WorkspaceCard()
     {
-        var card=new TableLayoutPanel{ColumnCount=1,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,BackColor=Color.White,Padding=new Padding(16),Margin=new Padding(0,0,0,12),BorderStyle=BorderStyle.None};
+        var card=new TableLayoutPanel{ColumnCount=1,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,BackColor=Color.White,Padding=new Padding(20,16,20,16),Margin=new Padding(0,0,0,16),BorderStyle=BorderStyle.None};
         card.SizeChanged+=(_,_)=>card.Invalidate();
         card.Paint+=(_,e)=>{
             int w=card.ClientSize.Width,h=card.ClientSize.Height;
@@ -66,24 +67,24 @@ internal sealed partial class MainWindow
         int index=container.Controls.Count,row=index/2;
         if(container.RowCount<=row){container.RowCount=row+1;container.RowStyles.Add(new RowStyle(SizeType.AutoSize));}
         var card=WorkspaceCard();card.Margin=new Padding(0,0,10,10);card.Dock=DockStyle.Fill;
-        Put(card,new Label{Text=label,AutoSize=true,ForeColor=Muted});
+        Put(card,new Label{Text=label,AutoSize=true,ForeColor=Ink});
         var value=new Label{Text=count.ToString(),Tag="metric",AutoSize=true,ForeColor=color,Margin=new Padding(0,5,0,5)};
         Put(card,value);
         card.Paint+=(_,e)=>{
             int inset=card.LogicalToDeviceUnits(16);
             using var accent=new SolidBrush(value.ForeColor);
-            e.Graphics.FillRectangle(accent,inset,0,Math.Max(0,Math.Min(3*inset,card.Width-2*inset)),card.LogicalToDeviceUnits(4));
+            e.Graphics.FillRectangle(accent,0,inset,card.LogicalToDeviceUnits(4),Math.Max(0,card.Height-2*inset));
         };
         if(open!=null)Put(card,ActionButton("Zobraziť",()=>{open();return Task.CompletedTask;}));
         container.Controls.Add(card,index%2,row);
     }
-    static void FitDashboardMetrics(TableLayoutPanel grid)
+    static void FitDashboardMetrics(TableLayoutPanel grid,int minWidth=190)
     {
         void Reflow()
         {
             int width=grid.ClientSize.Width;
             if(width<=0)return;
-            int minimum=Math.Max(grid.LogicalToDeviceUnits(190),grid.Font.Height*10);
+            int minimum=Math.Max(grid.LogicalToDeviceUnits(minWidth),grid.Font.Height*(minWidth/19));
             int columns=grid.Controls.Count>=4 && width>=4*minimum ? 4 : width>=2*minimum ? 2 : 1;
             if(columns==grid.ColumnCount)return;
             grid.SuspendLayout();

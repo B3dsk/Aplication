@@ -82,7 +82,13 @@ internal sealed partial class MainWindow
         Button Nav(string name)
         {
             var b=new Button{Text=name,AutoSize=false,TextAlign=ContentAlignment.MiddleLeft,FlatStyle=FlatStyle.Flat,ForeColor=Ink,BackColor=SideBackground,UseVisualStyleBackColor=false,TabStop=true};
-            b.Paint+=(s,e)=>DrawNavigationIcon(e.Graphics,b,name);
+            b.Cursor=Cursors.Hand;
+            b.Paint+=(s,e)=>{
+                DrawNavigationIcon(e.Graphics,b,name);
+                if(b.BackColor!=DesktopThemes.Current.Accent)return;
+                int inset=b.Height/4;
+                e.Graphics.FillRectangle(Brushes.White,0,inset,b.LogicalToDeviceUnits(3),b.Height-2*inset);
+            };
             b.FlatAppearance.BorderSize=0;b.FlatAppearance.MouseOverBackColor=Color.FromArgb(211,226,239);
             b.Click+=(s,e)=>{if(!busy)Navigate(name);};
             navButtons[name]=b;navigation.Controls.Add(b);return b;
@@ -234,7 +240,7 @@ internal sealed partial class MainWindow
         var profile=MenuFor(CurrentRole);
         foreach(var (key,b) in navButtons)
         {
-            bool selected=key==page||(key=="Admin zóna"&&page is "Editor menu" or "Editor dashboardu" or "Databáza" or "Audit trail" or "Import / Export");
+            bool selected=key==page||(key=="Admin zóna"&&page is "Editor menu" or "Editor dashboardu" or "Databáza" or "Audit trail" or "Import / Export" or "Interná kalibrácia DEV");
             selected=selected||(key=="Nastavenia"&&page=="Nastavenia upozornení");
             b.BackColor=selected?DesktopThemes.Current.Accent:NavigationBase;
             b.ForeColor=selected||DesktopThemes.IsClassic?Color.White:DesktopThemes.Current.Text;
@@ -287,11 +293,15 @@ internal sealed partial class MainWindow
         quickSoon.Text="Do "+alertWeeks+" týž.";
         quickUnknown.Text="Bez termínu";
         quickCertificates.Text="Certifikáty";quickCertificateValue.Text=N(certificates);
-        quickCertificateValue.ForeColor=DesktopThemes.Fore(Navy);
         quickValues[0].Text=N(total);quickValues[1].Text=N(overdue);quickValues[2].Text=N(soon);quickValues[3].Text=N(unknown);
-        quickOverdue.ForeColor=quickValues[1].ForeColor=overdue>0?DesktopThemes.Fore(AlertRed):DesktopThemes.Fore(Muted);
-        quickSoon.ForeColor=quickValues[2].ForeColor=soon>0?DesktopThemes.Fore(AlertRed):DesktopThemes.Fore(Muted);
-        quickValues[0].ForeColor=DesktopThemes.Fore(Navy);quickValues[3].ForeColor=DesktopThemes.Fore(Muted);
+        var p=DesktopThemes.Current;
+        quickPanel.BackColor=DesktopThemes.IsClassic?Color.FromArgb(29,46,70):p.Card;
+        foreach(Control item in quickPanel.Controls){
+            item.BackColor=quickPanel.BackColor;
+            item.ForeColor=DesktopThemes.IsClassic?Color.FromArgb(221,232,248):p.Text;
+        }
+        if(overdue>0)quickOverdue.ForeColor=quickValues[1].ForeColor=DesktopThemes.IsClassic?Color.FromArgb(255,151,151):p.Danger;
+        if(soon>0)quickSoon.ForeColor=quickValues[2].ForeColor=DesktopThemes.IsClassic?Color.FromArgb(255,208,122):p.Heading;
     }
     void AdminPage(TableLayoutPanel stack)
     {
