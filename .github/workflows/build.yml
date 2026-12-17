@@ -42,37 +42,28 @@ jobs:
           $body = ($cmd -split '(?m)^# CCKMC-START\r?\n',2)[1]
           if (!$body) { throw 'Launcher script missing' }
           [void][scriptblock]::Create($body)
-      - name: Publish isolated demo with sample certificates
-        run: dotnet publish "src/VCK-METROLOGY CENTER.Desktop" -c Release -r win-x64 --self-contained true -p:PortableDesktop=true -p:ManagementDemo=true -o packages/DEMO/VCK-MC/Source
-      - name: Test both extracted Windows packages
+      - name: Test extracted Windows DEV package
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Path packages/DEV/VCK-MC/Source/Tools | Out-Null
           Copy-Item -LiteralPath 'Spustit_VCK-METROLOGY CENTER_DEV.cmd' -Destination packages/DEV/VCK-MC/Source/Tools/
-          foreach ($kind in 'DEV','DEMO') {
-            $zip = "VCK-MC-$kind.zip"
-            [IO.Compression.ZipFile]::CreateFromDirectory("$PWD/packages/$kind","$PWD/$zip")
-            Expand-Archive -LiteralPath $zip -DestinationPath "Test $kind"
-            $root = Join-Path $PWD "Test $kind/VCK-MC"
-            if ((Get-ChildItem -LiteralPath $root -Force).Count -ne 2) { throw "Unexpected $kind layout" }
-            $items = @('VCK-MC.exe','Source/VCK-METROLOGY CENTER.dll','Source/hostfxr.dll','Source/schema.sql','Source/tessdata/slk.traineddata')
-            if ($kind -eq 'DEV') {
-              $items += 'Source/DEV-Server/VCK-METROLOGY CENTER.DevServer.exe','Source/Tools/Spustit_VCK-METROLOGY CENTER_DEV.cmd'
-            } else {
-              $items += 'Source/Certificates/DEMO-001.pdf'
-              if (Test-Path "$root/Source/DEV-Server") { throw 'Server in demo' }
-            }
-            foreach ($item in $items) {
-              if (!(Test-Path -LiteralPath (Join-Path $root $item) -PathType Leaf)) { throw "Missing $item" }
-            }
-            $p = Start-Process -FilePath "$root/VCK-MC.exe" -ArgumentList '--layout-self-test' -PassThru
-            if (!$p.WaitForExit(90000)) { $p.Kill(); throw "$kind desktop test timed out" }
-            if ($p.ExitCode -ne 0) {
-              if (Test-Path "$root/Source/layout-test-error.txt") { Get-Content "$root/Source/layout-test-error.txt" }
-              throw "$kind desktop test failed"
-            }
-            Get-FileHash $zip -Algorithm SHA256
+          $zip = "VCK-MC-DEV.zip"
+          [IO.Compression.ZipFile]::CreateFromDirectory("$PWD/packages/DEV","$PWD/$zip")
+          Expand-Archive -LiteralPath $zip -DestinationPath "Test DEV"
+          $root = Join-Path $PWD "Test DEV/VCK-MC"
+          if ((Get-ChildItem -LiteralPath $root -Force).Count -ne 2) { throw "Unexpected DEV layout" }
+          $items = @('VCK-MC.exe','Source/VCK-METROLOGY CENTER.dll','Source/hostfxr.dll','Source/schema.sql','Source/tessdata/slk.traineddata')
+          $items += 'Source/DEV-Server/VCK-METROLOGY CENTER.DevServer.exe','Source/Tools/Spustit_VCK-METROLOGY CENTER_DEV.cmd'
+          foreach ($item in $items) {
+            if (!(Test-Path -LiteralPath (Join-Path $root $item) -PathType Leaf)) { throw "Missing $item" }
           }
+          $p = Start-Process -FilePath "$root/VCK-MC.exe" -ArgumentList '--layout-self-test' -PassThru
+          if (!$p.WaitForExit(90000)) { $p.Kill(); throw "DEV desktop test timed out" }
+          if ($p.ExitCode -ne 0) {
+            if (Test-Path "$root/Source/layout-test-error.txt") { Get-Content "$root/Source/layout-test-error.txt" }
+            throw "DEV desktop test failed"
+          }
+          Get-FileHash $zip -Algorithm SHA256
       - name: Test central accounts with two concurrent administrators over HTTPS
         shell: pwsh
         run: |
@@ -110,7 +101,6 @@ jobs:
             echo "Newer main commit exists; skipping stale build."
             exit 0
           fi
-          unzip -tq dist/VCK-MC-DEMO.zip
           unzip -q dist/VCK-MC-DEV.zip
           # Keep the existing DEV launcher entry point; no duplicate legacy EXE.
           (cd VCK-MC && mv VCK-MC.exe "VCK-METROLOGY CENTER.exe" && zip -qr ../dist/VCK-MC-win-x64.zip .)
@@ -124,7 +114,6 @@ jobs:
           notes="VCK Desktop v$version build $GITHUB_RUN_NUMBER. Development only. Display build ${{ needs.desktop.outputs.display_build }}. Optional read-only LAN server uses unencrypted HTTP. Development build from commit $BUILD_SHA. Build and synthetic self-test passed. Not validated for production; anonymized test data only. Web module paused."
           if gh release view desktop-dev >/dev/null 2>&1; then
             test "$(gh release view desktop-dev --json isDraft,isPrerelease --jq '.isDraft == false and .isPrerelease == true')" = true
-            # Keep the approved management demo until explicitly refreshed.
             gh release upload desktop-dev dist/VCK-MC-DEV.zip dist/VCK-MC-Accounts.zip dist/VCK-MC-win-x64.zip --clobber
             # Retire the duplicate legacy download only after the current asset is uploaded.
             if gh release view desktop-dev --json assets --jq '.assets[].name' | grep -Fxq 'CCK-MC-win-x64.zip'; then

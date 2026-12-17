@@ -13,9 +13,9 @@ Vývojový projekt v0.1 DEV. Aktívny smer: natívna desktopová aplikácia Wind
 
 ## Windows x64
 
-[Stiahnuť DEV](https://github.com/B3dsk/Aplication/releases/download/desktop-dev/VCK-MC-DEV.zip) · [Stiahnuť DEMO](https://github.com/B3dsk/Aplication/releases/download/desktop-dev/VCK-MC-DEMO.zip)
+[Stiahnuť DEV](https://github.com/B3dsk/Aplication/releases/download/desktop-dev/VCK-MC-DEV.zip)
 
-Každý ZIP rozbaľte samostatne a otvorte `VCK-MC/VCK-MC.exe`. V DEMO použite admin / admin. Zmeny v deme sa po ukončení stratia.
+ZIP rozbaľte samostatne a otvorte `VCK-MC/VCK-MC.exe`.
 
 ## Iba na vývoj a testovanie
 
