@@ -89,7 +89,7 @@ internal sealed class LoginWindow : Form
     readonly CheckBox remember=new(){Text="Zapamätať spoločný účet na 30 dní",AutoSize=true};
     readonly Label connection=new(){AutoSize=true,MaximumSize=new Size(390,0)};
     readonly Button reconnect=new(){Text="Skúsiť pripojenie znova",AutoSize=true,Visible=false,DialogResult=DialogResult.Retry};
-    readonly Button mapping=new(){Text="Vybrať / zmeniť SharePoint priečinok",AutoSize=true,Visible=false,DialogResult=DialogResult.Abort};
+    readonly Button mapping=new(){Text="Vybrať / zmeniť SharePoint priečinok",AutoSize=true,MinimumSize=new Size(0,44),Visible=false,DialogResult=DialogResult.Abort};
     internal void AllowMapping()=>mapping.Visible=true;
     internal bool Remember=>remember.Checked;
     internal void Connection(string message,bool reader,bool retry=false)
@@ -102,7 +102,7 @@ internal sealed class LoginWindow : Form
 #endif
     internal LoginWindow()
     {
-        Text="Prihlásenie do VCK-METROLOGY CENTER";
+        Text=$"Prihlásenie do VCK-METROLOGY CENTER • v{StartupBrand.Version} • Build {DesktopUpdates.Installed}";
         StartPosition=FormStartPosition.CenterScreen;
         AutoScaleDimensions=new SizeF(96,96);
         AutoScaleMode=AutoScaleMode.Dpi;
@@ -138,7 +138,7 @@ internal sealed class LoginWindow : Form
         Row(remember,6);
         Row(connection,6);
         Row(reconnect,4);
-        Row(mapping,6);
+        Row(mapping,10);
         card.SizeChanged+=(_,_)=>connection.MaximumSize=new Size(Math.Max(100,card.ClientSize.Width-connection.Margin.Horizontal),0);
 #endif
         reveal.CheckedChanged+=(_,_)=>secret.UseSystemPasswordChar=!reveal.Checked;
@@ -206,7 +206,15 @@ internal sealed class LoginWindow : Form
     internal static void Verify()
     {
         using var login=new LoginWindow();
+#if !VCK_DEMO
+        login.AllowMapping();
+        login.Connection("SharePoint • test mapping",false);
+#endif
         login.Show();
+        login.PerformLayout();
+#if !VCK_DEMO
+        if(!login.mapping.Visible||login.mapping.Height<login.mapping.Font.Height||login.mapping.DialogResult!=DialogResult.Abort)throw new InvalidOperationException("SharePoint mapping button missing or clipped");
+#endif
         if(login.FormBorderStyle!=FormBorderStyle.FixedDialog||login.MinimumSize!=login.MaximumSize||login.MaximizeBox)throw new InvalidOperationException("Login window size lock");
         if(!login.secret.UseSystemPasswordChar||login.AcceptButton==null)throw new InvalidOperationException("Login defaults");
         login.secret.Text=" example ";

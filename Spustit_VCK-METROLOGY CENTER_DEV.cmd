@@ -45,11 +45,12 @@ try {
         $archive=$null
         Write-Host 'VCK-METROLOGY CENTER: Checking desktop development release...'
         try {
-            $release=Invoke-RestMethod -Uri 'https://api.github.com/repos/B3dsk/Aplication/releases/tags/desktop-dev' -Headers @{'User-Agent'='VCK-METROLOGY-CENTER-Launcher';'Accept'='application/vnd.github+json'} -TimeoutSec 20
+            $release=Invoke-RestMethod -Uri ('https://api.github.com/repos/B3dsk/Aplication/releases/tags/desktop-dev?check='+[DateTimeOffset]::UtcNow.ToUnixTimeSeconds()) -Headers @{'User-Agent'='VCK-METROLOGY-CENTER-Launcher';'Accept'='application/vnd.github+json';'Cache-Control'='no-cache, no-store';'Pragma'='no-cache'} -TimeoutSec 20
             if ($release.draft -or $release.tag_name -cne 'desktop-dev' -or !$release.prerelease) { throw 'Unexpected release channel.' }
             $assets=@($release.assets | Where-Object { $_.name -ceq 'VCK-MC-win-x64.zip' })
             if ($assets.Count -ne 1 -or $assets[0].digest -notmatch '^sha256:([a-fA-F0-9]{64})$') { throw 'Release archive or digest missing.' }
             $hash=$Matches[1].ToUpperInvariant()
+            Write-Host ('Published release: '+($release.body -split '\. Development only',2)[0]) -ForegroundColor Cyan
             $archive=Find-Verified $hash
             if (!$archive) {
                 $url=$assets[0].browser_download_url
@@ -75,7 +76,7 @@ try {
                 }
             }
             if (!$archive) { throw 'No verified release available. First launch requires a published release and internet.' }
-            Write-Host 'Using last verified cached release.'
+            Write-Host 'WARNING: Using last verified cached release. This may be an older build.' -ForegroundColor Yellow
         }
         # Re-extract verified archive on every launch; never run unchecked loose files.
         $run=Join-Path $base ('run-'+[Guid]::NewGuid().ToString('N'))
