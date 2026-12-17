@@ -107,10 +107,41 @@ jobs:
           fi
           unzip -tq dist/VCK-MC-DEMO.zip
           unzip -q dist/VCK-MC-DEV.zip
-          # Installed update scripts expect old filenames at the archive root.
-          (cd VCK-MC && mv VCK-MC.exe "VCK-METROLOGY CENTER.exe" && cp "VCK-METROLOGY CENTER.exe" CCK-MC.exe && zip -qr ../dist/VCK-MC-win-x64.zip .)
-          cp dist/VCK-MC-win-x64.zip dist/CCK-MC-win-x64.zip
-          unzip -tq dist/CCK-MC-win-x64.zip
+          # Keep the existing DEV launcher entry point; no duplicate legacy EXE.
+          (cd VCK-MC && mv VCK-MC.exe "VCK-METROLOGY CENTER.exe" && zip -qr ../dist/VCK-MC-win-x64.zip .)
+          unzip -tq dist/VCK-MC-win-x64.zip
+          test "$(unzip -Z1 dist/VCK-MC-win-x64.zip | grep -Ei '^[^/]+\.exe
+          sha256sum dist/*.zip
+          version="${{ needs.desktop.outputs.version }}"
+          notes="VCK Desktop v$version build $GITHUB_RUN_NUMBER. Development only. Optional read-only LAN server uses unencrypted HTTP. Development build from commit $BUILD_SHA. Build and synthetic self-test passed. Not validated for production; anonymized test data only. Web module paused."
+          if gh release view desktop-dev >/dev/null 2>&1; then
+            test "$(gh release view desktop-dev --json isDraft,isPrerelease --jq '.isDraft == false and .isPrerelease == true')" = true
+            # Keep the approved management demo until explicitly refreshed.
+            gh release upload desktop-dev dist/VCK-MC-DEV.zip dist/VCK-MC-Accounts.zip dist/VCK-MC-win-x64.zip --clobber
+            # Retire the duplicate legacy download only after the current asset is uploaded.
+            if gh release view desktop-dev --json assets --jq '.assets[].name' | grep -Fxq 'CCK-MC-win-x64.zip'; then
+              gh release delete-asset desktop-dev CCK-MC-win-x64.zip --yes
+            fi
+            gh release edit desktop-dev --title "VCK-METROLOGY CENTER – Desktop DEV v$version" --notes "$notes" --prerelease
+          else
+            gh release create desktop-dev dist/*.zip --target "$BUILD_SHA" --title "VCK-METROLOGY CENTER – Desktop DEV v$version" --notes "$notes" --prerelease
+          fi
+)" = "VCK-METROLOGY CENTER.exe"
+          if unzip -Z1 dist/VCK-MC-win-x64.zip | grep -Ei '(^|/)CCK-MC\.exe
+          sha256sum dist/*.zip
+          version="${{ needs.desktop.outputs.version }}"
+          notes="VCK Desktop v$version build $GITHUB_RUN_NUMBER. Development only. Optional read-only LAN server uses unencrypted HTTP. Development build from commit $BUILD_SHA. Build and synthetic self-test passed. Not validated for production; anonymized test data only. Web module paused."
+          if gh release view desktop-dev >/dev/null 2>&1; then
+            test "$(gh release view desktop-dev --json isDraft,isPrerelease --jq '.isDraft == false and .isPrerelease == true')" = true
+            # Keep the approved management demo until explicitly refreshed.
+            gh release upload desktop-dev dist/VCK-MC-DEV.zip dist/VCK-MC-Accounts.zip dist/*-win-x64.zip --clobber
+            gh release edit desktop-dev --title "VCK-METROLOGY CENTER – Desktop DEV v$version" --notes "$notes" --prerelease
+          else
+            gh release create desktop-dev dist/*.zip --target "$BUILD_SHA" --title "VCK-METROLOGY CENTER – Desktop DEV v$version" --notes "$notes" --prerelease
+          fi
+; then
+            echo "Legacy duplicate EXE in package"; exit 1
+          fi
           sha256sum dist/*.zip
           version="${{ needs.desktop.outputs.version }}"
           notes="VCK Desktop v$version build $GITHUB_RUN_NUMBER. Development only. Optional read-only LAN server uses unencrypted HTTP. Development build from commit $BUILD_SHA. Build and synthetic self-test passed. Not validated for production; anonymized test data only. Web module paused."
