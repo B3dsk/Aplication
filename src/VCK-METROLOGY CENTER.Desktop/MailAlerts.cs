@@ -143,7 +143,7 @@ internal sealed partial class MainWindow
         }
         if(error is SmtpFailedRecipientException)return "Server odmietol aspoň jedného príjemcu. Ostatní mohli správu dostať.";
         if(error is SmtpException smtp){
-            var code=System.Text.RegularExpressions.Regex.Match(smtp.Message,@"[245]\.\d{1,3}\.\d{1,3}").Value;
+            var code=System.Text.RegularExpressions.Regex.Match(smtp.Message,@"\b[245]\.\d{1,3}\.\d{1,3}\b").Value;
             var number=(int)smtp.StatusCode;
             var label=number>0?"SMTP "+number:"SMTP";
             if(code.Length>0)label+=" ("+code+")";
