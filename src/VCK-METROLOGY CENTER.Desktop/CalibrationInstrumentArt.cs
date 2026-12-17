@@ -4,6 +4,43 @@ namespace CckMc.Desktop;
 // Original schematic illustrations; embedded code, no external image requests.
 internal static class CalibrationInstrumentArt
 {
+#if !VCK_DEMO
+    internal static Bitmap? LoadPhoto(string path)
+    {
+        try{
+            var file=new FileInfo(path);
+            if(!file.Exists||file.Length<1||file.Length>8*1024*1024)return null;
+            using var stream=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete);
+            using var original=Image.FromStream(stream,true,true);
+            if(original.Width<1||original.Height<1||(long)original.Width*original.Height>16000000)return null;
+            return new Bitmap(original);
+        }catch(Exception ex) when(ex is IOException or UnauthorizedAccessException or ArgumentException or System.Runtime.InteropServices.ExternalException or OutOfMemoryException or NotSupportedException){return null;}
+    }
+    internal static void DrawPhoto(Graphics g,Rectangle bounds,Bitmap? photo,string caption,Font font)
+    {
+        if(bounds.Width<20||bounds.Height<20)return;
+        var state=g.Save();
+        try{
+            g.Clear(Color.White);
+            int pad=Math.Max(4,(int)Math.Round(g.DpiX/24f));
+            int footer=Math.Min(bounds.Height/3,Math.Max(font.Height+pad,18));
+            var area=new Rectangle(bounds.Left+pad,bounds.Top+pad,Math.Max(1,bounds.Width-2*pad),Math.Max(1,bounds.Height-footer-2*pad));
+            if(photo!=null){
+                float scale=Math.Min(area.Width/(float)photo.Width,area.Height/(float)photo.Height);
+                var w=photo.Width*scale;var h=photo.Height*scale;
+                g.InterpolationMode=InterpolationMode.HighQualityBicubic;
+                g.PixelOffsetMode=PixelOffsetMode.HighQuality;
+                g.DrawImage(photo,new RectangleF(area.X+(area.Width-w)/2,area.Y+(area.Height-h)/2,w,h));
+            }else{
+                TextRenderer.DrawText(g,"Fotografia P-11 nie je dostupná.",font,area,Color.FromArgb(86,96,109),
+                    TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis);
+            }
+            var label=new Rectangle(bounds.Left+pad,bounds.Bottom-footer,Math.Max(1,bounds.Width-2*pad),footer);
+            TextRenderer.DrawText(g,caption+(photo==null?"":" • ilustračná fotografia"),font,label,Color.FromArgb(34,58,77),
+                TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis);
+        }finally{g.Restore(state);}
+    }
+#endif
     internal static void Draw(Graphics g,Rectangle bounds,bool micrometer,string caption,Font font)
     {
         if(bounds.Width<20||bounds.Height<20)return;

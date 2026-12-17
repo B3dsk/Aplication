@@ -351,10 +351,18 @@ internal sealed partial class MainWindow
             }
             ApplyMetrics(currentDpi);
         }
-        public void InstrumentPreview(bool micrometer,string description)
+        public void InstrumentPreview(bool micrometer,string description,string? photoPath=null)
         {
             var picture=new Panel{Height=Px(104),MinimumSize=new Size(0,Px(104)),BackColor=Color.FromArgb(245,248,251),AccessibleName=description};
-            picture.Paint+=(_,e)=>CalibrationInstrumentArt.Draw(e.Graphics,picture.ClientRectangle,micrometer,description,picture.Font);
+#if !VCK_DEMO
+            if(!micrometer&&photoPath!=null){
+                // Decode once; no open image file lock or network request while painting.
+                var photo=CalibrationInstrumentArt.LoadPhoto(photoPath);
+                picture.Paint+=(_,e)=>CalibrationInstrumentArt.DrawPhoto(e.Graphics,picture.ClientRectangle,photo,description,picture.Font);
+                picture.Disposed+=(_,_)=>photo?.Dispose();
+            }else
+#endif
+                picture.Paint+=(_,e)=>CalibrationInstrumentArt.Draw(e.Graphics,picture.ClientRectangle,micrometer,description,picture.Font);
             picture.SizeChanged+=(_,_)=>picture.Invalidate();
             calibrationPictures.Add(picture);Put(fields,picture);
         }
