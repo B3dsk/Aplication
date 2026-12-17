@@ -12,9 +12,9 @@ internal sealed partial class MainWindow
     }
     string CalibrationDraftFolder=>Path.Combine(root,"calibration-drafts-dev");
     // Photo is supplied internally, not redistributed through the public repository.
-    string CaliperPhotoPath()
+    string InstrumentPhotoPath(bool micrometer)
     {
-        const string filename="P11-caliper.png";
+        string filename=micrometer?"P12-micrometer.png":"P11-caliper.png";
         var local=Path.Combine(AppContext.BaseDirectory,"CalibrationAssets",filename);
         if(!string.IsNullOrWhiteSpace(syncFolder)){
             var shared=Path.Combine(syncFolder,"CalibrationAssets",filename);
@@ -48,7 +48,7 @@ internal sealed partial class MainWindow
     {
         RequireCalibrationReview();
         using var select=new EntryDialog("Ukážkový rozsah meradla",uiZoom);
-        select.InstrumentPreview(micrometer,micrometer?"P-12 • Strmeňový mikrometer":"P-11 • Posuvné meradlo",micrometer?null:CaliperPhotoPath());
+        select.InstrumentPreview(micrometer,micrometer?"P-12 • Strmeňový mikrometer":"P-11 • Posuvné meradlo",InstrumentPhotoPath(micrometer));
         var ranges=micrometer?new[]{"0–25","25–50","50–75","75–100"}:new[]{"0–150","0–300"};
         select.Choice("range","Rozsah [mm] *",new[]{""}.Concat(ranges));
         select.SubmitText("Začať nácvik");select.PrepareCalibration();
@@ -91,7 +91,7 @@ internal sealed partial class MainWindow
                 var values=new Dictionary<string,string>();
                 while(true){
                     using var f=new EntryDialog($"DEV • krok {draft.Next+1}/{program.Stages.Length} – {stage.Caption}",uiZoom);
-                    f.InstrumentPreview(program.InstrumentKind=="micrometer",snapshot["name"]+" • "+range,program.InstrumentKind=="micrometer"?null:CaliperPhotoPath());
+                    f.InstrumentPreview(program.InstrumentKind=="micrometer",snapshot["name"]+" • "+range,InstrumentPhotoPath(program.InstrumentKind=="micrometer"));
                     f.ReadField("__asset","Fiktívne meradlo",asset+" | "+snapshot["name"]+" | "+range);
                     if(stage.Id=="evaluation"||stage.Id=="review"){
                         var calc=CalibrationDraftEngine.PreviewCalculations(draft);

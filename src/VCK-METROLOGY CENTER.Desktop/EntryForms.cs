@@ -355,10 +355,10 @@ internal sealed partial class MainWindow
         {
             var picture=new Panel{Height=Px(104),MinimumSize=new Size(0,Px(104)),BackColor=Color.FromArgb(245,248,251),AccessibleName=description};
 #if !VCK_DEMO
-            if(!micrometer&&photoPath!=null){
+            if(photoPath!=null){
                 // Decode once; no open image file lock or network request while painting.
                 var photo=CalibrationInstrumentArt.LoadPhoto(photoPath);
-                picture.Paint+=(_,e)=>CalibrationInstrumentArt.DrawPhoto(e.Graphics,picture.ClientRectangle,photo,description,picture.Font);
+                picture.Paint+=(_,e)=>CalibrationInstrumentArt.DrawPhoto(e.Graphics,picture.ClientRectangle,photo,description,picture.Font,micrometer);
                 picture.Disposed+=(_,_)=>photo?.Dispose();
             }else
 #endif

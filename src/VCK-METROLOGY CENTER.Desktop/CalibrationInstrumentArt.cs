@@ -16,7 +16,7 @@ internal static class CalibrationInstrumentArt
             return new Bitmap(original);
         }catch(Exception ex) when(ex is IOException or UnauthorizedAccessException or ArgumentException or System.Runtime.InteropServices.ExternalException or OutOfMemoryException or NotSupportedException){return null;}
     }
-    internal static void DrawPhoto(Graphics g,Rectangle bounds,Bitmap? photo,string caption,Font font)
+    internal static void DrawPhoto(Graphics g,Rectangle bounds,Bitmap? photo,string caption,Font font,bool micrometer)
     {
         if(bounds.Width<20||bounds.Height<20)return;
         var state=g.Save();
@@ -32,7 +32,7 @@ internal static class CalibrationInstrumentArt
                 g.PixelOffsetMode=PixelOffsetMode.HighQuality;
                 g.DrawImage(photo,new RectangleF(area.X+(area.Width-w)/2,area.Y+(area.Height-h)/2,w,h));
             }else{
-                TextRenderer.DrawText(g,"Fotografia P-11 nie je dostupná.",font,area,Color.FromArgb(86,96,109),
+                TextRenderer.DrawText(g,micrometer?"Fotografia P-12 nie je dostupná.":"Fotografia P-11 nie je dostupná.",font,area,Color.FromArgb(86,96,109),
                     TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis);
             }
             var label=new Rectangle(bounds.Left+pad,bounds.Bottom-footer,Math.Max(1,bounds.Width-2*pad),footer);
