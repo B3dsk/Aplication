@@ -76,11 +76,16 @@ internal static class StartupBrand
 
 internal sealed class LoginWindow : Form
 {
-    readonly TextBox name=new(){Text="admin",MaxLength=500};
-    readonly TextBox secret=new(){UseSystemPasswordChar=true,MaxLength=256};
+    readonly TextBox name=new(){Text="admin",MaxLength=500,BorderStyle=BorderStyle.None};
+    readonly TextBox secret=new(){UseSystemPasswordChar=true,MaxLength=256,BorderStyle=BorderStyle.None};
     readonly CheckBox reveal=new(){Text="Zobraziť heslo",AutoSize=true};
     readonly ComboBox language=new(){DropDownStyle=ComboBoxStyle.DropDownList};
-    readonly Font heading=new("Segoe UI",18,FontStyle.Bold);
+    readonly Font heading=new("Segoe UI",19,FontStyle.Bold);
+    readonly Font body=new("Segoe UI",11,FontStyle.Regular);
+    readonly ToolTip pathTip=new();
+    static readonly Color BorderColor=Color.FromArgb(218,223,230);
+    static readonly Color Muted=Color.FromArgb(86,96,109);
+    static readonly Color Accent=Color.FromArgb(25,77,161);
     internal string Username=>name.Text.Trim();
     internal string Password=>secret.Text;
     internal void ResetSecret(){reveal.Checked=false;secret.Clear();ActiveControl=secret;}
@@ -90,6 +95,18 @@ internal sealed class LoginWindow : Form
     readonly Label connection=new(){AutoSize=true,MaximumSize=new Size(390,0)};
     readonly Button reconnect=new(){Text="Skúsiť pripojenie znova",AutoSize=true,Visible=false,DialogResult=DialogResult.Retry};
     readonly Button mapping=new(){Text="Vybrať / zmeniť SharePoint priečinok",AutoSize=true,MinimumSize=new Size(0,44),Visible=false,DialogResult=DialogResult.Abort};
+    readonly Label mappingState=new(){AutoSize=true,Visible=false,ForeColor=Muted};
+    readonly Label libraryName=new(){AutoSize=true,Visible=false,ForeColor=Muted};
+    internal void SharedConnection(string path,bool available,bool locked)
+    {
+        Connection(available?"●  SharePoint – lokálny priečinok dostupný":"●  SharePoint – úložisko nedostupné",false);
+        connection.ForeColor=available?Color.FromArgb(19,113,66):Color.FromArgb(157,82,17);
+        libraryName.Text=string.IsNullOrWhiteSpace(path)?"":Path.GetFileName(Path.TrimEndingDirectorySeparator(path));
+        libraryName.Visible=true;pathTip.SetToolTip(libraryName,path);
+        mappingState.Text=locked?"Spoločné úložisko uzamknuté":"Prvé mapovanie úložiska";
+        mappingState.Visible=true;
+        mapping.Text=locked?"Zmeniť mapovanie – správca":"Vybrať SharePoint priečinok";
+    }
     internal void AllowMapping()=>mapping.Visible=true;
     internal bool Remember=>remember.Checked;
     internal void Connection(string message,bool reader,bool retry=false)
@@ -106,9 +123,10 @@ internal sealed class LoginWindow : Form
         StartPosition=FormStartPosition.CenterScreen;
         AutoScaleDimensions=new SizeF(96,96);
         AutoScaleMode=AutoScaleMode.Dpi;
-        ClientSize=new Size(480,570);
+        Font=body;
+        ClientSize=new Size(480,590);
         BackColor=Color.White;
-        ForeColor=StartupBrand.Ink;
+        ForeColor=Color.FromArgb(25,34,48);
         AutoScroll=true;
         AutoSize=false;
         FormBorderStyle=FormBorderStyle.FixedDialog;
@@ -117,7 +135,7 @@ internal sealed class LoginWindow : Form
         var card=new TableLayoutPanel{Dock=DockStyle.Top,AutoSize=true,ColumnCount=1,RowCount=0,Margin=Padding.Empty};
         card.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
         Controls.Add(card);
-        void Row(Control control,int top=0,int inset=34)
+        void Row(Control control,int top=0,int inset=28)
         {
             control.Margin=new Padding(inset,top,inset,0);
             control.Dock=DockStyle.Top;
@@ -125,33 +143,41 @@ internal sealed class LoginWindow : Form
             card.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             card.Controls.Add(control,0,card.RowCount++);
         }
-        Row(StartupBrand.Header(140),0,0);
-        Row(new Label{Text="Prihlásenie",Font=heading,AutoSize=true},18);
+        Row(StartupBrand.Header(100),0,0);
+        Row(new Label{Text="Prihlásenie",Font=heading,AutoSize=true},20);
         void Field(string caption,Control control){
-            Row(new Label{Text=caption,AutoSize=true},12);
-            Row(control,4);
+            Row(new Label{Text=caption,AutoSize=true,ForeColor=Muted},10);
+            if(control is TextBox input){
+                var frame=new Panel{Height=44,AutoSize=false,BackColor=Color.White,Padding=new Padding(12,0,12,0)};
+                frame.Controls.Add(input);input.Dock=DockStyle.None;input.Anchor=AnchorStyles.Left|AnchorStyles.Right;
+                void Place(){input.SetBounds(frame.Padding.Left,Math.Max(1,(frame.ClientSize.Height-input.PreferredHeight)/2),Math.Max(1,frame.ClientSize.Width-frame.Padding.Horizontal),input.PreferredHeight);frame.Invalidate();}
+                frame.SizeChanged+=(_,_)=>Place();input.FontChanged+=(_,_)=>Place();
+                input.GotFocus+=(_,_)=>frame.Invalidate();input.LostFocus+=(_,_)=>frame.Invalidate();
+                frame.Paint+=(_,e)=>{if(frame.Width<2||frame.Height<2)return;e.Graphics.SmoothingMode=SmoothingMode.AntiAlias;using var p=RoundRect(frame.ClientRectangle,8*frame.DeviceDpi/96f);using var pen=new Pen(input.Focused?Accent:BorderColor);e.Graphics.DrawPath(pen,p);};
+                frame.Click+=(_,_)=>input.Focus();Row(frame,4);Place();
+            }else Row(control,4);
         }
         Field("Používateľské meno *",name);
         Field("Heslo *",secret);
         Row(reveal,9);
 #if !VCK_DEMO
         Row(remember,6);
-        Row(connection,6);
+        var divider=new Panel{Height=1,BackColor=BorderColor};Row(divider,12);
+        Row(connection,12);Row(libraryName,3);Row(mappingState,7);
         Row(reconnect,4);
-        Row(mapping,10);
-        card.SizeChanged+=(_,_)=>connection.MaximumSize=new Size(Math.Max(100,card.ClientSize.Width-connection.Margin.Horizontal),0);
+        StyleButton(mapping,false);Row(mapping,12);
+        card.SizeChanged+=(_,_)=>{foreach(var label in new[]{connection,libraryName,mappingState})label.MaximumSize=new Size(Math.Max(100,card.ClientSize.Width-label.Margin.Horizontal),0);};
 #endif
         reveal.CheckedChanged+=(_,_)=>secret.UseSystemPasswordChar=!reveal.Checked;
         var submit=new Button{Text="Prihlásiť",DialogResult=DialogResult.OK,AutoSize=true,MinimumSize=new Size(0,44),FlatStyle=FlatStyle.Flat,
-            BackColor=StartupBrand.Blue,ForeColor=Color.White,UseVisualStyleBackColor=false};
-        submit.FlatAppearance.BorderSize=0;
-        submit.FlatAppearance.MouseOverBackColor=StartupBrand.Ink;
+            BackColor=Accent,ForeColor=Color.White,UseVisualStyleBackColor=false};
+        StyleButton(submit,true);
         Row(submit,16);
         AcceptButton=submit;
         language.Items.AddRange(["Slovenčina (SK)","English (EN)","Čeština (CZ)"]);
         language.SelectedIndex=UiLanguage.Current switch{"en"=>1,"cs"=>2,_=>0};
         Field("Jazyk",language);
-        card.Padding=new Padding(0,0,0,20);
+        card.Padding=new Padding(0,0,0,24);
         void Translate(){
             UiLanguage.Apply(this);
             name.AccessibleName=UiLanguage.T("Používateľské meno *");
@@ -169,9 +195,9 @@ internal sealed class LoginWindow : Form
             MinimumSize=Size.Empty;
             MaximumSize=Size.Empty;
 #if VCK_DEMO
-            const int height=570;
+            const int height=510;
 #else
-            const int height=715;
+            const int height=670;
 #endif
             var desired=SizeFromClientSize(new Size((int)Math.Round(480*DeviceDpi/96.0),(int)Math.Round(height*DeviceDpi/96.0)));
             Size=new Size(Math.Min(desired.Width,Math.Max(1,area.Width-16)),Math.Min(desired.Height,Math.Max(1,area.Height-16)));
@@ -190,6 +216,20 @@ internal sealed class LoginWindow : Form
         };
     }
 
+    static GraphicsPath RoundRect(Rectangle rect,float radius)
+    {
+        var p=new GraphicsPath();float w=Math.Max(1,rect.Width-1),h=Math.Max(1,rect.Height-1),d=Math.Min(radius*2,Math.Min(w,h));
+        p.AddArc(0,0,d,d,180,90);p.AddArc(w-d,0,d,d,270,90);p.AddArc(w-d,h-d,d,d,0,90);p.AddArc(0,h-d,d,d,90,90);p.CloseFigure();return p;
+    }
+    static void StyleButton(Button button,bool primary)
+    {
+        button.FlatStyle=FlatStyle.Flat;button.UseVisualStyleBackColor=false;button.BackColor=primary?Accent:Color.White;
+        button.ForeColor=primary?Color.White:Color.FromArgb(25,34,48);button.FlatAppearance.BorderSize=primary?0:1;
+        button.FlatAppearance.BorderColor=BorderColor;button.FlatAppearance.MouseOverBackColor=primary?StartupBrand.Ink:Color.FromArgb(240,244,249);
+        button.Cursor=Cursors.Hand;
+        void Shape(){if(button.Width<2||button.Height<2)return;using var p=RoundRect(button.ClientRectangle,8*button.DeviceDpi/96f);var old=button.Region;button.Region=new Region(p);old?.Dispose();}
+        button.SizeChanged+=(_,_)=>Shape();Shape();
+    }
     protected override bool ProcessDialogKey(Keys keyData)
     {
         if(keyData!=Keys.Escape||language.DroppedDown)return base.ProcessDialogKey(keyData);
@@ -200,7 +240,7 @@ internal sealed class LoginWindow : Form
     protected override void Dispose(bool disposing)
     {
         base.Dispose(disposing);
-        if(disposing)heading.Dispose();
+        if(disposing){heading.Dispose();body.Dispose();pathTip.Dispose();}
     }
 
     internal static void Verify()
@@ -208,12 +248,12 @@ internal sealed class LoginWindow : Form
         using var login=new LoginWindow();
 #if !VCK_DEMO
         login.AllowMapping();
-        login.Connection("SharePoint • test mapping",false);
+        login.SharedConnection(@"C:\Demo\VCK-MC",true,true);
 #endif
         login.Show();
         login.PerformLayout();
 #if !VCK_DEMO
-        if(!login.mapping.Visible||login.mapping.Height<login.mapping.Font.Height||login.mapping.DialogResult!=DialogResult.Abort)throw new InvalidOperationException("SharePoint mapping button missing or clipped");
+        if(!login.mappingState.Visible||login.libraryName.Text!="VCK-MC"||!login.mapping.Visible||login.mapping.Height<login.mapping.Font.Height||login.mapping.DialogResult!=DialogResult.Abort)throw new InvalidOperationException("SharePoint mapping button missing or clipped");
 #endif
         if(login.FormBorderStyle!=FormBorderStyle.FixedDialog||login.MinimumSize!=login.MaximumSize||login.MaximizeBox)throw new InvalidOperationException("Login window size lock");
         if(!login.secret.UseSystemPasswordChar||login.AcceptButton==null)throw new InvalidOperationException("Login defaults");

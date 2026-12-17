@@ -24,7 +24,8 @@ internal sealed partial class MainWindow
     {
         using var form=new LoginWindow();
         form.AllowMapping();
-        form.Connection("SharePoint • Zadajte meno a heslo účtu VCK.\n"+SavedLibrary(),false);
+        var library=SavedLibrary();
+        form.SharedConnection(library,IsVckLibrary(library)&&directory.Exists,true);
         int attempts=0;
         while(attempts<5)
         {

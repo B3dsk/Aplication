@@ -103,9 +103,38 @@ internal sealed partial class MainWindow
             !File.Exists(DirectoryPin)&&!string.Equals(Path.GetFullPath(previous),full,StringComparison.OrdinalIgnoreCase))
             new AccountStore.FolderAccounts(previous,DirectoryPin).Check();
         if(File.Exists(DirectoryPin))new AccountStore.FolderAccounts(full,DirectoryPin).Check();
+#if !VCK_DEMO
+        bool changed=string.IsNullOrWhiteSpace(previous)||!string.Equals(Path.GetFullPath(previous),full,StringComparison.OrdinalIgnoreCase);
+        if(changed&&(File.Exists(MappingConfirmation)||File.Exists(DirectoryPin)))AuthorizeMappingChange(full,previous);
+#endif
         AtomicText(SharedSettings,JsonSerializer.Serialize(settings with{SyncFolder=full}));
         AtomicText(MappingConfirmation,full);
     }
+
+#if !VCK_DEMO
+    static void AuthorizeMappingChange(string candidate,string previous)
+    {
+        using var form=new EntryDialog("Zmeniť mapovanie – správca",100);
+        form.ReadField("folder","Spoločný priečinok",candidate);
+        form.PasswordField("password","Heslo správcu *");
+        form.SubmitText("Potvrdiť zmenu");
+        if(form.ShowDialog()!=DialogResult.OK)throw new OperationCanceledException("Mapovanie zostalo nezmenené.");
+        var password=form.Secret("password");
+        if(File.Exists(DirectoryPin)){
+            var folder=new AccountStore.FolderAccounts(candidate,DirectoryPin);
+            try{
+                folder.Check();
+                if(folder.Login("admin",password) is not {Active:true,Role:"admin"})
+                    throw new UnauthorizedAccessException("Nesprávne heslo spoločného správcu.");
+            }finally{folder.Close();}
+        }else{
+            if(!string.IsNullOrWhiteSpace(previous)&&Directory.Exists(Path.Combine(previous,AccountStore.FolderAccounts.DirectoryName)))
+                throw new InvalidDataException("Identitu pôvodného úložiska nie je možné potvrdiť.");
+            if(!File.Exists(AccountStore.DefaultPath)||new AccountStore(AccountStore.DefaultPath).Authenticate("admin",password) is not {Active:true,Role:"admin"})
+                throw new UnauthorizedAccessException("Vyžaduje sa platný lokálny správca.");
+        }
+    }
+#endif
 
     void PromptSharedSetup()
     {
