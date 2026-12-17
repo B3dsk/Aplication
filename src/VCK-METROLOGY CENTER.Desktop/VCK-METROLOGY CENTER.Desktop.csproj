@@ -49,6 +49,10 @@
   <ItemGroup Condition="'$(ManagementDemo)' == 'true'">
     <None Include="../../demo/Certificates/*.pdf" Link="Certificates/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
+  <ItemGroup Condition="'$(ManagementDemo)' != 'true'">
+    <EmbeddedResource Include="CalibrationAssets/P11-caliper.jpg" LogicalName="Vck.Calibration.P11.jpg" />
+    <EmbeddedResource Include="CalibrationAssets/P12-micrometer.jpg" LogicalName="Vck.Calibration.P12.jpg" />
+  </ItemGroup>
   <!-- Bind the native Windows host directly to the DLL under Source.
        The launcher still observes the desktop process and its update exit code. -->
   <Target Name="CreatePortableDesktopHost" AfterTargets="Publish"

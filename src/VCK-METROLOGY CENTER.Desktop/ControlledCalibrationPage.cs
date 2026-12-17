@@ -11,34 +11,6 @@ internal sealed partial class MainWindow
         if(!CanReviewCalibration())throw new UnauthorizedAccessException("Náhľad je dostupný iba účtu admin.");
     }
     string CalibrationDraftFolder=>Path.Combine(root,"calibration-drafts-dev");
-    // Photo is supplied internally, not redistributed through the public repository.
-    string InstrumentPhotoPath(bool micrometer)
-    {
-        string filename=micrometer?"P12-micrometer.png":"P11-caliper.png";
-        var installed=Path.Combine(root,"CalibrationAssets",filename);
-        if(File.Exists(installed))return installed;
-        var local=Path.Combine(AppContext.BaseDirectory,"CalibrationAssets",filename);
-        if(File.Exists(local))return local;
-        if(!string.IsNullOrWhiteSpace(syncFolder)){
-            var shared=Path.Combine(syncFolder,"CalibrationAssets",filename);
-            if(File.Exists(shared))return shared;
-        }
-        return installed;
-    }
-    Task PreviewCalibrationPhotos()
-    {
-        RequireCalibrationReview();
-        using var form=new EntryDialog("Kontrola fotografií meradiel – DEV",uiZoom,true);
-        foreach(var micrometer in new[]{false,true}){
-            string path=InstrumentPhotoPath(micrometer);
-            string caption=micrometer?"P-12 • Strmeňový mikrometer":"P-11 • Posuvné meradlo";
-            form.InstrumentPreview(micrometer,caption,path);
-            using var photo=CalibrationInstrumentArt.LoadPhoto(path);
-            form.ReadField(micrometer?"p12":"p11",caption,photo!=null?$"Načítané • {photo.Width} × {photo.Height} px":"Fotografia chýba alebo sa nedá načítať.");
-        }
-        form.SubmitText("Zavrieť");form.PrepareCalibration();form.ShowDialog(this);
-        return Task.CompletedTask;
-    }
     void ControlledCalibrationPage(TableLayoutPanel stack)
     {
         RequireCalibrationReview();
@@ -50,7 +22,6 @@ internal sealed partial class MainWindow
         var methods=WorkspaceCard();Put(methods,Heading("Druhy meradiel"));
         Put(methods,ActionButton("Posuvné meradlá – ukážka",()=>StartExampleCalibration(false)));
         Put(methods,ActionButton("Strmeňové mikrometre – ukážka",()=>StartExampleCalibration(true)));
-        Put(methods,ActionButton("Skontrolovať fotografie P-11 a P-12",PreviewCalibrationPhotos));
         Put(methods,ActionButton("Načítať lokálny pracovný postup JSON",LoadCalibrationReview));
         Put(stack,methods);
         var refs=WorkspaceCard();Put(refs,Heading("Etalóny – fiktívny katalóg"));
@@ -66,7 +37,7 @@ internal sealed partial class MainWindow
     {
         RequireCalibrationReview();
         using var select=new EntryDialog("Ukážkový rozsah meradla",uiZoom);
-        select.InstrumentPreview(micrometer,micrometer?"P-12 • Strmeňový mikrometer":"P-11 • Posuvné meradlo",InstrumentPhotoPath(micrometer));
+        select.InstrumentPreview(micrometer,micrometer?"P-12 • Strmeňový mikrometer":"P-11 • Posuvné meradlo",true);
         var ranges=micrometer?new[]{"0–25","25–50","50–75","75–100"}:new[]{"0–150","0–300"};
         select.Choice("range","Rozsah [mm] *",new[]{""}.Concat(ranges));
         select.SubmitText("Začať nácvik");select.PrepareCalibration();
@@ -109,7 +80,7 @@ internal sealed partial class MainWindow
                 var values=new Dictionary<string,string>();
                 while(true){
                     using var f=new EntryDialog($"DEV • krok {draft.Next+1}/{program.Stages.Length} – {stage.Caption}",uiZoom);
-                    f.InstrumentPreview(program.InstrumentKind=="micrometer",snapshot["name"]+" • "+range,InstrumentPhotoPath(program.InstrumentKind=="micrometer"));
+                    f.InstrumentPreview(program.InstrumentKind=="micrometer",snapshot["name"]+" • "+range,true);
                     f.ReadField("__asset","Fiktívne meradlo",asset+" | "+snapshot["name"]+" | "+range);
                     if(stage.Id=="evaluation"||stage.Id=="review"){
                         var calc=CalibrationDraftEngine.PreviewCalculations(draft);

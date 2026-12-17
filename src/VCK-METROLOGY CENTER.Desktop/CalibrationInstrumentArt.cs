@@ -5,36 +5,22 @@ namespace CckMc.Desktop;
 internal static class CalibrationInstrumentArt
 {
 #if !VCK_DEMO
-    internal static Bitmap? LoadPhoto(string path)
+    internal static Bitmap LoadEmbeddedPhoto(bool micrometer)
     {
-        try{
-            var file=new FileInfo(path);
-            if(!file.Exists||file.Length<1||file.Length>8*1024*1024)return null;
-            using var stream=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete);
-            using var original=Image.FromStream(stream,true,true);
-            if(original.Width<1||original.Height<1||(long)original.Width*original.Height>16000000)return null;
-            return new Bitmap(original);
-        }catch(Exception ex) when(ex is IOException or UnauthorizedAccessException or ArgumentException or System.Runtime.InteropServices.ExternalException or OutOfMemoryException or NotSupportedException){return null;}
+        string resource=micrometer?"Vck.Calibration.P12.jpg":"Vck.Calibration.P11.jpg";
+        using var stream=typeof(CalibrationInstrumentArt).Assembly.GetManifestResourceStream(resource)
+            ??throw new InvalidOperationException("Chýba zabudovaný zdroj meradla: "+resource);
+        using var original=Image.FromStream(stream,true,true);
+        return new Bitmap(original);
     }
+    // Existing build self-test now opens the real embedded images instead of a temporary file.
     internal static void VerifyPhotoRendering()
     {
-        var path=Path.Combine(Path.GetTempPath(),"vck-photo-"+Guid.NewGuid().ToString("N")+".png");
-        try{
-            using(var source=new Bitmap(240,120)){
-                using(var canvas=Graphics.FromImage(source))canvas.Clear(Color.Navy);
-                source.Save(path,System.Drawing.Imaging.ImageFormat.Png);
-            }
-            using var loaded=LoadPhoto(path);
-            if(loaded==null||loaded.Width!=240||loaded.Height!=120)throw new InvalidOperationException("Calibration photo decode regression");
-            foreach(var micrometer in new[]{false,true}){
-                using var result=new Bitmap(500,180);
-                using(var canvas=Graphics.FromImage(result))DrawPhoto(canvas,new Rectangle(0,0,500,180),loaded,"Synthetic test",SystemFonts.DefaultFont,micrometer);
-                if(result.GetPixel(250,60).B<80||result.GetPixel(250,60).R>40)throw new InvalidOperationException("Calibration photo rendering regression");
-            }
-            File.Delete(path);
-            using var missing=LoadPhoto(path);
-            if(missing!=null)throw new InvalidOperationException("Missing photo regression");
-        }finally{if(File.Exists(path))File.Delete(path);}
+        foreach(var micrometer in new[]{false,true}){
+            using var photo=LoadEmbeddedPhoto(micrometer);
+            if(photo.Width!=360||photo.Height!=(micrometer?215:242))
+                throw new InvalidOperationException("Invalid embedded calibration photograph");
+        }
     }
     internal static void DrawPhoto(Graphics g,Rectangle bounds,Bitmap? photo,string caption,Font font,bool micrometer)
     {
