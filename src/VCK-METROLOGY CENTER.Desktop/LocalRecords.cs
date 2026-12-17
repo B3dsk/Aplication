@@ -74,7 +74,7 @@ internal static partial class LocalRecords
     =>Exec(db,tx,"INSERT INTO audit_log(occurred_at,actor,entity_type,entity_key,action,old_value,new_value) VALUES($time,$actor,$type,$key,$action,$old,$new)",
         ("$time",DateTimeOffset.UtcNow.ToString("O")),("$actor",SessionActor),("$type",type),("$key",key),("$action",action),("$old",oldValue==null?null:JsonSerializer.Serialize(oldValue)),("$new",JsonSerializer.Serialize(newValue)));
     internal readonly record struct ExchangeResult(int Imported,int Conflicts,int Errors);
-    internal static ExchangeResult SyncNewInstruments(string path,string shared,string role,string department,ISet<string>? sharedDeleted=null)
+    internal static ExchangeResult SyncNewInstruments(string path,string shared,string role,string department,ISet<string>? sharedDeleted=null,ISet<string>? affected=null)
     {
         bool publish=role is "admin" or "workshop";
         if(!publish&&(role!="department"||string.IsNullOrWhiteSpace(department)))return default;
@@ -106,8 +106,8 @@ internal static partial class LocalRecords
         foreach(var input in outgoing){
             if(deleted.Contains(Key(input.Asset)))continue;
             try{PublishCreation(folder,input);}
-            catch(IOException){errors++;}
-            catch(UnauthorizedAccessException){errors++;}
+            catch(IOException){errors++;affected?.Add(Key(input.Asset));}
+            catch(UnauthorizedAccessException){errors++;affected?.Add(Key(input.Asset));}
         }
         var conflicts=new HashSet<string>();
         var pending=new Dictionary<string,InstrumentInput>();
@@ -134,8 +134,9 @@ internal static partial class LocalRecords
         foreach(var (asset,input) in pending){
             if(conflicts.Contains(asset))continue;
             try{AddInstrument(path,input,received:true);imported++;}
-            catch(Exception){errors++;}
+            catch(Exception){errors++;affected?.Add(asset);}
         }
+        foreach(var asset in conflicts)affected?.Add(asset);
         return new(imported,conflicts.Count,errors);
     }
     static void PublishCreation(string folder,InstrumentInput input)

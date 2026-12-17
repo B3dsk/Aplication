@@ -7,6 +7,7 @@ internal sealed partial class MainWindow
 {
     readonly System.Windows.Forms.Timer mirrorTimer=new(){Interval=SyncIntervalMs};
     bool mirrorWorking;
+    string syncDiagnostics="Synchronizačný cyklus zatiaľ neprebehol.";
     DateTime nextCertificateScanUtc=DateTime.MinValue;
     readonly Dictionary<string,string> certificateScanCache=new(StringComparer.OrdinalIgnoreCase);
     void StartMirrorTimer()
@@ -33,6 +34,8 @@ internal sealed partial class MainWindow
     {
         var path=Database;
         var messages=new List<string>();
+        var details=new List<string>();
+        void Stage(string name,LocalRecords.ExchangeResult r)=>details.Add($"{name}: prijaté {r.Imported}, konflikty/čakajúce väzby {r.Conflicts}, chyby {r.Errors}.");
         bool extended=false;int problems=0;
         bool Ready()=>!IsDisposed&&!Disposing&&Enabled&&!busy&&!mailWorking&&Database==path;
         if(!string.IsNullOrWhiteSpace(syncFolder)){
@@ -43,15 +46,20 @@ internal sealed partial class MainWindow
                 var department=currentUser.Department;
                 extended=ExchangeEnabled(folder,path);
                 try{if(await CurrentDatabaseCycle(folder,false,0)){path=Database;if(!IsDisposed)Navigate(page);}}
-                catch(Exception ex){currentDbStatus="Aktuálna DB: "+ex.Message;messages.Add(currentDbStatus);}
+                catch(Exception ex){problems++;currentDbStatus="Aktuálna DB: "+ex.Message;messages.Add(currentDbStatus);}
                 var affected=new HashSet<string>();
                 var deleted=new HashSet<string>();
                 var baseline=await Task.Run(()=>LocalRecords.SyncImportedCatalogue(path,folder,role,department,affected,deleted));
-                var result=File.Exists(path)?await Task.Run(()=>LocalRecords.SyncNewInstruments(path,folder,role,department,deleted)):default;
+                var result=File.Exists(path)?await Task.Run(()=>LocalRecords.SyncNewInstruments(path,folder,role,department,deleted,affected)):default;
                 var updates=extended?await Task.Run(()=>LocalRecords.SyncChanges(path,folder,role,department,affected)):default;
                 var receiptNumbers=new HashSet<string>();
                 var receipts=extended&&CanWrite?await Task.Run(()=>LocalRecords.SyncReceipts(path,folder,role,receiptNumbers)):default;
-                problems=baseline.Errors+baseline.Conflicts+result.Errors+result.Conflicts+updates.Errors+updates.Conflicts+receipts.Errors+receipts.Conflicts;
+                problems+=baseline.Errors+baseline.Conflicts+result.Errors+result.Conflicts+updates.Errors+updates.Conflicts+receipts.Errors+receipts.Conflicts;
+                Stage("Pôvodný import Excel",baseline);Stage("Nové meradlá",result);
+                if(extended){Stage("Úpravy / kalibrácie / prílohy",updates);if(CanWrite)Stage("Príjem a výdaj",receipts);}
+                else details.Add("Rozšírená výmena je vypnutá alebo nedostupná.");
+                if(affected.Count>0)details.Add("Dotknuté ID (max. 100): "+string.Join(", ",affected.Order().Take(100)));
+                if(receiptNumbers.Count>0)details.Add("Dotknuté príjmy (max. 100): "+string.Join(", ",receiptNumbers.Order().Take(100)));
                 if(IsDisposed)return;
                 if(receipts!=default)
                     messages.Add($"Príjem a výdaj – prijaté operácie: {receipts.Imported}, konflikty alebo čakajúce väzby: {receipts.Conflicts}, chyby: {receipts.Errors}");
@@ -95,11 +103,20 @@ internal sealed partial class MainWindow
             else{
                 busy=true;
                 try{var folder=RequireSyncFolder();if(await CurrentDatabaseCycle(folder,true,problems)){path=Database;if(!IsDisposed)Navigate(page);}if(CurrentDbEnabled(folder)&&!currentDbStatus.Contains("zhodná revízia")&&!currentDbStatus.Contains("načítaná revízia")&&!currentDbStatus.StartsWith("Synchronization Engine:"))problems++;liveOverviewStatus=await Task.Run(()=>PublishLiveOverview(path,folder,problems));}
-                catch(Exception ex){problems++;currentDbStatus="Aktuálna DB: "+ex.Message;liveOverviewStatus="Kontrola PC nedokončená."; }
+                catch(Exception ex){problems++;currentDbStatus="Aktuálna DB: "+ex.Message;liveOverviewStatus="Kontrola PC nedokončená.";messages.Add(currentDbStatus);}
                 finally{busy=false;}
             }
         }
+        syncDiagnostics=$"Posledný dokončený cyklus: {DateTime.Now:dd.MM.yyyy HH:mm:ss}\r\nLokálne problémy: {problems}\r\n{currentDbStatus}\r\n{liveOverviewStatus}\r\n\r\n"+string.Join("\r\n",details.Concat(messages).Distinct());
         if(!IsDisposed){RefreshSidebarCounts();if(messages.Count>0)state.Text=string.Join("  •  ",messages);else state.Text="Lokálna kontrola "+DateTime.Now.ToString("HH:mm:ss")+" • "+currentDbStatus; }
+    }
+    Task ShowSyncDiagnostics()
+    {
+        RequireAdmin();
+        using var form=new Form{Text="Synchronization Engine – diagnostika",Width=900,Height=550,StartPosition=FormStartPosition.CenterParent,MinimizeBox=false};
+        var report=new TextBox{Multiline=true,ReadOnly=true,ScrollBars=ScrollBars.Both,WordWrap=true,Dock=DockStyle.Fill,Text=syncDiagnostics};
+        var close=new Button{Text="Zavrieť",Dock=DockStyle.Bottom,Height=40,DialogResult=DialogResult.OK};
+        form.Controls.Add(report);form.Controls.Add(close);form.AcceptButton=close;form.ShowDialog(this);return Task.CompletedTask;
     }
     async Task AfterWrite(Action write)
     {
