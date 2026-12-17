@@ -22,11 +22,11 @@ internal sealed partial class MainWindow
     static bool AllowedPage(string role,string target)=>target switch{
         "Dashboard" or "Môj účet" or "Jazyk aplikácie" or "Nastavenia"=>true,
         "Používatelia"=>role is "admin" or "quality",
-        "Admin zóna" or "Databáza" or "Nastavenia upozornení" or "Editor menu" or "Editor dashboardu" or "Audit trail" or "Import / Export"=>role=="admin",
+        "Interná kalibrácia DEV" or "Admin zóna" or "Databáza" or "Nastavenia upozornení" or "Editor menu" or "Editor dashboardu" or "Audit trail" or "Import / Export"=>role=="admin",
         "Príjem / výdaj" or "Oddelenia"=>role is "admin" or "workshop",
         "Meradlá" or "Kalibrácie" or "Certifikáty" or "Upozornenia"=>role is "admin" or "workshop" or "department",
         _=>false};
-    bool CanOpen(string target)=>AllowedPage(CurrentRole,target);
+    bool CanOpen(string target)=>AllowedPage(CurrentRole,target)&&(target!="Interná kalibrácia DEV"||string.Equals(currentUser.Name,"admin",StringComparison.OrdinalIgnoreCase));
     void RequireAdmin(){if(!IsAdmin)throw new UnauthorizedAccessException("Táto funkcia je iba pre administrátora.");}
     void RequireWrite(){if(!CanWrite)throw new UnauthorizedAccessException("Účet má iba prístup na čítanie.");}
     void RequireManager(){if(!CanManage)throw new UnauthorizedAccessException("Správa používateľov nie je povolená.");}
@@ -320,6 +320,6 @@ internal sealed partial class MainWindow
     }
     static void VerifyRolePolicy()
     {
-        if(AllowedPage("department","Databáza")||AllowedPage("department","Príjem / výdaj")||AllowedPage("workshop","Admin zóna")||AllowedPage("quality","Meradlá")||!AllowedPage("quality","Používatelia")||!AllowedPage("admin","Databáza"))throw new Exception("Role policy regression.");
+        if(!AllowedPage("admin","Interná kalibrácia DEV")||AllowedPage("workshop","Interná kalibrácia DEV")||AllowedPage("quality","Interná kalibrácia DEV")||AllowedPage("department","Interná kalibrácia DEV")||AllowedPage("department","Databáza")||AllowedPage("department","Príjem / výdaj")||AllowedPage("workshop","Admin zóna")||AllowedPage("quality","Meradlá")||!AllowedPage("quality","Používatelia")||!AllowedPage("admin","Databáza"))throw new Exception("Role policy regression.");
     }
 }

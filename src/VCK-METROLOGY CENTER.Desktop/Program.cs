@@ -403,6 +403,7 @@ internal sealed partial class MainWindow : Form
         UiLanguage.Verify();
         CertificateMatcher.Verify();
         VerifyRolePolicy();
+        CalibrationDraftEngine.Verify();
         Navigate("Meradlá");
         foreach(var width in new[]{900,1160})
         foreach(var percent in new[]{50,75,100,125,150,180})
