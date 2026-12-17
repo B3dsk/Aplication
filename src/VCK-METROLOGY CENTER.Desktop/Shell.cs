@@ -263,13 +263,14 @@ internal sealed partial class MainWindow
         if(testMode||!File.Exists(Database)){Put(stack,Note("Najprv importujte testovaciu databázu."));return;}
         AddReadGrid(stack,Query(sql));
     }
-    void AddReadGrid(TableLayoutPanel stack,DataTable data)
+    DataGridView AddReadGrid(TableLayoutPanel stack,DataTable data)
     {
         var view=new DataGridView{ReadOnly=true,AllowUserToAddRows=false,AllowUserToDeleteRows=false,RowHeadersVisible=false,AutoSizeColumnsMode=DataGridViewAutoSizeColumnsMode.DisplayedCells,AutoSizeRowsMode=DataGridViewAutoSizeRowsMode.AllCells,ColumnHeadersHeightSizeMode=DataGridViewColumnHeadersHeightSizeMode.AutoSize,BackgroundColor=Color.White,BorderStyle=BorderStyle.None,Height=Math.Max(230,content.ClientSize.Height-140),DataSource=data};
         view.DefaultCellStyle.Padding=new Padding(5,3,5,3);view.AlternatingRowsDefaultCellStyle.BackColor=Color.FromArgb(240,245,248);
         view.DataBindingComplete+=(_,_)=>ArrangeRegister(view);
         view.Disposed+=(s,e)=>data.Dispose();Put(stack,view);
         ArrangeRegister(view);
+        return view;
     }
     void CalibrationPage(TableLayoutPanel stack)
     {

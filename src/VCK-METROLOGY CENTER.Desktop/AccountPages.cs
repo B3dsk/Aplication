@@ -133,6 +133,8 @@ internal sealed partial class MainWindow
             Put(stack,ActionButton("Obnoviť účty",()=>{Navigate("Používatelia");return Task.CompletedTask;}));
         }
         AppUser[] users;
+        ComboBox? selected=null;
+        Button? editButton=null,resetButton=null,deleteButton=null;
         if(link is {Publisher:false}){
             try{users=Accounts.SharedList(link);}
             catch(Exception ex){Put(stack,Note("Účty nedostupné. Skontrolujte synchronizáciu priečinka. "+ex.Message));return;}
@@ -140,26 +142,90 @@ internal sealed partial class MainWindow
             users=sharedUsers?.List()??central?.List()??Accounts.List(currentUser.Name);
             if(sharedUsers?.Conflicts is {Length:>0} conflicts)
                 Put(stack,Note("Zablokované pre konflikt: "+string.Join(", ",conflicts)+". Pri zhodnom mene odstráňte konfliktný účet a vytvorte ho znova. Pri zhodnom oddelení deaktivujte jeden účet."));
-            var selected=new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList,Width=250};selected.Items.AddRange(users.Select(u=>(object)u.Name).ToArray());if(selected.Items.Count>0)selected.SelectedIndex=0;
+            selected=new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList,Width=250};selected.Items.AddRange(users.Select(u=>(object)u.Name).ToArray());if(selected.Items.Count>0)selected.SelectedIndex=0;
             if(sharedUsers!=null)accountSelection=selected;
             AppUser Pick()=>users.FirstOrDefault(u=>u.Name==selected.Text)??throw new InvalidOperationException("Vyberte používateľa.");
             var bar=new FlowLayoutPanel{AutoSize=true,WrapContents=true};
             bar.Controls.Add(ActionButton("+ Pridať používateľa",()=>{CreateUser();return Task.CompletedTask;}));
-            bar.Controls.Add(ActionButton("Upraviť / deaktivovať",()=>{EditUser(Pick());return Task.CompletedTask;}));
-            bar.Controls.Add(ActionButton("Reset hesla",()=>{ResetUser(Pick());return Task.CompletedTask;}));
-            if(IsAdmin)bar.Controls.Add(ActionButton("Odstrániť deaktivovaný účet",()=>{
+            editButton=ActionButton("Upraviť / deaktivovať",()=>{EditUser(Pick());return Task.CompletedTask;});bar.Controls.Add(editButton);
+            resetButton=ActionButton("Reset hesla",()=>{ResetUser(Pick());return Task.CompletedTask;});bar.Controls.Add(resetButton);
+            if(IsAdmin){deleteButton=ActionButton("Odstrániť deaktivovaný účet",()=>{
                 var user=Pick();
                 if(user.Active||user.Role=="admin")throw new InvalidOperationException("Najprv deaktivujte účet. Administrátora nemožno odstrániť.");
                 if(MessageBox.Show(this,"Odstrániť účet "+user.Name+"? História auditu zostane zachovaná.","VCK-MC",MessageBoxButtons.YesNo,MessageBoxIcon.Warning)==DialogResult.Yes){
                     AccountWrite(()=>Accounts.DeleteInactive(currentUser.Name,user.Name),"delete",user.Name);Navigate("Používatelia");
                 }
                 return Task.CompletedTask;
-            }));
+            });bar.Controls.Add(deleteButton);}
+            Put(stack,Note("Vyberte používateľa priamo v tabuľke alebo v zozname. Master účet sa mení v Môj účet."));
             Put(stack,selected);Put(stack,bar);
         }
         var table=new DataTable();foreach(var c in new[]{"Používateľ","Rola","Oddelenie","Stav"})table.Columns.Add(c);
         foreach(var u in users)table.Rows.Add(u.Name,RoleName(u.Role),u.Department,u.Active?"Aktívny":"Deaktivovaný");
-        AddReadGrid(stack,table);
+        var view=AddReadGrid(stack,table);
+        if(selected!=null){
+            void UpdateActions(){
+                var user=users.FirstOrDefault(u=>u.Name==selected.SelectedItem as string);
+                var allowed=user!=null&&user.Role!="admin"&&user.Name!=currentUser.Name;
+                if(editButton!=null)editButton.Enabled=allowed;
+                if(resetButton!=null)resetButton.Enabled=allowed;
+                if(deleteButton!=null)deleteButton.Enabled=allowed&&user is {Active:false};
+            }
+            BindAccountSelection(view,selected,UpdateActions);
+        }
+    }
+
+    // One selection for both controls, keyed by account name rather than row index.
+    static void BindAccountSelection(DataGridView view,ComboBox combo,Action changed)
+    {
+        view.SelectionMode=DataGridViewSelectionMode.FullRowSelect;
+        view.MultiSelect=false;
+        bool updating=false;
+        string? RowName(DataGridViewRow? row)=>row?.DataBoundItem is DataRowView item?item.Row.Field<string>("Používateľ"):null;
+        void FromGrid(){
+            if(updating||view.IsDisposed||combo.IsDisposed)return;
+            updating=true;
+            try{
+                var name=RowName(view.CurrentRow);
+                combo.SelectedIndex=name==null?-1:combo.Items.IndexOf(name);
+                changed();
+            }finally{updating=false;}
+        }
+        void FromCombo(){
+            if(updating||view.IsDisposed||combo.IsDisposed)return;
+            updating=true;
+            try{
+                var name=combo.SelectedItem as string;
+                var row=view.Rows.Cast<DataGridViewRow>().FirstOrDefault(r=>name!=null&&RowName(r)==name);
+                view.ClearSelection();
+                if(row!=null){
+                    var cell=row.Cells.Cast<DataGridViewCell>().FirstOrDefault(c=>c.Visible);
+                    if(cell!=null)view.CurrentCell=cell;
+                    row.Selected=true;
+                }else view.CurrentCell=null;
+                changed();
+            }finally{updating=false;}
+        }
+        view.CurrentCellChanged+=(_,_)=>FromGrid();
+        view.DataBindingComplete+=(_,_)=>FromCombo();
+        combo.SelectedIndexChanged+=(_,_)=>FromCombo();
+        FromCombo();
+    }
+
+    static void VerifyAccountSelection()
+    {
+        using var form=new Form();
+        using var table=new DataTable();table.Columns.Add("Používateľ");table.Rows.Add("admin");table.Rows.Add("Example");
+        using var view=new DataGridView{DataSource=table,AllowUserToAddRows=false,Dock=DockStyle.Fill};
+        using var combo=new ComboBox{Dock=DockStyle.Top,DropDownStyle=ComboBoxStyle.DropDownList};
+        combo.Items.AddRange(["admin","Example"]);combo.SelectedIndex=0;
+        form.Controls.Add(view);form.Controls.Add(combo);form.Show();Application.DoEvents();
+        BindAccountSelection(view,combo,()=>{});
+        view.CurrentCell=view.Rows[1].Cells[0];
+        if((string?)combo.SelectedItem!="Example")throw new InvalidOperationException("Account grid selection regression");
+        combo.SelectedIndex=0;
+        if(view.CurrentRow?.Index!=0)throw new InvalidOperationException("Account combo selection regression");
+        form.Close();
     }
     void CreateUser()
     {
