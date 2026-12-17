@@ -10,6 +10,8 @@ internal sealed partial class MainWindow
 {
     sealed record MailOptions(bool Enabled,string Host,int Port,string From,string To,string User,string Time)
     {
+        public bool Classic {get;init;}
+        public string SmtpFrom {get;init;}="";
         public static MailOptions Default=>new(false,"",587,"","","","08:00");
         public string[] Recipients=>To.Split(';',StringSplitOptions.RemoveEmptyEntries|StringSplitOptions.TrimEntries);
         public void Validate(bool connectionRequired)
@@ -17,7 +19,7 @@ internal sealed partial class MainWindow
             if(!TimeOnly.TryParseExact(Time,"HH:mm",CultureInfo.InvariantCulture,DateTimeStyles.None,out _))
                 throw new InvalidDataException("Čas musí byť vo formáte HH:mm.");
             if(!connectionRequired&&!Enabled)return;
-            if(Port<1||Port>65535||Port==465||Uri.CheckHostName(Host)==UriHostNameType.Unknown)
+            if(!Classic&&(Port<1||Port>65535||Port==465||Uri.CheckHostName(Host)==UriHostNameType.Unknown))
                 throw new InvalidDataException("Zadajte SMTP server a port STARTTLS (zvyčajne 587; port 465 nie je podporovaný).");
             CheckAddress(From);
             if(Recipients.Length is <1 or >20)throw new InvalidDataException("Zadajte 1 až 20 oprávnených príjemcov.");
@@ -58,7 +60,7 @@ internal sealed partial class MainWindow
     void AddMailSettings(TableLayoutPanel stack)
     {
         Put(stack,Heading("E-mailové upozornenia"));
-        Put(stack,Note("Denný súhrn po termíne a v nastavenom horizonte. Odosiela sa len počas behu aplikácie. Používajte výhradne firemný SMTP server a oprávnené adresy."));
+        Put(stack,Note("Denný súhrn po termíne a v nastavenom horizonte. Odosiela sa len počas behu aplikácie. Používajte iba schválené firemné účty a adresy."));
         var enabled=new CheckBox{Text="Povoliť automatické e-mailové upozornenia",Checked=mailOptions.Enabled,AutoSize=true};
         Put(stack,enabled);
         TextBox Field(string label,string text,bool secret=false)
@@ -67,18 +69,56 @@ internal sealed partial class MainWindow
             var input=new TextBox{Text=text,UseSystemPasswordChar=secret,MaxLength=secret?1024:2000};
             Put(stack,input);return input;
         }
+        var classic=new CheckBox{Text="Použiť Outlook Classic (COM) namiesto SMTP",Checked=mailOptions.Classic,AutoSize=true};
+        Put(stack,classic);
+        var account=new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList};
+        if(mailOptions.Classic){account.Items.Add(mailOptions.From);account.SelectedIndex=0;}
+        var hint=Note("Otvorte klasický Outlook, načítajte účty a vyberte odosielateľa. Heslo sa nezadáva. Outlook môže žiadať potvrdenie.");
+        Put(stack,hint);
+        var load=ActionButton("Načítať účty Outlooku",async()=>{
+            if(mailWorking||testMode)return;
+            mailWorking=true;
+            hint.Text="Načítavam účty. Skontrolujte prípadnú výzvu Outlooku.";
+            try{
+                var addresses=await ClassicOutlook();
+                if(account.IsDisposed)return;
+                account.Items.Clear();
+                account.Items.AddRange(addresses);
+                account.SelectedIndex=addresses.Length==1?0:Array.FindIndex(addresses,a=>a.Equals(mailOptions.From,StringComparison.OrdinalIgnoreCase));
+                hint.Text="Načítané účty: "+addresses.Length+". Skontrolujte odosielateľa pred uložením.";
+            }catch(Exception){
+                if(!account.IsDisposed)hint.Text="Načítanie zlyhalo. Otvorte klasický Outlook a skontrolujte prihlásenie.";
+                throw;
+            }finally{mailWorking=false;}
+        });
+        Put(stack,load);
+        Put(stack,account);
+        int start=stack.Controls.Count;
         var host=Field("SMTP server",mailOptions.Host);
         var port=Field("SMTP port (STARTTLS)",mailOptions.Port.ToString(CultureInfo.InvariantCulture));
-        var from=Field("Od adresy",mailOptions.From);
-        var to=Field("Príjemcovia (oddeliť bodkočiarkou)",mailOptions.To);
+        var from=Field("Od adresy",mailOptions.Classic?mailOptions.SmtpFrom:mailOptions.From);
         var user=Field("SMTP používateľ (nepovinný)",mailOptions.User);
         var pass=Field("SMTP heslo (iba pre aktuálne spustenie)",sessionMailPassword,true);
+        Put(stack,Note("SMTP vyžaduje STARTTLS. Port 465 a OAuth2 nie sú podporované. Heslo sa neukladá."));
+        var smtpFields=stack.Controls.Cast<Control>().Skip(start).ToArray();
+        void ShowMode(){
+            foreach(var field in smtpFields)field.Visible=!classic.Checked;
+            hint.Visible=load.Visible=account.Visible=classic.Checked;
+        }
+        classic.CheckedChanged+=(_,_)=>{enabled.Checked=false;ShowMode();};
+        ShowMode();
+        var to=Field("Príjemcovia (oddeliť bodkočiarkou)",mailOptions.To);
         var time=Field("Čas denného súhrnu (HH:mm)",mailOptions.Time);
-        Put(stack,Note("TLS je povinné. Heslo sa neukladá do súboru ani do databázy. Pre automatické spustenia môže IT nastaviť premennú CCKMC_SMTP_PASSWORD. Port 465 a OAuth2 zatiaľ nie sú podporované."));
         var status=Note("Stav: "+mailStatus);
         Put(stack,status);
         MailOptions ReadOptions(bool requireConnection)
         {
+            if(classic.Checked){
+                if(account.SelectedItem is not string sender)throw new InvalidDataException("Načítajte účty Outlooku a vyberte odosielateľa.");
+                var outlook=new MailOptions(enabled.Checked,host.Text.Trim(),mailOptions.Port,sender,to.Text.Trim(),user.Text.Trim(),time.Text.Trim()){Classic=true,SmtpFrom=from.Text.Trim()};
+                outlook.Validate(true);
+                return outlook;
+            }
             if(!int.TryParse(port.Text,out int n))throw new InvalidDataException("Neplatný port.");
             var options=new MailOptions(enabled.Checked,host.Text.Trim(),n,from.Text.Trim(),to.Text.Trim(),user.Text.Trim(),time.Text.Trim());
             options.Validate(requireConnection);return options;
@@ -87,7 +127,7 @@ internal sealed partial class MainWindow
             if(mailWorking)throw new InvalidOperationException("Práve prebieha odosielanie.");
             var options=ReadOptions(false);
             if(!testMode)AtomicText(MailSettingsPath,JsonSerializer.Serialize(options));
-            mailOptions=options;sessionMailPassword=pass.Text;
+            mailOptions=options;sessionMailPassword=options.Classic?"":pass.Text;
             mailStatus=options.Enabled?"Zapnuté – čaká na denný čas.":"Vypnuté.";
             status.Text="Stav: "+mailStatus;state.Text="E-mailové nastavenia uložené.";
             return Task.CompletedTask;
@@ -112,18 +152,18 @@ internal sealed partial class MainWindow
             bool accepted=false;
             try{
                 var options=ReadOptions(true);
-                var password=pass.Text.Length>0?pass.Text:Environment.GetEnvironmentVariable("CCKMC_SMTP_PASSWORD")??"";
-                if(options.User.Length>0&&password.Length==0)throw new InvalidDataException("Chýba SMTP heslo pre toto spustenie.");
-                if(UiLanguage.Message(this,"Odoslať skúšobnú správu na: "+string.Join("; ",options.Recipients)+"?",caption,MessageBoxButtons.YesNo,MessageBoxIcon.Question)!=DialogResult.Yes){
+                var password=options.Classic?"":pass.Text.Length>0?pass.Text:Environment.GetEnvironmentVariable("CCKMC_SMTP_PASSWORD")??"";
+                if(!options.Classic&&options.User.Length>0&&password.Length==0)throw new InvalidDataException("Chýba SMTP heslo pre toto spustenie.");
+                if(UiLanguage.Message(this,(options.Classic?"Outlook Classic":"SMTP")+" – "+options.From+"\nOdoslať skúšobnú správu na: "+string.Join("; ",options.Recipients)+"?",caption,MessageBoxButtons.YesNo,MessageBoxIcon.Question)!=DialogResult.Yes){
                     status.Text="Test zrušený. Správa nebola odoslaná.";
                     return;
                 }
                 test.Text="Odosielam…";
-                mailStatus="Čakám na odpoveď SMTP servera (limit 30 s).";
+                mailStatus=options.Classic?"Čakám na Outlook. Skontrolujte prípadnú výzvu.":"Čakám na odpoveď SMTP servera (limit 30 s).";
                 status.Text="Stav: "+mailStatus;
                 await SendMail(options,password,UiLanguage.T("VCK-METROLOGY CENTER – test upozornení"),UiLanguage.T("Toto je skúšobná správa bez údajov meradiel."));
                 accepted=true;
-                mailStatus="SMTP server prijal skúšobnú správu. Doručenie do schránky zatiaľ nie je potvrdené.";
+                mailStatus=options.Classic?"Správa bola odovzdaná Outlooku. Doručenie zatiaľ nie je potvrdené.":"SMTP server prijal skúšobnú správu. Doručenie do schránky zatiaľ nie je potvrdené.";
             }catch(InvalidDataException ex){mailStatus=ex.Message;}
             catch(Exception ex){mailStatus=MailFailure(ex);}
             finally{
@@ -156,7 +196,8 @@ internal sealed partial class MainWindow
     static async Task SendMail(MailOptions options,string password,string subject,string body)
     {
         options.Validate(true);
-        if(options.User.Length>0&&password.Length==0)throw new InvalidOperationException("Chýba SMTP heslo.");
+        if(!options.Classic&&options.User.Length>0&&password.Length==0)throw new InvalidOperationException("Chýba SMTP heslo.");
+        if(options.Classic){await ClassicOutlook(options,subject,body);return;}
         using var message=new MailMessage{From=new MailAddress(options.From),Subject=subject,Body=body,IsBodyHtml=false,BodyEncoding=Encoding.UTF8,SubjectEncoding=Encoding.UTF8};
         foreach(var to in options.Recipients)message.To.Add(new MailAddress(to));
         using var client=new SmtpClient(options.Host,options.Port){EnableSsl=true,UseDefaultCredentials=false,DeliveryMethod=SmtpDeliveryMethod.Network};
@@ -189,9 +230,9 @@ internal sealed partial class MainWindow
             body.AppendLine(UiLanguage.T("Dátum: "+today)).AppendLine(UiLanguage.T("Po termíne: "+overdue)).AppendLine("Končí do "+alertWeeks+" týž.: "+(due.Length-overdue));
             foreach(var r in due)body.AppendLine(r.Field<string>("ID")+" | "+r.Field<DateTime>("Nasledujúca kalibrácia").ToString("dd.MM.yyyy")+" | "+UiLanguage.T(r.Field<string>("Detail termínu")??""));
             body.AppendLine(UiLanguage.T("Podrobnosti sú dostupné v aplikácii. Bez certifikátov a príloh."));
-            await SendMail(options,MailPassword(options),UiLanguage.T("VCK-METROLOGY CENTER – upozornenia na kalibrácie"),body.ToString());
+            await SendMail(options,options.Classic?"":MailPassword(options),UiLanguage.T("VCK-METROLOGY CENTER – upozornenia na kalibrácie"),body.ToString());
             AtomicText(MailLastPath,today);
-            mailStatus="Denný súhrn prijatý SMTP serverom: "+now.ToString("dd.MM.yyyy HH:mm");
+            mailStatus=(options.Classic?"Denný súhrn odovzdaný Outlooku: ":"Denný súhrn prijatý SMTP serverom: ")+now.ToString("dd.MM.yyyy HH:mm");
         }catch(Exception ex){mailStatus="E-mail sa nepodarilo potvrdiť ("+ex.GetType().Name+").";}
         finally{mailWorking=false;}
     }
@@ -203,6 +244,16 @@ internal sealed partial class MainWindow
             throw new InvalidOperationException("SMTP diagnostic regression");
         var example=new MailOptions(true,"smtp.example.test",587,"sender@example.test","recipient@example.test","","08:00");
         example.Validate(true);
+        var classic=example with{Classic=true,Host="",Port=465};
+        classic.Validate(true);
+        if(JsonSerializer.Deserialize<MailOptions>(JsonSerializer.Serialize(classic))!=classic||
+           OutlookAccount(["other@example.test","SENDER@example.test"],classic.From)!=1)
+            throw new InvalidOperationException("Outlook identity regression");
+        foreach(var accounts in new List<string>[] {new(),new(){classic.From,classic.From}}){
+            try{OutlookAccount(accounts,classic.From);}
+            catch(InvalidDataException){continue;}
+            throw new InvalidOperationException("Outlook sender fallback");
+        }
         foreach(var invalid in new[]{example with{To="invalid"},example with{Port=465},example with{Time="99:00"},example with{To="a@example.test;a@example.test"}})
         {
             bool rejected=false;try{invalid.Validate(true);}catch(InvalidDataException){rejected=true;}
