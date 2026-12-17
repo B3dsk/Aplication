@@ -89,15 +89,15 @@ internal sealed partial class MainWindow
             catch(Exception ex){messages.Add("Záloha: "+ex.Message);}
         }
         if(CanWrite&&Ready()&&File.Exists(path)&&!string.IsNullOrWhiteSpace(syncFolder)){
-            if(!extended)liveOverviewStatus="Rozšírená výmena je vypnutá alebo nedostupná. Zhoda PC neoverená.";
+            if(!extended){liveOverviewStatus="Rozšírená výmena je vypnutá alebo nedostupná. Zhoda PC neoverená.";graphStatus="Cloud: výmena vypnutá alebo nedostupná.";graphNext=DateTimeOffset.MinValue;}
             else{
                 busy=true;
-                try{var folder=RequireSyncFolder();liveOverviewStatus=await Task.Run(()=>PublishLiveOverview(path,folder,problems));}
-                catch(Exception ex){liveOverviewStatus="Kontrola PC: "+ex.Message;}
+                try{var folder=RequireSyncFolder();liveOverviewStatus=await Task.Run(()=>PublishLiveOverview(path,folder,problems));await VerifyCloudNow(path,folder,problems);}
+                catch(Exception ex){liveOverviewStatus="Kontrola PC: "+ex.Message;graphStatus="Cloud: posledný cyklus nedokončený.";graphNext=DateTimeOffset.MinValue;}
                 finally{busy=false;}
             }
         }
-        if(!IsDisposed){RefreshSidebarCounts();if(messages.Count>0)state.Text=string.Join("  •  ",messages);else state.Text="Lokálna kontrola dokončená "+DateTime.Now.ToString("HH:mm:ss")+" • cloudová zhoda neoverená."; }
+        if(!IsDisposed){RefreshSidebarCounts();if(messages.Count>0)state.Text=string.Join("  •  ",messages);else state.Text="Lokálna kontrola "+DateTime.Now.ToString("HH:mm:ss")+" • "+graphStatus; }
     }
     async Task AfterWrite(Action write)
     {

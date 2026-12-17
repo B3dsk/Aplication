@@ -384,6 +384,7 @@ internal sealed partial class MainWindow : Form
         VerifyDataSettings();
         VerifyOverviewComparison();
         VerifyLiveOverview();
+        VerifyCloudEvaluation();
         LocalRecords.VerifyLegacyAttachmentSync();
         LocalRecords.VerifyImportedCatalogue();
         LocalRecords.SelfTest();

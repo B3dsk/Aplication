@@ -3,7 +3,7 @@ namespace CckMc.Desktop;
 internal sealed partial class MainWindow
 {
     string liveOverviewStatus="Aktuálne PC: zatiaľ bez doručených hlásení.";
-    sealed record WorkstationReport(string Id,DateTimeOffset At,long Build,int Problems,OverviewData Overview);
+    sealed record WorkstationReport(string Id,DateTimeOffset At,long Build,int Problems,OverviewData Overview,string? Session=null);
     string WorkstationId()
     {
         var path=Path.Combine(root,"workstation-id.txt");
@@ -14,6 +14,7 @@ internal sealed partial class MainWindow
     static string WorkstationFolder(string shared)=>Path.Combine(shared,"Sync","WorkstationStatus-v1");
     static bool SameOverview(OverviewData a,OverviewData b)=>a.Assets.Count==b.Assets.Count&&
         a.Assets.All(kv=>b.Assets.TryGetValue(kv.Key,out var value)&&value==kv.Value)&&a.Certificates.SetEquals(b.Certificates);
+    static bool SameFullOverview(OverviewData a,OverviewData b)=>SameOverview(a,b)&&!string.IsNullOrEmpty(a.Fingerprint)&&a.Fingerprint==b.Fingerprint;
     static bool FreshReport(WorkstationReport report,DateTimeOffset now)=>report.At>=now.AddMinutes(-3)&&report.At<=now.AddMinutes(1);
     static (WorkstationReport[] Reports,int Errors) ReadWorkstations(string folder,string own)
     {
@@ -38,12 +39,12 @@ internal sealed partial class MainWindow
     {
         var id=WorkstationId();var folder=WorkstationFolder(shared);Directory.CreateDirectory(folder);
         var local=ReadOverview(path);var now=DateTimeOffset.UtcNow;
-        AtomicText(Path.Combine(folder,id+".json"),JsonSerializer.Serialize(new WorkstationReport(id,now,DesktopUpdates.Installed,problems,local)));
+        AtomicText(Path.Combine(folder,id+".json"),JsonSerializer.Serialize(new WorkstationReport(id,now,DesktopUpdates.Installed,problems,local,reportSession)));
         var (reports,errors)=ReadWorkstations(folder,id);
         var fresh=reports.Where(x=>FreshReport(x,now)).ToArray();
-        int mismatches=fresh.Count(x=>!SameOverview(local,x.Overview)||x.Problems>0);
+        int mismatches=fresh.Count(x=>!SameFullOverview(local,x.Overview)||x.Problems>0);
         return $"PC {id[..8]} • posledná kontrola {DateTime.Now:HH:mm:ss} • aktuálne hlásenia iných PC: {fresh.Length}, rozdiely/chyby: {mismatches}, staré hlásenia: {reports.Length-fresh.Length}, chyby čítania: {errors}, lokálne problémy: {problems}. "+
-            (fresh.Length==0?"Zhoda neoverená.":mismatches+errors+problems>0||reports.Length!=fresh.Length?"Zhoda nepotvrdená.":"Kontrolované počty, ID, termíny a väzby PDF zodpovedajú doručeným aktuálnym hláseniam; stav ostatných PC a cloudu neoverený.");
+            (fresh.Length==0?"Zhoda neoverená.":mismatches+errors+problems>0||reports.Length!=fresh.Length?"Zhoda nepotvrdená.":"Kontrolované dáta zodpovedajú doručeným hláseniam; priama cloudová kontrola je samostatná.");
     }
     async Task CompareLiveWorkstations()
     {
@@ -59,6 +60,7 @@ internal sealed partial class MainWindow
                 foreach(var r in reports.OrderByDescending(x=>x.At).Take(12)){
                     lines.Add($"\nPC {r.Id[..8]} | build {r.Build} | {r.At.ToLocalTime():dd.MM. HH:mm:ss} | "+(FreshReport(r,now)?"nedávne hlásenie":"STARÉ HLÁSENIE")+$" | problémy: {r.Problems}");
                     lines.Add(CompareOverview(local,r.Overview,"druhý PC"));
+                    lines.Add(SameFullOverview(local,r.Overview)?"Odtlačok evidencie zhodný.":"Odtlačok evidencie rozdielny alebo nedostupný.");
                 }
                 if(reports.Length==0)lines.Add("Žiadne hlásenie iného PC. Aktualizujte ostatné PC a zapnite spoločnú výmenu.");
                 if(reports.Length>12)lines.Add("Zobrazených 12 najnovších hlásení.");

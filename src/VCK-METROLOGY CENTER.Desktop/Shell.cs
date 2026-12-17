@@ -161,10 +161,11 @@ internal sealed partial class MainWindow
         }
         var syncStatus=Note(liveOverviewStatus);
         Put(syncCard,syncStatus);
+        var cloudLabel=Note(graphStatus);Put(syncCard,cloudLabel);
         var syncTimer=new System.Windows.Forms.Timer{Interval=15000};
         void CheckSnapshot(){
             if(busy||mirrorWorking||mailWorking||testMode)return;
-            syncStatus.Text=liveOverviewStatus;
+            syncStatus.Text=liveOverviewStatus;cloudLabel.Text=graphStatus;
         }
         syncTimer.Tick+=(s,e)=>CheckSnapshot();
         syncCard.Disposed+=(s,e)=>syncTimer.Dispose();
@@ -173,7 +174,7 @@ internal sealed partial class MainWindow
         Put(syncCard,Note("Prehľad načítaný: "+DateTime.Now.ToString("dd.MM.yyyy HH:mm:ss")));
         var syncActions=new FlowLayoutPanel{AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,WrapContents=true};
         syncActions.Controls.Add(ActionButton("Obnoviť údaje",RefreshSharedNow));
-        if(IsAdmin&&!testMode){syncActions.Controls.Add(ActionButton("Porovnať aktuálne PC",CompareLiveWorkstations));syncActions.Controls.Add(ActionButton("Porovnať historickú zálohu",CompareSharedOverview));}
+        if(IsAdmin&&!testMode){syncActions.Controls.Add(ActionButton("Pripojiť overenie cloudu (Microsoft)",ConnectCloudVerification));syncActions.Controls.Add(ActionButton("Porovnať aktuálne PC",CompareLiveWorkstations));syncActions.Controls.Add(ActionButton("Porovnať historickú zálohu",CompareSharedOverview));}
         if(IsAdmin)syncActions.Controls.Add(ActionButton("Správa synchronizácie",()=>{Navigate("Databáza");return Task.CompletedTask;}));
         Put(syncCard,syncActions);
         Put(stack,syncCard);
