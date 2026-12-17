@@ -25,7 +25,7 @@ jobs:
         with:
           dotnet-version: '10.0.x'
       - run: dotnet run --project "src/VCK-METROLOGY CENTER.Import" --configuration Release -- self-test
-      - run: dotnet publish "src/VCK-METROLOGY CENTER.Desktop/VCK-METROLOGY CENTER.Desktop.csproj" -c Release -r win-x64 --self-contained true -o publish
+      - run: dotnet publish "src/VCK-METROLOGY CENTER.Desktop/VCK-METROLOGY CENTER.Desktop.csproj" -c Release -r win-x64 --self-contained true -p:PortableDesktop=true -o publish/App
       - name: Bundle server only in the desktop-dev package
         run: dotnet publish "src/VCK-METROLOGY CENTER.DevServer" -c Release -r win-x64 --self-contained true -o publish/DEV-Server
       - name: Test packaged DEV server and launcher syntax
@@ -37,19 +37,22 @@ jobs:
           $body = ($cmd -split '(?m)^# CCKMC-START\r?\n',2)[1]
           if (!$body) { throw 'Launcher script missing' }
           [void][scriptblock]::Create($body)
-      - name: Desktop layout smoke test
+      - name: Package portable desktop and test the extracted application
         shell: pwsh
         run: |
-          $p = Start-Process -FilePath (Join-Path $PWD 'publish/VCK-METROLOGY CENTER.exe') -ArgumentList '--layout-self-test' -PassThru
-          if (!$p.WaitForExit(60000)) { $p.Kill(); throw 'Desktop layout test timed out' }
-          if ($p.ExitCode -ne 0) { if (Test-Path publish/layout-test-error.txt) { Get-Content publish/layout-test-error.txt }; throw 'Desktop layout test failed' }
-      - shell: pwsh
-        run: |
-          if (!(Test-Path -LiteralPath "publish/VCK-METROLOGY CENTER.exe")) { throw 'Missing desktop application' }
-          # Keep the existing desktop-dev asset and apphost alias for installed launchers.
-          Copy-Item -LiteralPath "publish/VCK-METROLOGY CENTER.exe" -Destination publish/CCK-MC.exe
-          Copy-Item -LiteralPath "Spustit_VCK-METROLOGY CENTER_DEV.cmd" -Destination publish/
+          New-Item -ItemType Directory -Path publish/Tools | Out-Null
+          Copy-Item -LiteralPath 'Spustit_VCK-METROLOGY CENTER_DEV.cmd' -Destination publish/Tools/
           Compress-Archive -Path publish/* -DestinationPath VCK-MC-win-x64.zip
+          Expand-Archive -LiteralPath VCK-MC-win-x64.zip -DestinationPath 'Test VCK'
+          $root = Join-Path $PWD 'Test VCK'
+          $files = @(Get-ChildItem -LiteralPath $root -File)
+          if ($files.Count -ne 1 -or $files[0].Name -ne 'VCK-METROLOGY CENTER.exe') { throw 'Unexpected desktop layout' }
+          foreach ($item in @('App/VCK-METROLOGY CENTER.dll','App/hostfxr.dll','App/schema.sql','App/tessdata/slk.traineddata','DEV-Server/VCK-METROLOGY CENTER.DevServer.exe','Tools/Spustit_VCK-METROLOGY CENTER_DEV.cmd')) {
+            if (!(Test-Path -LiteralPath (Join-Path $root $item) -PathType Leaf)) { throw "Missing $item" }
+          }
+          $p = Start-Process -FilePath $files[0].FullName -ArgumentList '--layout-self-test' -PassThru
+          if (!$p.WaitForExit(60000)) { $p.Kill(); throw 'Desktop layout test timed out' }
+          if ($p.ExitCode -ne 0) { if (Test-Path "$root/App/layout-test-error.txt") { Get-Content "$root/App/layout-test-error.txt" }; throw 'Desktop layout test failed' }
           Get-FileHash VCK-MC-win-x64.zip -Algorithm SHA256
       - uses: actions/upload-artifact@v4
         with:
@@ -81,7 +84,11 @@ jobs:
           fi
           unzip -tq dist/VCK-MC-win-x64.zip
           sha256sum dist/VCK-MC-win-x64.zip
+          # Only legacy launchers need the CCK-MC.exe alias at the archive root.
           cp dist/VCK-MC-win-x64.zip dist/CCK-MC-win-x64.zip
+          unzip -p dist/VCK-MC-win-x64.zip 'VCK-METROLOGY CENTER.exe' > CCK-MC.exe
+          zip -q dist/CCK-MC-win-x64.zip CCK-MC.exe
+          unzip -tq dist/CCK-MC-win-x64.zip
           version="${{ needs.desktop.outputs.version }}"
           notes="VCK Desktop v$version build $GITHUB_RUN_NUMBER. Development only. Optional read-only LAN server uses unencrypted HTTP. Development build from commit $BUILD_SHA. Build and synthetic self-test passed. Not validated for production; anonymized test data only. Web module paused."
           if gh release view desktop-dev >/dev/null 2>&1; then

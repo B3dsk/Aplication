@@ -43,4 +43,17 @@
     <Copy SourceFiles="@(OcrPublishModel)" DestinationFolder="$(PublishDir)tessdata" SkipUnchangedFiles="true" />
     <Error Condition="!Exists('$(PublishDir)tessdata/eng.traineddata') Or !Exists('$(PublishDir)tessdata/slk.traineddata') Or !Exists('$(PublishDir)tessdata/ces.traineddata') Or !Exists('$(PublishDir)tessdata/deu.traineddata')" Text="Missing Tesseract language models in portable output." />
   </Target>
+  <!-- Bind the native Windows host directly to the DLL under App.
+       The launcher still observes the desktop process and its update exit code. -->
+  <Target Name="CreatePortableDesktopHost" AfterTargets="Publish"
+          Condition="'$(PortableDesktop)' == 'true'">
+    <Error Condition="'$(RuntimeIdentifier)' != 'win-x64' or '$(SelfContained)' != 'true' or '$(PublishSingleFile)' == 'true'"
+           Text="PortableDesktop requires a self-contained win-x64 folder publish." />
+    <CreateAppHost AppHostSourcePath="$(AppHostSourcePath)"
+                   AppHostDestinationPath="$(PublishDir)../$(AssemblyName).exe"
+                   AppBinaryName="App/$(AssemblyName).dll"
+                   IntermediateAssembly="@(IntermediateAssembly->'%(FullPath)')"
+                   WindowsGraphicalUserInterface="true" />
+    <Delete Files="$(PublishDir)$(AssemblyName).exe" />
+  </Target>
 </Project>

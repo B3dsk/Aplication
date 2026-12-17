@@ -1,6 +1,16 @@
 # Desktop DEV – VCK-METROLOGY CENTER
 Webový modul je pozastavený. Aktívna verzia je natívna Windows Forms aplikácia.
 
+## Prenosný balík pre Windows x64
+
+Rozbaľte celý [VCK-MC-win-x64.zip](https://github.com/B3dsk/Aplication/releases/download/desktop-dev/VCK-MC-win-x64.zip) do nového priečinka. Spustite **VCK-METROLOGY CENTER.exe**. Pri vytváraní odkazu na ploche ponechajte EXE na mieste.
+
+- `App` obsahuje knižnice, OCR a pomocné súbory aplikácie.
+- `DEV-Server` obsahuje voliteľný lokálny server.
+- `Tools` obsahuje spúšťač s kontrolou aktualizácií.
+
+Pri aktualizácii nerozbaľujte ZIP cez starý balík, inak v ňom zostanú pôvodné súbory. Umiestnenie používateľských údajov sa nemení.
+
 ## Spúšťač iba na vývoj
 
 - **1 alebo Enter** spustí iba aplikáciu. Pri prvom použití importujte anonymizované testovacie údaje.
