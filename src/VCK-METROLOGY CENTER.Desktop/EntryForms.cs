@@ -146,6 +146,8 @@ internal sealed partial class MainWindow
         readonly float zoomFactor;
         readonly bool readOnly;
         bool applyingMetrics;
+        bool calibrationLayout;
+        readonly List<Panel> calibrationPictures=new();
         TableLayoutPanel fields=null!;
         Font? bodyFont,labelFont,headingFont;
         readonly List<Font> ownedFonts=new();
@@ -204,7 +206,12 @@ internal sealed partial class MainWindow
         void FitToScreen(bool initial)
         {
             var area=Screen.FromControl(this).WorkingArea;
-            int width=Math.Min(area.Width-16,Px(760)),height=Math.Min(area.Height-16,Px(720));
+            int width=Math.Min(area.Width-16,Px(calibrationLayout?680:760)),height=Math.Min(area.Height-16,Px(720));
+            if(calibrationLayout&&initial&&sections.SelectedTab!=null){
+                // Compact short forms; long measurement steps retain scrolling.
+                int required=Px(180)+fields.GetPreferredSize(new Size(Math.Max(1,width-Px(50)),0)).Height;
+                height=Math.Min(height,Math.Max(Px(330),required));
+            }
             MinimumSize=new Size(Math.Min(width,Px(390)),Math.Min(height,Px(340)));
             if(initial)Size=new Size(width,height);
             else Size=new Size(Math.Min(Width,area.Width),Math.Min(Height,area.Height));
@@ -232,6 +239,7 @@ internal sealed partial class MainWindow
             banner.Padding=new Padding(Px(20),Px(14),Px(20),Px(14));
             buttons.Padding=new Padding(Px(8));
             foreach(var group in groups){group.Font=bodyFont;group.Padding=new Padding(Px(20),Px(10),Px(20),Px(16));}
+            foreach(var picture in calibrationPictures){picture.MinimumSize=new Size(0,Px(104));picture.Height=Px(104);}
             foreach(var label in labels){label.Font=labelFont;label.Margin=new Padding(0,Px(10),0,Px(5));}
             foreach(var input in values.Values)
             {
@@ -323,6 +331,55 @@ internal sealed partial class MainWindow
             b.Click+=(s,e)=>{using var f=new OpenFileDialog{CheckFileExists=true,Filter=UiLanguage.T("Podporované súbory")+"|*.pdf;*.png;*.jpg;*.jpeg;*.txt;*.xlsx;*.docx"};if(f.ShowDialog(this)==DialogResult.OK)t.Text=f.FileName;};
             StyleAction(b);actionButtons.Add(b);Put(fields,b);
         }
+        // Opt-in layout for the isolated DEV wizard only.
+        public void PrepareCalibration(bool allowHold=false)
+        {
+            calibrationLayout=true;
+            var selected=sections.TabPages.Cast<TabPage>().Last();
+            foreach(var tab in sections.TabPages.Cast<TabPage>().ToArray()){
+                if(tab==selected)continue;
+                if(tab.Controls.Count==1&&tab.Controls[0].Controls.Count==1&&tab.Controls[0].Controls[0] is TableLayoutPanel group&&group.Controls.Count==0){
+                    groups.Remove(group);sections.TabPages.Remove(tab);tab.Dispose();
+                }
+            }
+            sections.SelectedTab=selected;
+            cancel.Text="Zrušiť a zavrieť";
+            hint.Text="DEV nácvik • povinné polia * • bez uvoľnenia výsledku";
+            if(allowHold){
+                var hold=new Button{Text="Zadržať",AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,DialogResult=DialogResult.Yes};
+                StyleAction(hold);hold.DialogResult=DialogResult.Yes;actionButtons.Add(hold);buttons.Controls.Add(hold);
+            }
+            ApplyMetrics(currentDpi);
+        }
+        public void InstrumentPreview(bool micrometer,string description)
+        {
+            var picture=new Panel{Height=Px(104),MinimumSize=new Size(0,Px(104)),BackColor=Color.FromArgb(245,248,251),AccessibleName=description};
+            picture.Paint+=(_,e)=>CalibrationInstrumentArt.Draw(e.Graphics,picture.ClientRectangle,micrometer,description,picture.Font);
+            picture.SizeChanged+=(_,_)=>picture.Invalidate();
+            calibrationPictures.Add(picture);Put(fields,picture);
+        }
+        internal static void VerifyCalibrationExit(Form owner)
+        {
+            for(int mode=0;mode<4;mode++){
+                var expected=mode==3?DialogResult.Yes:DialogResult.Cancel;
+                // Exercise close/cancel/Escape/hold with an unfilled mandatory field.
+                using var dialog=new EntryDialog("DEV test",100);
+                dialog.Section("Skúšobný krok");
+                dialog.InstrumentPreview(mode%2==0,"DEMO");
+                var choice=dialog.Choice("required","Rozsah *",["","0–25"]);
+                dialog.PrepareCalibration(true);
+                bool visible=false;
+                dialog.Shown+=(_,_)=>dialog.BeginInvoke(new Action(()=>{
+                    visible=dialog.sections.TabCount==1&&choice.Visible&&choice.Height>0&&choice.Width>0;
+                    if(mode%4==0)dialog.Close();
+                    else if(mode%4==1)dialog.cancel.PerformClick();
+                    else if(mode%4==2){if(!dialog.ProcessDialogKey(Keys.Escape))dialog.Close();}
+                    else dialog.actionButtons.Last().PerformClick();
+                }));
+                var result=dialog.ShowDialog(owner);
+                if(!visible||result!=expected)throw new InvalidOperationException("Calibration dialog navigation/exit regression: "+mode+" "+result);
+            }
+        }
         public void SubmitText(string caption)=>save.Text=caption;
         public void PasswordField(string key,string label,string initial="")=>AddField(key,label,new TextBox{Text=initial,UseSystemPasswordChar=true,MaxLength=label.Contains("6–29",StringComparison.Ordinal)?29:256});
         public string Secret(string key)=>values[key].Text;
@@ -378,6 +435,7 @@ internal sealed partial class MainWindow
 
     void VerifyEntryForms()
     {
+        EntryDialog.VerifyCalibrationExit(this);
         foreach(var scale in new[]{50,100,150,180})
         {
         using var dialog=new EntryDialog("Karta meradla",scale);

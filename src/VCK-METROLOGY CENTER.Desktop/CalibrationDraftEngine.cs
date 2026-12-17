@@ -68,6 +68,12 @@ internal static class CalibrationDraftEngine
         return draft with{State="Zadržaný DEV",Reason=Require(reason)};
     }
 
+    internal static Draft Cancel(Draft draft)
+    {
+        if(draft.State!="Rozpracovaný DEV")throw new InvalidOperationException("Záznam už nie je rozpracovaný.");
+        return draft with{State="Zrušený DEV – bez výsledku",Reason="Nácvik ukončený používateľom; bez zmeny evidencie."};
+    }
+
     // Synthetic example only: these are NOT approved instrument methods.
     internal static Program Example(bool micrometer,int start,int span)
     {
@@ -145,6 +151,8 @@ internal static class CalibrationDraftEngine
         Reject(()=>Advance(d,1,new(){{"value","1"}}));Reject(()=>Advance(d,0,new()));Reject(()=>Advance(d,0,new(){{"value","11"}}));
         Reject(()=>ValidateProgram(p with{Stages=p.Stages.Skip(1).ToArray()}));
         var held=Hold(d,"Synthetic interruption");Reject(()=>Advance(held,0,new(){{"value","1"}}));
+        var cancelled=Cancel(d);Reject(()=>Advance(cancelled,0,new(){{"value","1"}}));
+        if(cancelled.Next!=0||cancelled.State!="Zrušený DEV – bez výsledku")throw new Exception("Calibration cancel regression");
         for(int i=0;i<RequiredStages.Length;i++)d=Advance(d,i,new(){{"value","2,5"}});
         if(d.Next!=RequiredStages.Length||d.State!="Neuverifikovaný DEV – bez konečného výsledku"||d.Entries[0]["value"]!="2.5")throw new Exception("Calibration draft progression");
         Reject(()=>Advance(d,d.Next,new()));

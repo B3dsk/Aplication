@@ -37,10 +37,10 @@ internal sealed partial class MainWindow
     {
         RequireCalibrationReview();
         using var select=new EntryDialog("Ukážkový rozsah meradla",uiZoom);
-        select.Section("Fiktívne meradlo");
+        select.InstrumentPreview(micrometer,micrometer?"P-12 • Strmeňový mikrometer":"P-11 • Posuvné meradlo");
         var ranges=micrometer?new[]{"0–25","25–50","50–75","75–100"}:new[]{"0–150","0–300"};
         select.Choice("range","Rozsah [mm] *",new[]{""}.Concat(ranges));
-        select.SubmitText("Začať nácvik");
+        select.SubmitText("Začať nácvik");select.PrepareCalibration();
         if(select.ShowDialog(this)!=DialogResult.OK)return Task.CompletedTask;
         var parts=select.Value("range").Split('–').Select(int.Parse).ToArray();
         var program=CalibrationDraftEngine.Example(micrometer,parts[0],parts[1]-parts[0]);
@@ -80,7 +80,7 @@ internal sealed partial class MainWindow
                 var values=new Dictionary<string,string>();
                 while(true){
                     using var f=new EntryDialog($"DEV • krok {draft.Next+1}/{program.Stages.Length} – {stage.Caption}",uiZoom);
-                    f.Section(stage.Caption);
+                    f.InstrumentPreview(program.InstrumentKind=="micrometer",snapshot["name"]+" • "+range);
                     f.ReadField("__asset","Fiktívne meradlo",asset+" | "+snapshot["name"]+" | "+range);
                     if(stage.Id=="evaluation"||stage.Id=="review"){
                         var calc=CalibrationDraftEngine.PreviewCalculations(draft);
@@ -92,12 +92,18 @@ internal sealed partial class MainWindow
                         else if(field.Kind=="check")f.Choice(field.Key,label,["","Potvrdené","Nevyhovuje"],value);
                         else f.TextField(field.Key,label,value);
                     }
-                    f.SubmitText("Overiť a pokračovať");
-                    if(f.ShowDialog(this)!=DialogResult.OK){
+                    f.SubmitText("Overiť a pokračovať");f.PrepareCalibration(true);
+                    var action=f.ShowDialog(this);
+                    if(action==DialogResult.Yes){
+                        values=stage.Fields.ToDictionary(x=>x.Key,x=>f.Value(x.Key));
                         using var stop=new EntryDialog("Zadržanie rozpracovaného záznamu",uiZoom);
-                        stop.Section("Dôvod zastavenia");stop.TextField("reason","Dôvod *");stop.SubmitText("Zadržať");
+                        stop.TextField("reason","Dôvod *");stop.SubmitText("Zadržať");stop.PrepareCalibration();
                         if(stop.ShowDialog(this)!=DialogResult.OK)continue;
                         draft=CalibrationDraftEngine.Hold(draft,stop.Value("reason"));Save(draft);return Task.CompletedTask;
+                    }
+                    if(action!=DialogResult.OK){
+                        // Cancel/X/Escape are terminal; never open a second modal dialog.
+                        draft=CalibrationDraftEngine.Cancel(draft);Save(draft);return Task.CompletedTask;
                     }
                     values=stage.Fields.ToDictionary(x=>x.Key,x=>f.Value(x.Key));
                     try{var next=CalibrationDraftEngine.Advance(draft,draft.Next,values);Save(next);draft=next;break;}
@@ -124,10 +130,10 @@ internal sealed partial class MainWindow
                 }catch(Exception){lines.Add("Nečitateľný lokálny záznam.");}
             }
         }
-        using var f=new EntryDialog("Lokálne DEV nácviky",uiZoom,true);f.Section("Posledné záznamy");
+        using var f=new EntryDialog("Lokálne DEV nácviky",uiZoom,true);
         if(lines.Count==0)f.ReadField("empty","História","Zatiaľ bez záznamov.");
         else for(int i=0;i<lines.Count;i++)f.ReadField("entry"+i,"DEV",lines[i]);
-        f.SubmitText("Zavrieť");f.ShowDialog(this);return Task.CompletedTask;
+        f.SubmitText("Zavrieť");f.PrepareCalibration();f.ShowDialog(this);return Task.CompletedTask;
     }
 #endif
 }
