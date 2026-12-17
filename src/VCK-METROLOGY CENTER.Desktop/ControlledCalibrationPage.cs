@@ -3,26 +3,33 @@ using System.Text.Json;
 namespace CckMc.Desktop;
 internal sealed partial class MainWindow
 {
-#if !VCK_DEMO
     bool CanReviewCalibration()=>IsAdmin&&string.Equals(currentUser.Name,"admin",StringComparison.OrdinalIgnoreCase);
     void RequireCalibrationReview()
     {
         RequireAdmin();
         if(!CanReviewCalibration())throw new UnauthorizedAccessException("Náhľad je dostupný iba účtu admin.");
     }
+    #if VCK_DEMO
+    string CalibrationDraftFolder=>Path.Combine(root,"calibration-drafts-demo");
+    const string CalibrationChannel="DEMO";
+#else
     string CalibrationDraftFolder=>Path.Combine(root,"calibration-drafts-dev");
+    const string CalibrationChannel="DEV";
+#endif
     void ControlledCalibrationPage(TableLayoutPanel stack)
     {
         RequireCalibrationReview();
         Put(stack,ActionButton("Späť do Admin zóny",()=>{Navigate("Admin zóna");return Task.CompletedTask;}));
         var intro=WorkspaceCard();
-        Put(intro,Heading("Calibration Engine – odborný náhľad DEV"));
+        Put(intro,Heading("Calibration Engine – odborný náhľad "+CalibrationChannel));
         Put(intro,Note("Výlučne fiktívne meradlá. Pracovné kroky a výpočty na odborné posúdenie. Nejde o schválený kalibračný postup. Nácvik nemení evidenciu, kalibračné termíny, certifikáty ani SharePoint."));
         Put(stack,intro);
         var methods=WorkspaceCard();Put(methods,Heading("Druhy meradiel"));
         Put(methods,ActionButton("Posuvné meradlá – ukážka",()=>StartExampleCalibration(false)));
         Put(methods,ActionButton("Strmeňové mikrometre – ukážka",()=>StartExampleCalibration(true)));
+#if !VCK_DEMO
         Put(methods,ActionButton("Načítať lokálny pracovný postup JSON",LoadCalibrationReview));
+#endif
         Put(stack,methods);
         var refs=WorkspaceCard();Put(refs,Heading("Etalóny – fiktívny katalóg"));
         Put(refs,Note("DEMO-BLOCKS: koncové mierky | DEMO-BALL: guľôčka | DEMO-FLAT: rovinná mierka | DEMO-FORCE: silomer | DEMO-ROLLER: valček | DEMO-STEP: stupňová mierka."));
@@ -79,7 +86,7 @@ internal sealed partial class MainWindow
                 var stage=program.Stages[draft.Next];
                 var values=new Dictionary<string,string>();
                 while(true){
-                    using var f=new EntryDialog($"DEV • krok {draft.Next+1}/{program.Stages.Length} – {stage.Caption}",uiZoom);
+                    using var f=new EntryDialog($"{CalibrationChannel} • krok {draft.Next+1}/{program.Stages.Length} – {stage.Caption}",uiZoom);
                     f.InstrumentPreview(program.InstrumentKind=="micrometer",snapshot["name"]+" • "+range);
                     f.ReadField("__asset","Fiktívne meradlo",asset+" | "+snapshot["name"]+" | "+range);
                     if(stage.Id=="evaluation"||stage.Id=="review"){
@@ -110,7 +117,7 @@ internal sealed partial class MainWindow
                     catch(InvalidDataException ex){UiLanguage.Message(this,ex.Message);}
                 }
             }
-            UiLanguage.Message(this,"DEV nácvik dokončený. Bez schváleného výsledku, protokolu alebo zmeny evidencie.");
+            UiLanguage.Message(this,CalibrationChannel+" nácvik dokončený. Bez schváleného výsledku, protokolu alebo zmeny evidencie.");
         }finally{busy=false;}
         return Task.CompletedTask;
     }
@@ -130,10 +137,9 @@ internal sealed partial class MainWindow
                 }catch(Exception){lines.Add("Nečitateľný lokálny záznam.");}
             }
         }
-        using var f=new EntryDialog("Lokálne DEV nácviky",uiZoom,true);
+        using var f=new EntryDialog("Lokálne "+CalibrationChannel+" nácviky",uiZoom,true);
         if(lines.Count==0)f.ReadField("empty","História","Zatiaľ bez záznamov.");
-        else for(int i=0;i<lines.Count;i++)f.ReadField("entry"+i,"DEV",lines[i]);
+        else for(int i=0;i<lines.Count;i++)f.ReadField("entry"+i,CalibrationChannel,lines[i]);
         f.SubmitText("Zavrieť");f.PrepareCalibration();f.ShowDialog(this);return Task.CompletedTask;
     }
-#endif
 }

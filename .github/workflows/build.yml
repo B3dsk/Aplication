@@ -1,12 +1,12 @@
 name: Desktop build, test and DEV update
 on:
   push:
-    branches: [main]
+    branches: [main, demo/build-184]
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  group: desktop-dev-channel
+  group: desktop-${{ github.ref }}
   cancel-in-progress: false
 jobs:
   desktop:

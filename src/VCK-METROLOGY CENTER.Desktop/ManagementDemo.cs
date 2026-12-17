@@ -133,7 +133,10 @@ internal sealed partial class MainWindow
     {
         void Check(bool ok){if(!ok)throw new InvalidOperationException("DEMO test failed: "+page+" "+state.Text);}
         Check(demoData.Rows.Count==25);
-        foreach(var target in new[]{"Dashboard","Meradlá","Kalibrácie","Upozornenia","Certifikáty","Oddelenia","Nastavenia","Meradlá"})
+        Check(CanReviewCalibration());
+        CalibrationDraftEngine.Verify();
+        EntryDialog.VerifyCalibrationExit(this);
+        foreach(var target in new[]{"Dashboard","Meradlá","Kalibrácie","Upozornenia","Certifikáty","Oddelenia","Nastavenia","Admin zóna","Interná kalibrácia DEV","Meradlá"})
         {
             Navigate(target);
             Application.DoEvents();

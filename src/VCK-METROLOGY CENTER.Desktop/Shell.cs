@@ -46,8 +46,8 @@ internal sealed partial class MainWindow
             {
                 case "Dashboard": Dashboard(stack);break;
                 case "Kalibrácie": CalibrationPage(stack);break;
-#if !VCK_DEMO
                 case "Interná kalibrácia DEV": ControlledCalibrationPage(stack);break;
+#if !VCK_DEMO
                 case "Externé kalibrácie": ExternalCalibrationPage(stack);break;
                 case "Príjem / výdaj": ReceiptPage(stack);break;
                 case "Certifikáty": CertificatePage(stack);break;
