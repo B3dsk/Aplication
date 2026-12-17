@@ -149,10 +149,10 @@ internal sealed partial class MainWindow
     {
 #if !VCK_DEMO
         var syncCard=WorkspaceCard();
-        Put(syncCard,Heading("Synchronizácia údajov"));
+        Put(syncCard,Heading("Synchronization Engine – spoločná evidencia"));
         var configured=!string.IsNullOrWhiteSpace(syncFolder);
         var available=configured&&Directory.Exists(syncFolder);
-        Put(syncCard,Note(!configured?"● Spoločné úložisko nie je nastavené.":available?"● OneDrive – lokálne dostupné, cloudová synchronizácia neoverená.":"● Spoločné úložisko nedostupné."));
+        Put(syncCard,Note(!configured?"● Spoločné úložisko nie je nastavené.":available?"● SharePoint / OneDrive – lokálny priečinok dostupný; doručenie overujú hlásenia PC.":"● Spoločné úložisko nedostupné."));
         if(available)
         {
             var backups=Path.Combine(syncFolder,"Backups");

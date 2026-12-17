@@ -154,6 +154,7 @@ internal sealed partial class MainWindow
                 var all=await Task.Run(()=>ReadRevisions(CurrentFolder(shared)));
                 if(all.Count==0){
                     if(!File.Exists(Database))throw new InvalidOperationException("Najprv načítajte a skontrolujte východiskovú evidenciu.");
+                    LocalRecords.Ensure(Database);LocalRecords.EnsureReceipts(Database);
                     var first=await PublishRevision(shared,Database,[]);
                     SaveCheckpoint(DataDirectory,shared,first);
                 }
@@ -231,6 +232,7 @@ internal sealed partial class MainWindow
         if(prior!=null&&!all.ContainsKey(prior.Revision)){currentDbStatus="Aktuálna DB: čaká na doručenie známej revízie.";return false;}
         if(heads.Length>0&&heads.Any(x=>x.Value.State!=heads[0].Value.State)){
             currentDbStatus=$"Aktuálna DB: {heads.Length} rozdielnych súbežných revízií. Zmeny zachované; vyžaduje sa kontrola.";
+            if(publish&&problems==0&&local!=null&&prior!=null&&await TryJoinReplayedBranches(shared,all,heads,path,local))return true;
             // Preserve a newly changed branch once, even during a conflict.
             if(publish&&problems==0&&local!=null&&prior!=null&&local!=prior.State){
                 var child=await PublishRevision(shared,path,[prior.Revision]);SaveCheckpoint(DataDirectory,shared,child);
@@ -239,6 +241,19 @@ internal sealed partial class MainWindow
         }
         if(heads.Length>0){
             var head=heads.FirstOrDefault(x=>prior!=null&&Descends(all,x.Id,prior.Revision))??heads[0];
+            if(publish&&problems==0&&heads.Length>1&&local==head.Value.State){
+                // Same complete state, different publication branches: join without uploading another DB payload.
+                var canonical=heads.OrderBy(x=>x.Id,StringComparer.Ordinal).First().Value;
+                var payload=PayloadFile(CurrentFolder(shared),canonical.FileHash);
+                if(await Task.Run(()=>HashFile(payload))!=canonical.FileHash)throw new InvalidDataException("Kontrolný súčet DB nesedí.");
+                // Deterministic manifest: two PCs joining the same heads produce one revision ID.
+                var joined=canonical with{At=heads.Max(x=>x.Value.At),Parents=heads.Select(x=>x.Id).Order(StringComparer.Ordinal).ToArray()};
+                var bytes=JsonSerializer.SerializeToUtf8Bytes(joined);var joinedId=HashBytes(bytes);
+                await Task.Run(()=>WriteImmutable(RevisionFile(CurrentFolder(shared),joinedId),bytes));
+                SaveCheckpoint(DataDirectory,shared,new DbHead(joinedId,joined));
+                currentDbStatus="Synchronization Engine: zjednotené rovnaké revízie "+joinedId[..8]+".";
+                return false;
+            }
             if(SafeFollow(all,head,prior,local)){
                 if(problems>0&&local!=head.Value.State){currentDbStatus="Aktuálna DB: konflikty výmeny, prevzatie pozastavené.";return false;}
                 return await AdoptRevision(shared,head,local);
@@ -285,10 +300,10 @@ internal sealed partial class MainWindow
         try{
             var dbPath=Path.Combine(root,"sample.db");LocalRecords.Ensure(dbPath,true);
             var state=DatabaseState(dbPath);
-            using(var db=new SqliteConnection("Data Source="+dbPath)){db.Open();using var cmd=db.CreateCommand();
+            using(var db=new SqliteConnection(new SqliteConnectionStringBuilder{DataSource=dbPath,Pooling=false}.ToString())){db.Open();using var cmd=db.CreateCommand();
                 cmd.CommandText="UPDATE local_excel_sync SET published=1";cmd.ExecuteNonQuery();}
             if(DatabaseState(dbPath)!=state)throw new Exception("Export counter changed DB revision");
-            using(var db=new SqliteConnection("Data Source="+dbPath)){db.Open();using var cmd=db.CreateCommand();
+            using(var db=new SqliteConnection(new SqliteConnectionStringBuilder{DataSource=dbPath,Pooling=false}.ToString())){db.Open();using var cmd=db.CreateCommand();
                 cmd.CommandText="INSERT INTO department(name,normalized_name) VALUES('Demo','DEMO')";cmd.ExecuteNonQuery();}
             if(DatabaseState(dbPath)==state)throw new Exception("Data change not detected");
             CheckDatabaseCopy(dbPath);

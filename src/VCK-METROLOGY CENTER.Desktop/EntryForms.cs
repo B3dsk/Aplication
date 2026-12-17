@@ -94,7 +94,7 @@ internal sealed partial class MainWindow
             if(!extended)liveOverviewStatus="Rozšírená výmena je vypnutá alebo nedostupná. Zhoda PC neoverená.";
             else{
                 busy=true;
-                try{var folder=RequireSyncFolder();if(await CurrentDatabaseCycle(folder,true,problems)){path=Database;if(!IsDisposed)Navigate(page);}liveOverviewStatus=await Task.Run(()=>PublishLiveOverview(path,folder,problems));}
+                try{var folder=RequireSyncFolder();if(await CurrentDatabaseCycle(folder,true,problems)){path=Database;if(!IsDisposed)Navigate(page);}if(CurrentDbEnabled(folder)&&!currentDbStatus.Contains("zhodná revízia")&&!currentDbStatus.Contains("načítaná revízia")&&!currentDbStatus.StartsWith("Synchronization Engine:"))problems++;liveOverviewStatus=await Task.Run(()=>PublishLiveOverview(path,folder,problems));}
                 catch(Exception ex){problems++;currentDbStatus="Aktuálna DB: "+ex.Message;liveOverviewStatus="Kontrola PC nedokončená."; }
                 finally{busy=false;}
             }
