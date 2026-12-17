@@ -21,8 +21,11 @@ internal sealed partial class AccountStore(string path)
     static void Exec(SqliteConnection db,SqliteTransaction? tx,string sql,params (string,object?)[] args)
     {using var c=Command(db,tx,sql,args);c.ExecuteNonQuery();}
     static byte[] Hash(string secret,byte[] salt)=>Rfc2898DeriveBytes.Pbkdf2(secret,salt,Iterations,HashAlgorithmName.SHA256,32);
+    internal const int PasswordMinimum=6;
+    internal const int PasswordMaximum=29;
+    internal static bool ValidSecret(string secret)=>secret.Length>=PasswordMinimum&&secret.Length<=PasswordMaximum&&!string.IsNullOrWhiteSpace(secret);
     static void ValidateSecret(string secret)
-    {if(secret.Length<6||secret.Length>29||string.IsNullOrWhiteSpace(secret))throw new InvalidDataException("Heslo musí mať 6 až 29 znakov.");}
+    {if(!ValidSecret(secret))throw new InvalidDataException($"Heslo musí mať {PasswordMinimum} až {PasswordMaximum} znakov.");}
     static AppUser Normalize(AppUser u)
     {
         var name=u.Name.Trim().Normalize();var dept=u.Role=="department"?u.Department.Trim():"";

@@ -9,7 +9,10 @@ with tempfile.TemporaryDirectory() as folder:
     env=dict(os.environ,VCK_ACCOUNTS_DB=str(root/'accounts.db'),VCK_ACCOUNTS_PORT='17443',VCK_ACCOUNTS_LOCAL_ONLY='1',
         ASPNETCORE_Kestrel__Certificates__Default__Path=str(cert),ASPNETCORE_Kestrel__Certificates__Default__KeyPath=str(key))
     cmd=sys.argv[1:]
-    password=secrets.token_urlsafe(16)
+    password=secrets.token_urlsafe(4)  # six characters; synthetic DEV boundary test
+    assert len(password)==6
+    bad=subprocess.run(cmd+['init'],env=env,input='12345\n12345\n',text=True,capture_output=True)
+    assert bad.returncode!=0 and not (root/'accounts.db').exists()
     subprocess.run(cmd+['init'],env=env,input=(password+'\n')*2,text=True,check=True)
     proc=subprocess.Popen(cmd,env=env,stdout=subprocess.DEVNULL)
     def post(data,token=None,expect=200):
@@ -39,6 +42,7 @@ with tempfile.TemporaryDirectory() as folder:
             list(pool.map(create,[first,second],['ExampleOne','ExampleTwo']))
         for token in (first,second):
             assert {u['name'] for u in post(dict(action='list'),token)}=={'admin','ExampleOne','ExampleTwo'}
+        post(dict(action='create',name='TooShort',role='quality',password='12345'),first,409)
         user=login('ExampleTwo')
         post(dict(action='create',name='Forbidden',role='quality',password=password),user,403)
         post(dict(action='create',name='ExampleTwo',role='quality',password=password),first,409)
@@ -52,7 +56,12 @@ with tempfile.TemporaryDirectory() as folder:
         assert len(post(dict(action='list'),first))==2
         post(dict(action='logout'),second)
         post(dict(action='list'),second,401)
-        print('PASS: two admin sessions, simultaneous writes, roles, duplicate, reset, deactivation, deletion, logout')
+        post(dict(action='password',name='admin',oldPassword=password,password='12345'),first,409)
+        new_password='Adm456'
+        post(dict(action='password',name='admin',oldPassword=password,password=new_password),first)
+        post(dict(action='whoami'),first,401)
+        login(secret=new_password)
+        print('PASS: account operations, session revocation and DEV password boundaries')
     finally:
         proc.terminate()
         proc.wait(timeout=10)

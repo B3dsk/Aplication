@@ -19,11 +19,11 @@ internal sealed partial class MainWindow
             foreach(var file in Directory.GetFiles(Path.Combine(from,"Central_Accounts")))
                 File.Copy(file,Path.Combine(dir,Path.GetFileName(file)),true);
         }
-        const string password="Only synthetic 2026";
-        const string adminPassword="Test123!";
-        try{first.Initialize("1234567");throw new Exception("Short admin password accepted");}
+        const string password="Usr123";
+        const string adminPassword="Adm123";
+        try{first.Initialize("12345");throw new Exception("Short admin password accepted");}
         catch(InvalidDataException){}
-        if(!AccountStore.FolderAccounts.ValidAdminPassword(password)||AccountStore.FolderAccounts.ValidAdminPassword(new string('x',30)))
+        if(!AccountStore.FolderAccounts.ValidAdminPassword(password)||AccountStore.FolderAccounts.ValidAdminPassword("12345")||AccountStore.FolderAccounts.ValidAdminPassword(new string('x',30)))
             throw new Exception("Admin length regression");
         first.Initialize(adminPassword);
         Sync(a,b);
@@ -31,6 +31,7 @@ internal sealed partial class MainWindow
         if(first.Login("admin","admin")!=null||first.Login("admin",adminPassword)==null||second.Login("admin",adminPassword)==null)
             throw new Exception("Portable administrator");
         first.List();second.List();
+        try{first.Write("create","TooShort","workshop",password:"12345");throw new Exception("Short shared password accepted");}catch(InvalidDataException){}
         first.Write("create","UserOne","workshop",password:password);
         second.Write("create","UserTwo","quality",password:password);
         Sync(a,b);Sync(b,a);
@@ -45,6 +46,7 @@ internal sealed partial class MainWindow
         catch(UnauthorizedAccessException){}
         var session=guest.Login("UserOne",password)!;
         if(!guest.Poll(session).Valid)throw new Exception("Valid session revoked");
+        try{first.Write("reset","UserOne",password:"12345");throw new Exception("Short reset password accepted");}catch(InvalidDataException){}
         first.Write("reset","UserOne",password:password+"A");
         Sync(a,b);
         if(guest.Poll(session).Valid||!second.Poll(admin).Changed)throw new Exception("Session survived password reset");

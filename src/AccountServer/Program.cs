@@ -11,7 +11,7 @@ var store=new AccountStore(path);
 if(args is ["init"])
 {
     if(File.Exists(path))throw new InvalidOperationException("Database already exists.");
-    Console.WriteLine("New central admin password (14–29 characters):");
+    Console.WriteLine($"New central admin password ({AccountStore.PasswordMinimum}–{AccountStore.PasswordMaximum} characters):");
     string ReadSecret()
     {
         if(Console.IsInputRedirected)return Console.ReadLine()??"";
@@ -25,7 +25,7 @@ if(args is ["init"])
     }
     var pass=ReadSecret();
     Console.WriteLine("Repeat password:");
-    if(pass.Length<14||pass!=ReadSecret())throw new InvalidOperationException("Check password length and confirmation.");
+    if(!AccountStore.ValidSecret(pass)||pass!=ReadSecret())throw new InvalidOperationException("Check password length and confirmation.");
     store.Bootstrap("admin",pass);
     return;
 }
@@ -86,7 +86,7 @@ app.MapPost("/v1/accounts",(Operation op,HttpContext http)=>{
                     store.Update(actor,op.Name,op.Department??"",op.Active.Value);Revoke(op.Name);break;
                 case "delete":store.DeleteInactive(actor,op.Name);Revoke(op.Name);break;
                 case "reset":store.Reset(actor,op.Name,op.Password??"");Revoke(op.Name);break;
-                case "password" when op.Name==actor && (session.User.Role!="admin"||op.Password?.Length>=14):
+                case "password" when op.Name==actor:
                     store.Change(actor,op.OldPassword??"",op.Password??"");Revoke(actor);break;
                 default:return Results.BadRequest();
             }

@@ -15,7 +15,7 @@ $env:ASPNETCORE_Kestrel__Certificates__Default__Password = [System.Net.NetworkCr
 .\VCK-Accounts.exe
 ```
 
-3. Príkaz init sa používa iba pri vytvorení novej databázy. Dvakrát zadajte jedinečné heslo pre centrálneho používateľa admin (14 až 29 znakov). Inicializácia neprepisuje existujúci súbor. Staré lokálne a OneDrive účty sa automaticky neprenášajú. Založte potrebné testovacie účty v centrálnej evidencii.
+3. Príkaz init sa používa iba pri vytvorení novej databázy. Dvakrát zadajte jedinečné heslo pre centrálneho používateľa admin (6 až 29 znakov; iba DEV, odporúča sa dlhé unikátne heslo). Inicializácia neprepisuje existujúci súbor. Staré lokálne a OneDrive účty sa automaticky neprenášajú. Založte potrebné testovacie účty v centrálnej evidencii.
 4. Pri ďalšom spustení nastavte tie isté premenné a spustite iba VCK-Accounts.exe. Proces musí bežať. Pre trvalú dostupnosť nech IT nakonfiguruje automatické spustenie pod vyhradeným účtom so zabezpečeným uložením hesla certifikátu. Reštart servera zruší relácie, účty ostanú uložené.
 
 ## Klient – rovnaká adresa na všetkých PC

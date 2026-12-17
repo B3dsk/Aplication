@@ -45,13 +45,12 @@ internal sealed partial class AccountStore
             try{File.WriteAllBytes(temp,bytes);File.Move(temp,file,replace);}
             finally{if(File.Exists(temp))File.Delete(temp);}
         }
-        internal const int AdminMinimum=8;
-        internal const int PasswordMaximum=29;
-        internal static bool ValidAdminPassword(string password)=>password.Trim().Length>=AdminMinimum&&password.Length<=PasswordMaximum;
+        internal const int AdminMinimum=AccountStore.PasswordMinimum;
+        internal const int PasswordMaximum=AccountStore.PasswordMaximum;
+        internal static bool ValidAdminPassword(string password)=>ValidSecret(password);
         static void Password(string password)
         {
             ValidateSecret(password);
-            if(password.Trim().Length<14)throw new InvalidDataException("Spoločné heslo musí mať 14 až 29 znakov.");
         }
         internal void Initialize(string password)
         {
