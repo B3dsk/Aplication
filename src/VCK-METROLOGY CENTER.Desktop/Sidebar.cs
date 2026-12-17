@@ -295,13 +295,13 @@ internal sealed partial class MainWindow
         quickCertificates.Text="Certifikáty";quickCertificateValue.Text=N(certificates);
         quickValues[0].Text=N(total);quickValues[1].Text=N(overdue);quickValues[2].Text=N(soon);quickValues[3].Text=N(unknown);
         var p=DesktopThemes.Current;
-        quickPanel.BackColor=DesktopThemes.IsClassic?Color.FromArgb(29,46,70):p.Card;
+        quickPanel.BackColor=p.Side;
         foreach(Control item in quickPanel.Controls){
             item.BackColor=quickPanel.BackColor;
-            item.ForeColor=DesktopThemes.IsClassic?Color.FromArgb(221,232,248):p.Text;
+            item.ForeColor=p.Text;
         }
-        if(overdue>0)quickOverdue.ForeColor=quickValues[1].ForeColor=DesktopThemes.IsClassic?Color.FromArgb(255,151,151):p.Danger;
-        if(soon>0)quickSoon.ForeColor=quickValues[2].ForeColor=DesktopThemes.IsClassic?Color.FromArgb(255,208,122):p.Heading;
+        if(overdue>0)quickOverdue.ForeColor=quickValues[1].ForeColor=DesktopThemes.Fore(AlertRed);
+        if(soon>0)quickSoon.ForeColor=quickValues[2].ForeColor=DesktopThemes.Fore(AlertRed);
     }
     void AdminPage(TableLayoutPanel stack)
     {
