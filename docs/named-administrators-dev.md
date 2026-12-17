@@ -1,0 +1,5 @@
+# Named administrators — DEV
+
+Update ALL workstations to Build 003 or newer before adding or promoting a named administrator. Previous versions reject signed records with the administrator role; they fail closed. Do not remove account files to downgrade. Master admin identity and existing passwords are preserved. No account is created automatically.
+
+The master admin alone keeps the existing private signing key and can create, promote, demote, deactivate, reset or delete named accounts and change signed synchronization policy. Named administrators authenticate with individual passwords, can perform operational admin actions and read the account list, and can open the DEV calibration and audit modules. Named administrators cannot sign account or policy changes or change the master password; their own password is reset by the master. Use only approved anonymized DEV data. This does not replace SharePoint ACLs or server-side authorization. Production multi-admin governance requires IT approval.

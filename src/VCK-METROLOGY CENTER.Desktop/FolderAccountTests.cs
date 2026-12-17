@@ -95,6 +95,28 @@ internal sealed partial class MainWindow
         var freshAccounts=new AccountStore.FolderAccounts(fresh,Path.Combine(root,"fresh.pin"));
         freshAccounts.Initialize("admin",true);
         if(freshAccounts.Login("admin","admin")==null)throw new Exception("DEV default bootstrap");
+        // Named administrators have individual credentials, never the master signing key.
+        second.List();
+        second.Write("create","DemoAdminOne","admin",password:"DemoAdmin123");
+        second.Write("create","DemoAdminTwo","admin",password:"DemoAdmin456");
+        second.Write("update","UserTwo",role:"admin",active:true);
+        Sync(b,a);
+        var delegated=new AccountStore.FolderAccounts(a,Path.Combine(root,"delegated.pin"));
+        var named=delegated.Login("DemoAdminOne","DemoAdmin123")??throw new Exception("Named admin login");
+        if(named.Role!="admin"||delegated.HasAdmin||!delegated.Poll(named).Valid||delegated.List().Length!=4)
+            throw new Exception("Named admin role/list regression");
+        if(!delegated.ReadCurrentDbPolicy(dbPolicy)||!delegated.ReadExchangePolicy(on))throw new Exception("Named admin cannot read policies");
+        try{delegated.SignCurrentDbPolicy(false);throw new Exception("Named admin got master signing rights");}catch(UnauthorizedAccessException){}
+        try{delegated.Write("create","Forbidden","admin",password:"DemoAdmin999");throw new Exception("Named admin got account signing rights");}catch(UnauthorizedAccessException){}
+        var promoted=new AccountStore.FolderAccounts(a,Path.Combine(root,"promoted.pin"));
+        if(promoted.Login("UserTwo",password)?.Role!="admin")throw new Exception("Promotion did not preserve password");
+        if(delegated.Login("DemoAdminTwo","DemoAdmin123")!=null||delegated.Login("DemoAdminTwo","DemoAdmin456")?.Role!="admin")throw new Exception("Independent admin credentials");
+        named=delegated.Login("DemoAdminOne","DemoAdmin123")!;
+        second.List();second.Write("update","DemoAdminOne",active:false);
+        Sync(b,a);
+        if(delegated.Poll(named).Valid||delegated.Login("DemoAdminOne","DemoAdmin123")!=null)throw new Exception("Named admin revocation");
+        if(first.Login("admin","admin")?.Role!="admin")throw new Exception("Master admin lost");
+        delegated.Close();promoted.Close();
         freshAccounts.Close();first.Close();second.Close();
     }
     sealed class TemporaryLibrary:IDisposable

@@ -83,7 +83,7 @@ internal sealed partial class AccountStore
                 if(!verifier.VerifyData(packet.Body,packet.Signature,HashAlgorithmName.SHA256))
                     throw new InvalidDataException("Neplatný podpis zmeny účtu.");
                 var change=JsonSerializer.Deserialize<Change>(packet.Body)??throw new InvalidDataException();
-                if(change.Source!=source||change.User.Role=="admin"||Key(change.User.Name)=="ADMIN"||Normalize(change.User)!=change.User)
+                if(change.Source!=source||Key(change.User.Name)=="ADMIN"||Normalize(change.User)!=change.User)
                     throw new InvalidDataException("Neplatná zmena účtu.");
                 items[Digest(packet.Body)]=change;
             }
@@ -200,7 +200,7 @@ internal sealed partial class AccountStore
             lock(accountGate)
             {
                 Refresh();
-                if(current.Role=="admin"){
+                if(Key(current.Name)=="ADMIN"){
                     var changed=heads.Count!=displayed.Count || heads.Any(pair=>
                         !displayed.TryGetValue(pair.Key,out var ids)||!ids.SequenceEqual(pair.Value.Select(x=>x.Id)));
                     return (HasAdmin&&sessionRevision==Digest(identity.EncryptedKey)&&current==Administrator,changed);
@@ -218,8 +218,9 @@ internal sealed partial class AccountStore
         }
         AppUser[] ListCore()
         {
-            if(!HasAdmin)throw new UnauthorizedAccessException();
             Refresh();
+            bool delegated=signedInSource==source&&sessionRevision!=null&&heads.Values.Any(g=>g.Length==1&&g[0].Id==sessionRevision&&!g[0].Value.Deleted&&g[0].Value.User is {Active:true,Role:"admin"});
+            if(!(HasAdmin&&sessionRevision==Digest(identity.EncryptedKey))&&!delegated)throw new UnauthorizedAccessException();
             displayed=heads.ToDictionary(p=>p.Key,p=>p.Value.Select(i=>i.Id).ToArray());
             return [Administrator,..heads.Values.Where(g=>g.Length>1||!g[0].Value.Deleted)
                 .Select(g=>g.Length>1?g[0].Value.User with{Active=false}:g[0].Value.User).OrderBy(u=>u.Name)];
@@ -243,8 +244,8 @@ internal sealed partial class AccountStore
             if(action=="create" && existing)throw new InvalidOperationException("Účet už existuje.");
             if(action!="create"&&!existing&&versions.Length<=1)throw new InvalidOperationException("Účet neexistuje.");
             var user=action switch{
-                "create" when role is "workshop" or "quality" or "department"=>Normalize(new(name,role,department??"",true)),
-                "update" when active.HasValue=>Normalize(previous!.User with{Active=active.Value,Department=department??""}),
+                "create" when role is "admin" or "workshop" or "quality" or "department"=>Normalize(new(name,role,department??"",true)),
+                "update" when active.HasValue=>Normalize(previous!.User with{Role=role??previous.User.Role,Active=active.Value,Department=department??""}),
                 "reset"=>previous!.User,
                 "delete" when versions.Length>1||!previous!.User.Active=>previous!.User with{Active=false},
                 _=>throw new InvalidOperationException("Operácia nie je povolená.")};

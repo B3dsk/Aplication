@@ -4,11 +4,11 @@ namespace CckMc.Desktop;
 internal sealed partial class MainWindow
 {
 #if !VCK_DEMO
-    bool CanReviewCalibration()=>IsAdmin&&string.Equals(currentUser.Name,"admin",StringComparison.OrdinalIgnoreCase);
+    bool CanReviewCalibration()=>IsAdmin;
     void RequireCalibrationReview()
     {
         RequireAdmin();
-        if(!CanReviewCalibration())throw new UnauthorizedAccessException("Náhľad je dostupný iba účtu admin.");
+        if(!CanReviewCalibration())throw new UnauthorizedAccessException("Náhľad je dostupný iba administrátorom.");
     }
     string CalibrationDraftFolder=>Path.Combine(root,"calibration-drafts-dev");
     void ControlledCalibrationPage(TableLayoutPanel stack)

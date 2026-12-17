@@ -15,6 +15,8 @@ internal sealed partial class MainWindow
     }
     string CurrentRole=>currentUser.Role;
     bool IsAdmin=>CurrentRole=="admin";
+    bool IsMasterAdmin=>IsAdmin&&(sharedUsers==null||sharedUsers.HasAdmin);
+    bool CanEditSharedAccounts=>sharedUsers==null||IsMasterAdmin;
     bool CanWrite=>CurrentRole is "admin" or "workshop";
     bool CanManage=>CurrentRole is "admin" or "quality";
     AccountStore Accounts=>new(AccountStore.DefaultPath);
@@ -26,7 +28,7 @@ internal sealed partial class MainWindow
         "Príjem / výdaj" or "Oddelenia"=>role is "admin" or "workshop",
         "Meradlá" or "Kalibrácie" or "Certifikáty" or "Upozornenia"=>role is "admin" or "workshop" or "department",
         _=>false};
-    bool CanOpen(string target)=>AllowedPage(CurrentRole,target)&&(target!="Interná kalibrácia DEV"||string.Equals(currentUser.Name,"admin",StringComparison.OrdinalIgnoreCase));
+    bool CanOpen(string target)=>AllowedPage(CurrentRole,target);
     void RequireAdmin(){if(!IsAdmin)throw new UnauthorizedAccessException("Táto funkcia je iba pre administrátora.");}
     void RequireWrite(){if(!CanWrite)throw new UnauthorizedAccessException("Účet má iba prístup na čítanie.");}
     void RequireManager(){if(!CanManage)throw new UnauthorizedAccessException("Správa používateľov nie je povolená.");}
@@ -142,6 +144,7 @@ internal sealed partial class MainWindow
             users=sharedUsers?.List()??central?.List()??Accounts.List(currentUser.Name);
             if(sharedUsers?.Conflicts is {Length:>0} conflicts)
                 Put(stack,Note("Zablokované pre konflikt: "+string.Join(", ",conflicts)+". Pri zhodnom mene odstráňte konfliktný účet a vytvorte ho znova. Pri zhodnom oddelení deaktivujte jeden účet."));
+            if(CanEditSharedAccounts){
             selected=new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList,Width=250};selected.Items.AddRange(users.Select(u=>(object)u.Name).ToArray());if(selected.Items.Count>0)selected.SelectedIndex=0;
             if(sharedUsers!=null)accountSelection=selected;
             AppUser Pick()=>users.FirstOrDefault(u=>u.Name==selected.Text)??throw new InvalidOperationException("Vyberte používateľa.");
@@ -151,7 +154,7 @@ internal sealed partial class MainWindow
             resetButton=ActionButton("Reset hesla",()=>{ResetUser(Pick());return Task.CompletedTask;});bar.Controls.Add(resetButton);
             if(IsAdmin){deleteButton=ActionButton("Odstrániť deaktivovaný účet",()=>{
                 var user=Pick();
-                if(user.Active||user.Role=="admin")throw new InvalidOperationException("Najprv deaktivujte účet. Administrátora nemožno odstrániť.");
+                if(user.Active||string.Equals(user.Name,"admin",StringComparison.OrdinalIgnoreCase))throw new InvalidOperationException("Najprv deaktivujte účet. Master účet nemožno odstrániť.");
                 if(MessageBox.Show(this,"Odstrániť účet "+user.Name+"? História auditu zostane zachovaná.","VCK-MC",MessageBoxButtons.YesNo,MessageBoxIcon.Warning)==DialogResult.Yes){
                     AccountWrite(()=>Accounts.DeleteInactive(currentUser.Name,user.Name),"delete",user.Name);Navigate("Používatelia");
                 }
@@ -159,14 +162,15 @@ internal sealed partial class MainWindow
             });bar.Controls.Add(deleteButton);}
             Put(stack,Note("Vyberte používateľa priamo v tabuľke alebo v zozname. Master účet sa mení v Môj účet."));
             Put(stack,selected);Put(stack,bar);
+            }else Put(stack,Note("Administrátor – prehľad účtov iba na čítanie. Zmeny podpisuje hlavný správca admin."));
         }
         var table=new DataTable();foreach(var c in new[]{"Používateľ","Rola","Oddelenie","Stav"})table.Columns.Add(c);
-        foreach(var u in users)table.Rows.Add(u.Name,RoleName(u.Role),u.Department,u.Active?"Aktívny":"Deaktivovaný");
+        foreach(var u in users)table.Rows.Add(u.Name,u.Role=="admin"&&string.Equals(u.Name,"admin",StringComparison.OrdinalIgnoreCase)?"Master administrátor":RoleName(u.Role),u.Department,u.Active?"Aktívny":"Deaktivovaný");
         var view=AddReadGrid(stack,table);
         if(selected!=null){
             void UpdateActions(){
                 var user=users.FirstOrDefault(u=>u.Name==selected.SelectedItem as string);
-                var allowed=user!=null&&user.Role!="admin"&&user.Name!=currentUser.Name;
+                var allowed=user!=null&&!(user.Role=="admin"&&(sharedUsers==null||string.Equals(user.Name,"admin",StringComparison.OrdinalIgnoreCase)))&&user.Name!=currentUser.Name;
                 if(editButton!=null)editButton.Enabled=allowed;
                 if(resetButton!=null)resetButton.Enabled=allowed;
                 if(deleteButton!=null)deleteButton.Enabled=allowed&&user is {Active:false};
@@ -227,37 +231,44 @@ internal sealed partial class MainWindow
         if(view.CurrentRow?.Index!=0)throw new InvalidOperationException("Account combo selection regression");
         form.Close();
     }
+    bool ConfirmNamedAdminUpgrade()=>MessageBox.Show(this,"Potvrdzujete, že všetky pracovné PC majú Build 003 alebo novší? Staršie verzie nedokážu načítať nový typ spoločného účtu.","VCK-MC • administrátori",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)==DialogResult.Yes;
     void CreateUser()
     {
-        RequireManager();using var f=new EntryDialog("Pridať používateľa",uiZoom);
-        f.TextField("name","Meno účtu *");f.Choice("role","Rola *",["Dielňa","Oddelenie","Manažér kvality"]);
+        RequireManager();if(!CanEditSharedAccounts)throw new UnauthorizedAccessException("Vyžaduje sa hlavný správca.");using var f=new EntryDialog("Pridať používateľa",uiZoom);
+        f.TextField("name","Meno účtu *");f.Choice("role","Rola *",sharedUsers!=null&&IsMasterAdmin?new[]{"Dielňa","Oddelenie","Manažér kvality","Administrátor"}:new[]{"Dielňa","Oddelenie","Manažér kvality"});
+        if(sharedUsers!=null&&IsMasterAdmin)f.ReadField("upgrade","Administrátori","Pred pridaním správcu aktualizujte všetky PC na Build 003 alebo novší. Staršie verzie nové účty odmietnu.");
         f.Choice("dept","Oddelenie (povinné pre Basic user)",new[]{""}.Concat(AccountDepartments()));
         f.PasswordField("password",$"Heslo ({AccountStore.PasswordMinimum}–{AccountStore.PasswordMaximum} znakov) *");f.PasswordField("confirm","Zopakujte heslo *");
         while(f.ShowDialog(this)==DialogResult.OK){
             try{
-                var role=f.Value("role") switch{"Dielňa"=>"workshop","Oddelenie"=>"department",_=>"quality"};var dept=f.Value("dept");
+                var role=f.Value("role") switch{"Dielňa"=>"workshop","Oddelenie"=>"department","Administrátor" when sharedUsers!=null&&IsMasterAdmin=>"admin",_=>"quality"};var dept=f.Value("dept");
                 if(role=="department"&&!AccountDepartments().Contains(dept))throw new InvalidDataException("Vyberte existujúce oddelenie.");
                 var pass=f.Secret("password");if(pass!=f.Secret("confirm"))throw new InvalidDataException("Heslá sa nezhodujú.");
+                if(role=="admin"&&!ConfirmNamedAdminUpgrade())return;
                 AccountWrite(()=>Accounts.Create(currentUser.Name,new(f.Value("name"),role,dept,true),pass),"create",f.Value("name"),role,dept,password:pass);Navigate("Používatelia");return;
             }catch(Exception ex){UiLanguage.Message(this,ex.Message,"VCK-METROLOGY CENTER",MessageBoxButtons.OK,MessageBoxIcon.Warning);f.DialogResult=DialogResult.None;}
         }
     }
     void EditUser(AppUser user)
     {
-        RequireManager();if(user.Role=="admin"||user.Name==currentUser.Name)throw new InvalidOperationException("Tento účet tu nemožno upraviť.");
-        using var f=new EntryDialog("Upraviť používateľa",uiZoom);f.ReadField("name","Meno",user.Name);f.ReadField("role","Rola",RoleName(user.Role));
-        if(user.Role=="department")f.Choice("dept","Oddelenie *",AccountDepartments(),user.Department);
+        RequireManager();if(!CanEditSharedAccounts||user.Name==currentUser.Name||(user.Role=="admin"&&(sharedUsers==null||string.Equals(user.Name,"admin",StringComparison.OrdinalIgnoreCase))))throw new InvalidOperationException("Tento účet tu nemožno upraviť.");
+        using var f=new EntryDialog("Upraviť používateľa",uiZoom);f.ReadField("name","Meno",user.Name);
+        bool changeRole=sharedUsers!=null&&IsMasterAdmin;
+        if(changeRole){f.Choice("role","Rola *",new[]{"Dielňa","Oddelenie","Manažér kvality","Administrátor"},RoleName(user.Role));f.ReadField("upgrade","Zmena roly","Pred priradením roly Administrátor aktualizujte všetky PC na Build 003 alebo novší.");}
+        else f.ReadField("role","Rola",RoleName(user.Role));
+        if(changeRole||user.Role=="department")f.Choice("dept","Oddelenie (povinné pre Basic user)",new[]{""}.Concat(AccountDepartments()),user.Department);
         f.Choice("status","Stav",["Aktívny","Deaktivovaný"],user.Active?"Aktívny":"Deaktivovaný");
         while(f.ShowDialog(this)==DialogResult.OK){
-            try{var dept=user.Role=="department"?f.Value("dept"):"";bool active=f.Value("status")=="Aktívny";
-                if(user.Role=="department"&&!AccountDepartments().Contains(dept))throw new InvalidDataException("Vyberte existujúce oddelenie.");
-                AccountWrite(()=>Accounts.Update(currentUser.Name,user.Name,dept,active),"update",user.Name,department:dept,active:active);Navigate("Používatelia");return;
+            try{var role=changeRole?f.Value("role") switch{"Dielňa"=>"workshop","Oddelenie"=>"department","Manažér kvality"=>"quality","Administrátor"=>"admin",_=>throw new InvalidDataException("Vyberte rolu.")}:user.Role;var dept=role=="department"?f.Value("dept"):"";bool active=f.Value("status")=="Aktívny";
+                if(role=="department"&&!AccountDepartments().Contains(dept))throw new InvalidDataException("Vyberte existujúce oddelenie.");
+                if(role=="admin"&&user.Role!="admin"&&!ConfirmNamedAdminUpgrade())return;
+                AccountWrite(()=>Accounts.Update(currentUser.Name,user.Name,dept,active),"update",user.Name,role:changeRole?role:null,department:dept,active:active);Navigate("Používatelia");return;
             }catch(Exception ex){UiLanguage.Message(this,ex.Message,"VCK-METROLOGY CENTER",MessageBoxButtons.OK,MessageBoxIcon.Warning);f.DialogResult=DialogResult.None;}
         }
     }
     void ResetUser(AppUser user)
     {
-        RequireManager();using var f=new EntryDialog("Reset hesla",uiZoom);f.ReadField("name","Účet",user.Name);
+        RequireManager();if(!CanEditSharedAccounts)throw new UnauthorizedAccessException("Vyžaduje sa hlavný správca.");using var f=new EntryDialog("Reset hesla",uiZoom);f.ReadField("name","Účet",user.Name);
         f.PasswordField("password",$"Nové heslo ({AccountStore.PasswordMinimum}–{AccountStore.PasswordMaximum} znakov) *");f.PasswordField("confirm","Zopakujte heslo *");
         if(f.ShowDialog(this)!=DialogResult.OK)return;
         var pass=f.Secret("password");if(pass!=f.Secret("confirm"))throw new InvalidDataException("Heslá sa nezhodujú.");
@@ -267,7 +278,7 @@ internal sealed partial class MainWindow
     {
         Put(stack,Note(currentUser.Name+" • "+RoleName(CurrentRole)+(CurrentRole=="department"?" • "+currentUser.Department:"")));
         Put(stack,ActionButton("Nastavenia",()=>{Navigate("Nastavenia");return Task.CompletedTask;}));
-        if(sharedUsers!=null&&IsAdmin)
+        if(sharedUsers!=null&&IsMasterAdmin)
             Put(stack,ActionButton("Zmeniť heslo spoločného admina",()=>{
                 using var f=new EntryDialog("Zmena spoločného hesla admin",uiZoom);
                 f.PasswordField("old","Pôvodné heslo *");
