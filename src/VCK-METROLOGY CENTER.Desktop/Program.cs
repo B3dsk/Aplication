@@ -382,6 +382,7 @@ internal sealed partial class MainWindow : Form
         VerifyMailSettings();
         VerifyDashboardProfiles();
         VerifyDataSettings();
+        VerifyOverviewComparison();
         LocalRecords.SelfTest();
         LocalRecords.VerifyReceipts();
         VerifyEntryForms();

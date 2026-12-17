@@ -172,9 +172,11 @@ internal sealed partial class MainWindow
         syncTimer.Tick+=(s,e)=>CheckSnapshot();
         syncCard.Disposed+=(s,e)=>syncTimer.Dispose();
         if(!testMode)syncTimer.Start();
+        Put(syncCard,Note("Počítadlá sú z lokálnej evidencie. Rovnaké účty neznamenajú rovnaké dáta. Pre porovnanie použite spoločnú zálohu."));
         Put(syncCard,Note("Prehľad načítaný: "+DateTime.Now.ToString("dd.MM.yyyy HH:mm:ss")));
         var syncActions=new FlowLayoutPanel{AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,WrapContents=true};
-        syncActions.Controls.Add(ActionButton("Obnoviť údaje",()=>{Navigate("Dashboard");return Task.CompletedTask;}));
+        syncActions.Controls.Add(ActionButton("Obnoviť údaje",RefreshSharedNow));
+        if(IsAdmin&&!testMode)syncActions.Controls.Add(ActionButton("Porovnať evidenciu so spoločnou zálohou",CompareSharedOverview));
         if(IsAdmin)syncActions.Controls.Add(ActionButton("Správa synchronizácie",()=>{Navigate("Databáza");return Task.CompletedTask;}));
         Put(syncCard,syncActions);
         Put(stack,syncCard);

@@ -21,6 +21,14 @@ internal sealed partial class MainWindow
         };
         mirrorTimer.Start();
     }
+    async Task RefreshSharedNow()
+    {
+        if(testMode||busy||mirrorWorking||mailWorking||!File.Exists(Database))return;
+        mirrorTimer.Stop();
+        nextCertificateScanUtc=DateTime.MinValue;
+        try{await RunSyncCycle();if(!IsDisposed){var report=state.Text;Navigate("Dashboard");RefreshSidebarCounts();state.Text=report;}}
+        finally{if(!IsDisposed&&!Disposing&&CanOpen("Meradlá"))mirrorTimer.Start();}
+    }
     async Task RunSyncCycle()
     {
         var path=Database;
@@ -75,7 +83,7 @@ internal sealed partial class MainWindow
             try{var status=await TryAutoPublish();if(status.Length>0)messages.Add(status);}
             catch(Exception ex){messages.Add("Záloha: "+ex.Message);}
         }
-        if(!IsDisposed&&messages.Count>0)state.Text=string.Join("  •  ",messages);
+        if(!IsDisposed){RefreshSidebarCounts();if(messages.Count>0)state.Text=string.Join("  •  ",messages);else state.Text="Lokálna kontrola dokončená "+DateTime.Now.ToString("HH:mm:ss")+" • cloudová zhoda neoverená."; }
     }
     async Task AfterWrite(Action write)
     {
