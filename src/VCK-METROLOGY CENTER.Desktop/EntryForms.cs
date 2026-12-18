@@ -345,7 +345,7 @@ internal sealed partial class MainWindow
             }
             sections.SelectedTab=selected;
             cancel.Text="Zrušiť a zavrieť";
-            hint.Text="DEV nácvik • povinné polia * • bez uvoľnenia výsledku";
+            hint.Text="Kalibrácia DEV • povinné polia * • bez uvoľnenia výsledku";
             if(allowHold){
                 var hold=new Button{Text="Zadržať",AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,DialogResult=DialogResult.Yes};
                 StyleAction(hold);hold.DialogResult=DialogResult.Yes;actionButtons.Add(hold);buttons.Controls.Add(hold);

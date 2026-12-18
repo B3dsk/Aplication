@@ -71,13 +71,13 @@ internal static class CalibrationDraftEngine
     internal static Draft Cancel(Draft draft)
     {
         if(draft.State!="Rozpracovaný DEV")throw new InvalidOperationException("Záznam už nie je rozpracovaný.");
-        return draft with{State="Zrušený DEV – bez výsledku",Reason="Nácvik ukončený používateľom; bez zmeny evidencie."};
+        return draft with{State="Zrušený DEV – bez výsledku",Reason="Záznam ukončený používateľom; bez zmeny evidencie."};
     }
 
     // Synthetic example only: these are NOT approved instrument methods.
     internal static Program Example(bool micrometer,int start,int span)
     {
-        if(micrometer?(span!=25||start is not (0 or 25 or 50 or 75)):(start!=0||span is not (150 or 300)))
+        if(micrometer?(span!=25||start is not (0 or 25 or 50 or 75)):(start!=0||span<=0))
             throw new InvalidDataException("Nepodporovaný ukážkový rozsah.");
         Field N(string key,string label,decimal? min=null,decimal? max=null)=>new(key,label,"number",min,max);
         Field C(string key,string label)=>new(key,label,"check");
@@ -112,15 +112,15 @@ internal static class CalibrationDraftEngine
         var references=new List<Field>{Ref("blocks","Koncové mierky – platný fiktívny etalón","DEMO-BLOCKS")};
         if(micrometer){references.Add(Ref("ball","Čiastočný kontakt","DEMO-BALL"));references.Add(Ref("flat","Rovinná mierka","DEMO-FLAT"));references.Add(Ref("force_ref","Silomer","DEMO-FORCE"));}
         else{references.Add(Ref("roller","Valček","DEMO-ROLLER"));references.Add(Ref("shift","Etalón posunutej chyby","DEMO-STEP"));}
-        references.Add(C("reference_ok","Overená simulovaná vhodnosť a platnosť"));
+        references.Add(C("reference_ok","Podľa certifikátov overená platnosť, pokrytie všetkých bodov, korekcie a neistota"));
         return new Program(micrometer?"Mikrometer – ukážka":"Posuvné meradlo – ukážka","DEMO-1",micrometer?"micrometer":"caliper",[
-            S("identity","Identifikácia",C("identity_ok","Identifikácia fiktívneho meradla potvrdená")),
+            S("identity","Identifikácia",C("identity_ok","Identifikácia meradla potvrdená")),
             S("inspection","Vstupná kontrola",inspection.ToArray()),
-            S("environment-start","Podmienky pred meraním",N("temp","Teplota [°C]",18,22),N("rh","Vlhkosť [%]",35,65),N("minutes","Simulovaná aklimatizácia [min]",60)),
+            S("environment-start","Podmienky pred meraním",N("temp","Teplota [°C]",18,22),N("rh","Vlhkosť [%]",35,65),N("minutes","Aklimatizácia [min]",60)),
             S("references","Etalóny",references.ToArray()),
             S("measurements","Pevný ukážkový merací program",measure.ToArray()),
             S("environment-end","Záverečná kontrola",N("temp_end","Teplota po meraní [°C]",18,22),N("rh_end","Vlhkosť po meraní [%]",35,65),N("zero_end","Nulová poloha po meraní [mm]")),
-            S("evaluation","Výpočty a neistota – bez záveru",N("u","Ukážková rozšírená neistota [µm]",0),T("limits","Poznámka k zdroju limitov (iba nácvik)")),
+            S("evaluation","Výpočty a neistota – bez záveru",N("u","Ukážková rozšírená neistota [µm]",0),T("limits","Poznámka k zdroju limitov (DEV)")),
             S("review","Odborné posúdenie",T("feedback","Pripomienka k pracovnému postupu"),C("no_release","Beriem na vedomie, že nejde o schválenú kalibráciu"))]);
     }
     internal static string PreviewCalculations(Draft draft)
@@ -156,7 +156,7 @@ internal static class CalibrationDraftEngine
         for(int i=0;i<RequiredStages.Length;i++)d=Advance(d,i,new(){{"value","2,5"}});
         if(d.Next!=RequiredStages.Length||d.State!="Neuverifikovaný DEV – bez konečného výsledku"||d.Entries[0]["value"]!="2.5")throw new Exception("Calibration draft progression");
         Reject(()=>Advance(d,d.Next,new()));
-        foreach(var (mic,start,span) in new[]{(true,0,25),(true,25,25),(true,50,25),(true,75,25),(false,0,150),(false,0,300)}){
+        foreach(var (mic,start,span) in new[]{(true,0,25),(true,25,25),(true,50,25),(true,75,25),(false,0,150),(false,0,300),(false,0,5000),(false,0,3500)}){
             var example=Example(mic,start,span);ValidateProgram(example);
             var draft=Start(example,"test","Synthetic","DEMO",new());
             Reject(()=>Advance(draft,0,new(){{"identity_ok","Nevyhovuje"}}));

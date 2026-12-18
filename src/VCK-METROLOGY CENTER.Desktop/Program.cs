@@ -406,6 +406,7 @@ internal sealed partial class MainWindow : Form
         CalibrationDraftEngine.Verify();
 #if !VCK_DEMO
         CalibrationInstrumentArt.VerifyPhotoRendering();
+        VerifyStandards();
         SystemAudit.Verify();
 #endif
         Navigate("Meradlá");

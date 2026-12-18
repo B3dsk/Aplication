@@ -16,8 +16,8 @@ internal sealed partial class MainWindow
         RequireCalibrationReview();
         Put(stack,ActionButton("Späť do Admin zóny",()=>{Navigate("Admin zóna");return Task.CompletedTask;}));
         var intro=WorkspaceCard();
-        Put(intro,Heading("Calibration Engine – odborný náhľad DEV"));
-        Put(intro,Note("Výlučne fiktívne meradlá. Pracovné kroky a výpočty na odborné posúdenie. Nejde o schválený kalibračný postup. Nácvik nemení evidenciu, kalibračné termíny, certifikáty ani SharePoint."));
+        Put(intro,Heading("Pracovná kalibrácia • DEV"));
+        Put(intro,Note("Neschválený merací postup. Body sú orientačné. Bez uvoľnenia výsledku, zmeny evidencie a synchronizácie."));
         Put(stack,intro);
         Put(stack,Heading("Druhy meradiel"));
         var methods=MetricGrid();
@@ -37,23 +37,20 @@ internal sealed partial class MainWindow
             Put(tile,preview);
             Put(tile,Heading(code+"   "+name));
             Put(tile,Note(ranges+" mm"));
-            var start=ActionButton("Začať nácvik",()=>StartExampleCalibration(micrometer));
+            var start=ActionButton("Spustiť kalibráciu",()=>StartExampleCalibration(micrometer));
             start.AccessibleName=start.Text+" – "+name;
             start.BackColor=Navy;
             start.ForeColor=Color.White;
             Put(tile,start);
             methods.Controls.Add(tile,micrometer?1:0,0);
         }
-        AddMethod(false,"P-11","Posuvné meradlo","0–150  /  0–300");
+        AddMethod(false,"P-11","Posuvné meradlo","0–150 až 0–5 000  /  vlastný rozsah v");
         AddMethod(true,"P-12","Strmeňový mikrometer","0–25  /  25–50  /  50–75  /  75–100");
         Put(stack,methods);
         FitDashboardMetrics(methods,340);
         Put(stack,ActionButton("Načítať lokálny pracovný postup JSON",LoadCalibrationReview));
-        var refs=WorkspaceCard();Put(refs,Heading("Etalóny – fiktívny katalóg"));
-        Put(refs,Note("DEMO-BLOCKS: koncové mierky | DEMO-BALL: guľôčka\r\nDEMO-FLAT: rovinná mierka | DEMO-FORCE: silomer\r\nDEMO-ROLLER: valček | DEMO-STEP: stupňová mierka."));
-        Put(refs,Note("Simulovaná platnosť: tieto položky sú určené výlučne na nácvik. Reálna evidencia, korekcie a certifikáty ešte nie sú zavedené."));
-        Put(stack,refs);
-        var history=WorkspaceCard();Put(history,Heading("Lokálne záznamy nácviku"));
+        ReferenceCatalog(stack);
+        var history=WorkspaceCard();Put(history,Heading("Lokálne záznamy kalibrácií"));
         Put(history,ActionButton("Zobraziť posledné záznamy",ShowCalibrationDraftHistory));
         Put(history,Note("Bez synchronizácie s ostatnými PC. Protokol, uvoľnenie výsledku a zmena stavu meradla sú zablokované."));
         Put(stack,history);
@@ -61,15 +58,30 @@ internal sealed partial class MainWindow
     Task StartExampleCalibration(bool micrometer)
     {
         RequireCalibrationReview();
-        using var select=new EntryDialog("Ukážkový rozsah meradla",uiZoom);
+        using var select=new EntryDialog("Rozsah a identifikácia meradla",uiZoom);
         select.InstrumentPreview(micrometer,micrometer?"P-12 • Strmeňový mikrometer":"P-11 • Posuvné meradlo",true);
-        var ranges=micrometer?new[]{"0–25","25–50","50–75","75–100"}:new[]{"0–150","0–300"};
-        select.Choice("range","Rozsah [mm] *",new[]{""}.Concat(ranges));
-        select.SubmitText("Začať nácvik");select.PrepareCalibration();
+        var ranges=micrometer?new[]{"0–25","25–50","50–75","75–100"}:
+            new[]{150,200,250,300,400,500,600,750,800,1000,1200,1500,2000,2500,3000,4000,5000}.Select(n=>"0–"+n).ToArray();
+        select.TextField("instrument","Evidenčné číslo meradla *");
+        select.Choice("range",micrometer?"Rozsah [mm] *":"Rozsah [mm] alebo napíšte hornú hranicu, napr. 3500 *",new[]{""}.Concat(ranges),editable:!micrometer);
+        if(!micrometer)select.Choice("functions","Funkcie posuvného meradla",["Vonkajšie, vnútorné, hĺbkové a stupňové","Iba vonkajšie"]);
+        select.SubmitText("Spustiť kalibráciu");select.PrepareCalibration();
         if(select.ShowDialog(this)!=DialogResult.OK)return Task.CompletedTask;
-        var parts=select.Value("range").Split('–').Select(int.Parse).ToArray();
-        var program=CalibrationDraftEngine.Example(micrometer,parts[0],parts[1]-parts[0]);
-        return RunCalibrationReview(program,JsonSerializer.SerializeToUtf8Bytes(program),select.Value("range"));
+        string asset=select.Value("instrument");
+        if(asset.Length==0)throw new InvalidDataException("Zadajte evidenčné číslo.");
+        var parts=select.Value("range").Replace('-','–').Split('–');
+        int start=0;
+        if(parts.Length>2||parts.Length==2&&!int.TryParse(parts[0],out start)||!int.TryParse(parts[^1],out int end)||end<=start||start<0)
+            throw new InvalidDataException("Zadajte rozsah od nuly v celých mm.");
+        var all=Standards();
+        var program=CalibrationDraftEngine.Example(micrometer,start,end-start);
+        if(!micrometer&&select.Value("functions")=="Iba vonkajšie"){
+            program=program with{Method="Vonkajšie meranie • DEV"};
+            var stage=program.Stages[4];
+            program.Stages[4]=stage with{Fields=stage.Fields.Where(x=>!x.Key.StartsWith("s_",StringComparison.Ordinal)).ToArray()};
+        }
+        BindStandards(program,all,end);
+        return RunCalibrationReview(program,JsonSerializer.SerializeToUtf8Bytes(program),$"{start}–{end} mm",asset,all);
     }
     Task LoadCalibrationReview()
     {
@@ -82,13 +94,17 @@ internal sealed partial class MainWindow
         var program=JsonSerializer.Deserialize<CalibrationDraftEngine.Program>(bytes)??throw new InvalidDataException("Neplatný postup.");
         return RunCalibrationReview(program,bytes,"Podľa lokálneho pracovného návrhu");
     }
-    Task RunCalibrationReview(CalibrationDraftEngine.Program program,byte[] bytes,string range)
+    Task RunCalibrationReview(CalibrationDraftEngine.Program program,byte[] bytes,string range,string? instrument=null,List<Standard>? catalog=null)
     {
         RequireCalibrationReview();
         if(busy||mirrorWorking||mailWorking){UiLanguage.Message(this,"Prebieha zápis alebo synchronizácia. Skúste znova.");return Task.CompletedTask;}
         CalibrationDraftEngine.ValidateProgram(program);
         string asset="DEMO-"+(program.InstrumentKind=="micrometer"?"MIC":"CAL");
         var snapshot=new Dictionary<string,string>{{"name",program.InstrumentKind=="micrometer"?"Fiktívny mikrometer":"Fiktívne posuvné meradlo"},{"measurement_range",range},{"manufacturer","DEMO"},{"serial","DEMO-0001"}};
+        if(instrument!=null){
+            asset=instrument;
+            snapshot=new(){{"name",program.InstrumentKind=="micrometer"?"Mikrometer":"Posuvné meradlo"},{"measurement_range",range}};
+        }
         var draft=CalibrationDraftEngine.Start(program,CalibrationDraftEngine.Hash(bytes),currentUser.Name,asset,snapshot);
         var folder=Path.Combine(CalibrationDraftFolder,draft.Id);Directory.CreateDirectory(folder);
         void Save(CalibrationDraftEngine.Draft value)
@@ -106,7 +122,7 @@ internal sealed partial class MainWindow
                 while(true){
                     using var f=new EntryDialog($"DEV • krok {draft.Next+1}/{program.Stages.Length} – {stage.Caption}",uiZoom);
                     f.InstrumentPreview(program.InstrumentKind=="micrometer",snapshot["name"]+" • "+range,true);
-                    f.ReadField("__asset","Fiktívne meradlo",asset+" | "+snapshot["name"]+" | "+range);
+                    f.ReadField("__asset","Meradlo",asset+" | "+snapshot["name"]+" | "+range);
                     if(stage.Id=="evaluation"||stage.Id=="review"){
                         var calc=CalibrationDraftEngine.PreviewCalculations(draft);
                         if(calc.Length>0){int index=0;foreach(var line in calc.Split(Environment.NewLine))f.ReadField("__calc"+index++,"Výpočet bez schválenej tolerancie",line);}
@@ -131,11 +147,23 @@ internal sealed partial class MainWindow
                         draft=CalibrationDraftEngine.Cancel(draft);Save(draft);return Task.CompletedTask;
                     }
                     values=stage.Fields.ToDictionary(x=>x.Key,x=>f.Value(x.Key));
-                    try{var next=CalibrationDraftEngine.Advance(draft,draft.Next,values);Save(next);draft=next;break;}
+                    try{
+                        var next=CalibrationDraftEngine.Advance(draft,draft.Next,values);
+                        if(catalog!=null&&next.Next>=4){
+                            var current=Standards();
+                            foreach(var pair in next.Entries[3].Where(x=>ReferenceKinds.ContainsKey(x.Key))){
+                                var chosen=catalog.Single(x=>x.Kind==pair.Key&&x.Display==pair.Value);
+                                if(!current.Contains(chosen)||!chosen.Eligible(DateOnly.FromDateTime(DateTime.Today),0))
+                                    throw new InvalidDataException("Etalón sa zmenil alebo už nie je platný. Záznam zadržte.");
+                                next.Instrument["etalon_"+pair.Key]=JsonSerializer.Serialize(chosen);
+                            }
+                        }
+                        Save(next);draft=next;break;
+                    }
                     catch(InvalidDataException ex){UiLanguage.Message(this,ex.Message);}
                 }
             }
-            UiLanguage.Message(this,"DEV nácvik dokončený. Bez schváleného výsledku, protokolu alebo zmeny evidencie.");
+            UiLanguage.Message(this,"Pracovná kalibrácia DEV dokončená. Bez schváleného výsledku, protokolu alebo zmeny evidencie.");
         }finally{busy=false;}
         return Task.CompletedTask;
     }
@@ -149,13 +177,14 @@ internal sealed partial class MainWindow
                 try{
                     using var doc=JsonDocument.Parse(File.ReadAllBytes(file));
                     var draft=doc.RootElement.GetProperty("Record").Deserialize<CalibrationDraftEngine.Draft>()!;
-                    lines.Add($"{draft.Definition.Method} | {draft.State} | {draft.Next}/{draft.Definition.Stages.Length} | {doc.RootElement.GetProperty("At").GetDateTimeOffset().ToLocalTime():dd.MM.yyyy HH:mm}");
+                    lines.Add($"{draft.Asset} | {draft.Instrument.GetValueOrDefault("measurement_range")} | {draft.Definition.Method} | {draft.State} | {draft.Next}/{draft.Definition.Stages.Length} | {doc.RootElement.GetProperty("At").GetDateTimeOffset().ToLocalTime():dd.MM.yyyy HH:mm}");
+                    if(draft.Next>=4)lines.AddRange(draft.Entries[3].Where(x=>ReferenceKinds.ContainsKey(x.Key)).Select(x=>ReferenceKinds[x.Key]+" • "+x.Value));
                     if(draft.Reason!=null)lines.Add("Dôvod: "+draft.Reason);
                     if(draft.Next==8)lines.Add("Pripomienky: "+string.Join("; ",draft.Entries[7].Values));
                 }catch(Exception){lines.Add("Nečitateľný lokálny záznam.");}
             }
         }
-        using var f=new EntryDialog("Lokálne DEV nácviky",uiZoom,true);
+        using var f=new EntryDialog("Lokálne kalibrácie DEV",uiZoom,true);
         if(lines.Count==0)f.ReadField("empty","História","Zatiaľ bez záznamov.");
         else for(int i=0;i<lines.Count;i++)f.ReadField("entry"+i,"DEV",lines[i]);
         f.SubmitText("Zavrieť");f.PrepareCalibration();f.ShowDialog(this);return Task.CompletedTask;
