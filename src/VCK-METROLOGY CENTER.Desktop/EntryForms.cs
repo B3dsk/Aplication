@@ -142,7 +142,7 @@ internal sealed partial class MainWindow
         else if(problems>0)UpdateSyncIndicator("CHYBA / KONFLIKT – "+problems+" • "+DateTime.Now.ToString("HH:mm:ss"),true);
         else if(!extended)UpdateSyncIndicator("VÝMENA VYPNUTÁ – skontrolujte nastavenia správcu.",true);
         else UpdateSyncIndicator(liveOverviewStatus);
-        syncDiagnostics=$"Posledný dokončený cyklus: {DateTime.Now:dd.MM.yyyy HH:mm:ss}\r\nLokálne problémy: {problems}\r\n{currentDbStatus}\r\n{liveOverviewStatus}\r\n\r\n"+string.Join("\r\n",details.Concat(messages).Distinct());
+        syncDiagnostics=$"Posledný dokončený cyklus: {DateTime.Now:dd.MM.yyyy HH:mm:ss}\r\nLokálne problémy: {problems}\r\n{currentDbStatus}\r\n{liveOverviewStatus}\r\n"+(liveOverviewIssues.Length>0?"\r\nHlásenia PC – názov súboru a príčina (súbory zostali zachované):\r\n"+string.Join("\r\n",liveOverviewIssues.Take(20))+"\r\n":"")+"\r\n"+string.Join("\r\n",details.Concat(messages).Distinct());
         if(!IsDisposed){RefreshSidebarCounts();if(messages.Count>0)state.Text=string.Join("  •  ",messages);else state.Text="Lokálna kontrola "+DateTime.Now.ToString("HH:mm:ss")+" • "+currentDbStatus; }
     }
     Task ShowSyncDiagnostics()

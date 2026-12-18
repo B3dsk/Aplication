@@ -4,6 +4,7 @@ internal sealed partial class MainWindow
 {
     readonly string reportSession=Guid.NewGuid().ToString("N");
     string liveOverviewStatus="Aktuálne PC: zatiaľ bez doručených hlásení.";
+    string[] liveOverviewIssues=[];
     sealed record WorkstationReport(string Id,DateTimeOffset At,long Build,int Problems,OverviewData Overview,string? Session=null,string? DisplayVersion=null,string? DisplayBuild=null,string? DataScope=null);
     string WorkstationId()
     {
@@ -17,24 +18,41 @@ internal sealed partial class MainWindow
         a.Assets.All(kv=>b.Assets.TryGetValue(kv.Key,out var value)&&value==kv.Value)&&a.Certificates.SetEquals(b.Certificates);
     static bool SameFullOverview(OverviewData a,OverviewData b)=>SameOverview(a,b)&&!string.IsNullOrEmpty(a.Fingerprint)&&a.Fingerprint==b.Fingerprint;
     static bool FreshReport(WorkstationReport report,DateTimeOffset now)=>report.At>=now.AddMinutes(-3)&&report.At<=now.AddMinutes(1);
-    static (WorkstationReport[] Reports,int Errors) ReadWorkstations(string folder,string own)
+    sealed class WorkstationReadResult(WorkstationReport[] reports,string[] issues)
     {
-        var list=new List<WorkstationReport>();int errors=0;
-        if(!Directory.Exists(folder))return ([],0);
+        public WorkstationReport[] Reports { get; }=reports;
+        public string[] Issues { get; }=issues;
+        public int Errors=>Issues.Length;
+        public void Deconstruct(out WorkstationReport[] reports,out int errors){reports=Reports;errors=Errors;}
+    }
+    static WorkstationReadResult ReadWorkstations(string folder,string own)
+    {
+        var list=new List<WorkstationReport>();var issues=new List<string>();
+        if(!Directory.Exists(folder))return new([],[]);
         foreach(var file in Directory.EnumerateFiles(folder,"*.json")){
             try{
                 var id=Path.GetFileNameWithoutExtension(file);
-                if(id==own)continue;
-                if(!Guid.TryParseExact(id,"N",out _))throw new InvalidDataException();
-                using var stream=File.OpenRead(file);
-                if(stream.Length<1||stream.Length>32*1024*1024)throw new InvalidDataException();
-                var report=JsonSerializer.Deserialize<WorkstationReport>(stream);
+                if(string.Equals(id,own,StringComparison.OrdinalIgnoreCase))continue;
+                if(!Guid.TryParseExact(id,"N",out _))throw new InvalidDataException("Názov nie je identifikátor PC; môže ísť o konfliktnú kópiu OneDrive alebo cudzí súbor.");
+                WorkstationReport? report=null;
+                for(int attempt=0;;attempt++){
+                    try{
+                        using var stream=new FileStream(file,FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete);
+                        if(stream.Length<1||stream.Length>32*1024*1024)throw new InvalidDataException("Súbor je prázdny alebo presahuje 32 MB.");
+                        report=JsonSerializer.Deserialize<WorkstationReport>(stream);break;
+                    }catch(Exception ex) when(attempt<2 && (ex is IOException || ex is JsonException)){
+                        System.Threading.Thread.Sleep(100);
+                    }
+                }
                 if(report==null||report.Id!=id||report.Overview?.Assets==null||report.Overview.Certificates==null||report.Problems<0||
-                   report.Overview.Assets.Count>100000||report.Overview.Certificates.Count>200000)throw new InvalidDataException();
+                   report.Overview.Assets.Count>100000||report.Overview.Certificates.Count>200000)throw new InvalidDataException("Nesúhlasí ID PC alebo chýbajú či prekračujú limit údaje prehľadu.");
                 list.Add(report);
-            }catch(Exception){errors++;}
+            }catch(Exception ex) when(ex is IOException or UnauthorizedAccessException or JsonException or InvalidDataException or NotSupportedException){
+                var reason=ex is JsonException?"Neplatný alebo neúplný JSON.":ex.Message;
+                issues.Add(Path.GetFileName(file)+": "+reason);
+            }
         }
-        return (list.ToArray(),errors);
+        return new(list.ToArray(),issues.ToArray());
     }
     static string SyncDataScope(string role,string department)=>role is "admin" or "workshop"?"full":role=="department"?"department:"+department.Trim().ToUpperInvariant():"role:"+role;
     string WorkstationDataScope=>SyncDataScope(CurrentRole,currentUser.Department);
@@ -43,7 +61,8 @@ internal sealed partial class MainWindow
         var id=WorkstationId();var folder=WorkstationFolder(shared);Directory.CreateDirectory(folder);
         var local=ReadOverview(path);var now=DateTimeOffset.UtcNow;
         AtomicText(Path.Combine(folder,id+".json"),JsonSerializer.Serialize(new WorkstationReport(id,now,DesktopUpdates.Installed,problems,local,reportSession,StartupBrand.Version,DesktopUpdates.DisplayBuild,WorkstationDataScope)));
-        var (reports,errors)=ReadWorkstations(folder,id);
+        var result=ReadWorkstations(folder,id);var (reports,errors)=result;
+        liveOverviewIssues=result.Issues;
         var fresh=reports.Where(x=>FreshReport(x,now)).ToArray();
         var comparable=fresh.Where(x=>(x.DataScope??"full")==WorkstationDataScope).ToArray();
         int mismatches=comparable.Count(x=>!SameFullOverview(local,x.Overview)||x.Problems>0);
@@ -63,7 +82,7 @@ internal sealed partial class MainWindow
         try{
             var message=await Task.Run(()=>{
                 var id=WorkstationId();var now=DateTimeOffset.UtcNow;var local=ReadOverview(path);
-                var (reports,errors)=ReadWorkstations(WorkstationFolder(shared),id);
+                var result=ReadWorkstations(WorkstationFolder(shared),id);var (reports,errors)=result;
                 var lines=new List<string>{$"Tento PC: {id[..8]} | meradlá {local.Assets.Count} | certifikáty {local.Certificates.Count}"};
                 foreach(var r in reports.OrderByDescending(x=>x.At).Take(12)){
                     lines.Add($"\nPC {r.Id[..8]} | {(string.IsNullOrEmpty(r.DisplayBuild)?"interné ID "+r.Build:"v"+r.DisplayVersion+" DEV build "+r.DisplayBuild+" (ID "+r.Build+")")} | {r.At.ToLocalTime():dd.MM. HH:mm:ss} | "+(FreshReport(r,now)?"nedávne hlásenie":"STARÉ HLÁSENIE")+$" | problémy: {r.Problems}");
@@ -72,7 +91,7 @@ internal sealed partial class MainWindow
                 }
                 if(reports.Length==0)lines.Add("Žiadne hlásenie iného PC. Aktualizujte ostatné PC a zapnite spoločnú výmenu.");
                 if(reports.Length>12)lines.Add("Zobrazených 12 najnovších hlásení.");
-                if(errors>0)lines.Add("Chyby čítania hlásení: "+errors);
+                if(errors>0){lines.Add("Chyby čítania hlásení: "+errors);lines.AddRange(result.Issues.Take(20));}
                 lines.Add("\nPorovnanie iba na čítanie. Ide o doručené hlásenia OneDrive, nie priame spojenie s PC; neoveruje všetky polia, históriu ani stav cloudu.");
                 return string.Join("\n",lines);
             });
@@ -93,5 +112,15 @@ internal sealed partial class MainWindow
         var peer=new WorkstationReport(Guid.NewGuid().ToString("N"),now,171,0,a);
         var copy=JsonSerializer.Deserialize<WorkstationReport>(JsonSerializer.Serialize(peer))!;
         if(!SameOverview(a,copy.Overview)||SameOverview(a,b)||!FreshReport(copy,now)||FreshReport(copy with{At=now.AddMinutes(-4)},now))throw new Exception("Live overview regression");
+        var folder=Path.Combine(Path.GetTempPath(),"vck-reports-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(folder);
+        try{
+            var file=Path.Combine(folder,peer.Id+".json");File.WriteAllText(file,JsonSerializer.Serialize(peer));
+            File.WriteAllText(Path.Combine(folder,"conflicted copy.json"),"{}");
+            var broken=Path.Combine(folder,Guid.NewGuid().ToString("N")+".json");File.WriteAllText(broken,"{");
+            var read=ReadWorkstations(folder,Guid.NewGuid().ToString("N"));
+            if(read.Reports.Length!=1||read.Errors!=2||!read.Issues.Any(x=>x.Contains("conflicted copy.json"))||!read.Issues.Any(x=>x.Contains(Path.GetFileName(broken)))||!File.Exists(broken))throw new Exception("Workstation report diagnostics regression");
+            File.WriteAllText(broken,JsonSerializer.Serialize(peer with{Id=Path.GetFileNameWithoutExtension(broken)}));
+            if(ReadWorkstations(folder,Guid.NewGuid().ToString("N")).Reports.Length!=2)throw new Exception("Workstation report retry regression");
+        }finally{Directory.Delete(folder,true);}
     }
 }
