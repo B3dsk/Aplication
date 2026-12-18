@@ -39,7 +39,7 @@ internal static class SystemAudit
                 return n==0?Pass("Duplicitné ID meradiel","Bez duplicitných skupín po základnej normalizácii."):Fail("Duplicitné ID meradiel",$"Duplicitné skupiny: {n}.");
             });
             Check("Povinné údaje evidencie",()=>{
-                var n=Count("SELECT count(*) FROM instrument WHERE trim(asset_id)='' OR trim(name)='' OR trim(manufacturer)='' OR department_id IS NULL");
+                var n=Count("SELECT count(*) FROM instrument WHERE asset_id IS NULL OR name IS NULL OR manufacturer IS NULL OR trim(asset_id)='' OR trim(name)='' OR trim(manufacturer)='' OR department_id IS NULL");
                 return n==0?Pass("Povinné údaje evidencie","ID, názov, výrobca, oddelenie vyplnené."):Warn("Povinné údaje evidencie",$"Neúplné záznamy: {n}. Ostatné polia vyžadujú vecnú kontrolu.");
             });
             Check("Ochrana auditnej histórie",()=>{
@@ -91,7 +91,23 @@ internal static class SystemAudit
             if(!Directory.Exists(folder))return Unknown("Zálohy","Priečinok záloh nie je lokálne dostupný.");
             var latest=new DirectoryInfo(folder).EnumerateFiles("VCK-MC-*.db").OrderByDescending(f=>f.LastWriteTimeUtc).FirstOrDefault();
             if(latest==null)return Warn("Zálohy","Nenašla sa lokálna kópia historickej zálohy.");
-            return Unknown("Zálohy","Najnovší lokálne dostupný zápis: "+latest.LastWriteTime.ToString("dd.MM.yyyy HH:mm")+". Obnova ani cloudová dostupnosť neoverené.");
+            var temp=Path.Combine(Path.GetTempPath(),"vck-restore-"+Guid.NewGuid().ToString("N")+".db");
+            try{
+                using(var source=new SqliteConnection(new SqliteConnectionStringBuilder{DataSource=latest.FullName,Mode=SqliteOpenMode.ReadOnly,Pooling=false,DefaultTimeout=5}.ToString()))
+                using(var target=new SqliteConnection(new SqliteConnectionStringBuilder{DataSource=temp,Pooling=false}.ToString())){
+                    source.Open();target.Open();source.BackupDatabase(target);
+                }
+                var checks=Database(temp);
+                if(checks.Any(x=>x.Level=="CHYBA"))return Fail("Zálohy","Obnova do dočasnej DB odhalila chybu. "+string.Join(" | ",checks.Where(x=>x.Level=="CHYBA").Select(x=>x.Check)));
+                if(!checks.Any(x=>x.Check=="SQLite integrita"&&x.Level=="OK"))return Unknown("Zálohy","Obnova vytvorená, integrita nepotvrdená.");
+                if(checks.Any(x=>x.Level=="NEOVERENÉ"))return Unknown("Zálohy","SQLite kópia obnovená, časť kontrol obsahu zostala neoverená.");
+                var age=DateTime.UtcNow-latest.LastWriteTimeUtc;
+                var detail=$"Obnova SQLite do oddelenej dočasnej DB a kontrola integrity prešli. Zápis {latest.LastWriteTime:dd.MM.yyyy HH:mm}, vek {age.TotalHours:0} h. Prílohy a väzby skontrolované podľa limitov auditu. Neoveruje cloud, externé súbory ani plnú prevádzkovú obnovu.";
+                return age.TotalHours>24?Warn("Zálohy",detail+" Vek presahuje diagnostický prah 24 h, požadované RPO určí IT."):Pass("Zálohy",detail);
+            }finally{
+                foreach(var suffix in new[]{"","-wal","-shm","-journal"})if(File.Exists(temp+suffix))File.Delete(temp+suffix);
+            }
+
         }catch(Exception ex){return Unknown("Zálohy","Kontrola nebola dokončená ("+ex.GetType().Name+").");}
     }
     internal static string Format(IEnumerable<Finding> findings,long build)
@@ -102,6 +118,9 @@ internal static class SystemAudit
         sb.AppendLine($"v{StartupBrand.Version} DEV | Build {DesktopUpdates.DisplayBuild} | interné ID vydania {build} | {DateTimeOffset.Now:dd.MM.yyyy HH:mm:ss zzz}");
         sb.AppendLine("Lokálna technická diagnostika – NIE bezpečnostná certifikácia ani penetračný test.");
         sb.AppendLine($"OK: {rows.Count(x=>x.Level=="OK")} | CHYBY: {rows.Count(x=>x.Level=="CHYBA")} | UPOZORNENIA: {rows.Count(x=>x.Level=="UPOZORNENIE")} | NEOVERENÉ: {rows.Count(x=>x.Level=="NEOVERENÉ")}");
+        sb.AppendLine(rows.Any(x=>x.Level=="CHYBA")?"ZÁVER – zistené technické chyby, vyžadujú nápravu.":
+            rows.Any(x=>x.Level!="OK")?"ZÁVER – čiastočne overené. Otvorené kontroly bránia úplnému technickému uzavretiu auditu.":
+            "ZÁVER – všetky vykonané kontroly prešli v uvedenom rozsahu.");
         foreach(var row in rows){sb.AppendLine();sb.AppendLine($"[{row.Level}] {row.Check}");sb.AppendLine(row.Detail);}
         return sb.ToString();
     }
@@ -123,6 +142,12 @@ internal static class SystemAudit
                 """;
                 c.ExecuteNonQuery();
             }
+            var restoreRoot=Path.Combine(Path.GetTempPath(),"vck-audit-backup-"+Guid.NewGuid().ToString("N"));
+            try{
+                Directory.CreateDirectory(Path.Combine(restoreRoot,"Backups"));
+                File.Copy(path,Path.Combine(restoreRoot,"Backups","VCK-MC-test.db"));
+                if(Backup(restoreRoot).Level!="CHYBA")throw new InvalidOperationException("Backup restore must detect bad hashes");
+            }finally{if(Directory.Exists(restoreRoot))Directory.Delete(restoreRoot,true);}
             var hash=SHA256.HashData(File.ReadAllBytes(path));
             var rows=Database(path);
             if(!rows.Any(x=>x.Check=="SQLite integrita"&&x.Level=="OK")||
@@ -143,6 +168,10 @@ internal sealed partial class MainWindow
         Put(stack,Note("Diagnostika iba na čítanie. Nemení evidenciu, účty, certifikáty, zálohy ani nastavenia. Výsledok nie je schválením IT ani penetračným testom."));
         var report=new TextBox{Multiline=true,ReadOnly=true,ScrollBars=ScrollBars.Both,WordWrap=true,Height=480,Text="Spustite diagnostiku. Výsledky sa zobrazia tu."};
         string? last=null;
+        SystemAudit.Finding[]? lastRows=null;
+        DateTimeOffset auditAt=default;
+        string runId="";
+
         Put(stack,ActionButton("Spustiť kompletnú lokálnu diagnostiku",async ()=>{
             RequireAdmin();
             if(testMode||busy||mirrorWorking||mailWorking)return;
@@ -189,7 +218,11 @@ internal sealed partial class MainWindow
                 rows.Add(SystemAudit.Unknown("Oprávnenia SharePointu / MFA / DLP","Vyžaduje overenie správcom IT; lokálne súbory nie sú dôkazom."));
                 rows.Add(SystemAudit.Unknown("Antivírus a penetračný test","Nevykonáva sa skenovanie malvéru ani útok na účty či infraštruktúru."));
                 rows.Add(SystemAudit.Unknown("Kalibračný softvér","Odborné schválenie metód a nezávislá validácia mimo technickej diagnostiky."));
-                last=SystemAudit.Format(rows,DesktopUpdates.Installed);
+                runId=Guid.NewGuid().ToString("N");
+                auditAt=DateTimeOffset.UtcNow;
+                lastRows=rows.ToArray();
+                last="ID auditu "+runId+Environment.NewLine+SystemAudit.Format(rows,DesktopUpdates.Installed);
+
                 if(!report.IsDisposed)report.Text=last;
             }finally{busy=false;}
         }));
@@ -200,6 +233,29 @@ internal sealed partial class MainWindow
                 if(!string.Equals(Path.GetExtension(save.FileName),".txt",StringComparison.OrdinalIgnoreCase))throw new InvalidDataException("Použite príponu .txt.");
                 using var output=new FileStream(save.FileName,FileMode.CreateNew,FileAccess.Write,FileShare.None);
                 using var writer=new StreamWriter(output,Encoding.UTF8);writer.Write(last);
+            }
+            return Task.CompletedTask;
+        }));
+        Put(stack,ActionButton("Exportovať balík pre IT (ZIP)",()=>{
+            RequireAdmin();
+            if(last==null||lastRows==null)throw new InvalidDataException("Najprv spustite diagnostiku.");
+            using var save=new SaveFileDialog{Filter="Audit ZIP (*.zip)|*.zip",DefaultExt="zip",AddExtension=true,FileName="VCK-IT-audit-"+runId+".zip"};
+            if(save.ShowDialog(this)!=DialogResult.OK)return Task.CompletedTask;
+            if(!string.Equals(Path.GetExtension(save.FileName),".zip",StringComparison.OrdinalIgnoreCase))throw new InvalidDataException("Použite ZIP.");
+            var payload=new Dictionary<string,string>{
+                ["report.txt"]=last,
+                ["findings.json"]=System.Text.Json.JsonSerializer.Serialize(new{Schema=1,Id=runId,At=auditAt,Build=DesktopUpdates.Installed,Version=StartupBrand.Version,Findings=lastRows},new System.Text.Json.JsonSerializerOptions{WriteIndented=true}),
+                ["IT-review.txt"]="Rozsah: lokálna diagnostika uvedenej verzie. Balík neobsahuje databázu, heslá ani certifikáty.\n"+
+                    "IT overí: SharePoint ACL, MFA, DLP a odvolanie účtu; Authenticode a pôvod vydania; SCA/SAST a licencie; EDR; prevádzkovú obnovu podľa RPO/RTO.\n"+
+                    "Metrológ overí: schválené metódy, neistoty, rozhodovacie pravidlá a validačné prípady.\n"+
+                    "Pri uzatvorení každej položky zaznamenať dôkaz, dátum, osobu a rozhodnutie. Hash manifest preukazuje integritu obsahu, nie autenticitu autora."
+            };
+            payload["SHA256SUMS.txt"]=string.Join(Environment.NewLine,payload.Select(x=>Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(x.Value)))+"  "+x.Key));
+            using var file=new FileStream(save.FileName,FileMode.CreateNew);
+            using var zip=new ZipArchive(file,ZipArchiveMode.Create);
+            foreach(var pair in payload){
+                using var output=zip.CreateEntry(pair.Key).Open();
+                var bytes=Encoding.UTF8.GetBytes(pair.Value);output.Write(bytes);
             }
             return Task.CompletedTask;
         }));

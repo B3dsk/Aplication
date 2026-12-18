@@ -31,6 +31,24 @@ jobs:
           dotnet-version: '10.0.x'
       - run: dotnet run --project "src/VCK-METROLOGY CENTER.Import" --configuration Release -- self-test
       - run: dotnet publish "src/VCK-METROLOGY CENTER.Desktop/VCK-METROLOGY CENTER.Desktop.csproj" -c Release -r win-x64 --self-contained true -p:PortableDesktop=true -o packages/DEV/VCK-MC/Source
+      - name: Collect IT dependency evidence
+        shell: pwsh
+        run: |
+          $dest = "packages/DEV/VCK-MC/Source/IT-Evidence"
+          New-Item -ItemType Directory -Force $dest | Out-Null
+          $project = "src/VCK-METROLOGY CENTER.Desktop/VCK-METROLOGY CENTER.Desktop.csproj"
+          dotnet list $project package --include-transitive --no-restore --format json > "$dest/packages.json"
+          if ($LASTEXITCODE -ne 0) { throw "Dependency inventory failed" }
+          dotnet list $project package --vulnerable --include-transitive --no-restore --format json > "$dest/vulnerabilities.json"
+          if ($LASTEXITCODE -ne 0) { throw "Vulnerability query failed" }
+          $scan = Get-Content -Raw "$dest/vulnerabilities.json" | ConvertFrom-Json
+          if (@($scan.problems | Where-Object { $_.level -eq 'error' }).Count -gt 0) { throw "Incomplete vulnerability query" }
+          Copy-Item docs/it-audit.md "$dest/IT-review.md"
+          @"
+          Commit $env:GITHUB_SHA
+          Run $env:GITHUB_RUN_ID
+          UTC $([DateTime]::UtcNow.ToString("o"))
+          "@ | Set-Content "$dest/build.txt"
       - name: Bundle server only in the desktop-dev package
         run: dotnet publish "src/VCK-METROLOGY CENTER.DevServer" -c Release -r win-x64 --self-contained true -o packages/DEV/VCK-MC/Source/DEV-Server
       - name: Test packaged DEV server and launcher syntax
