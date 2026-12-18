@@ -78,14 +78,14 @@ internal sealed partial class MainWindow
         if(open!=null)Put(card,ActionButton("Zobraziť",()=>{open();return Task.CompletedTask;}));
         container.Controls.Add(card,index%2,row);
     }
-    static void FitDashboardMetrics(TableLayoutPanel grid,int minWidth=190)
+    static void FitDashboardMetrics(TableLayoutPanel grid,int minWidth=190,bool threeAcross=false)
     {
         void Reflow()
         {
             int width=grid.ClientSize.Width;
             if(width<=0)return;
             int minimum=Math.Max(grid.LogicalToDeviceUnits(minWidth),grid.Font.Height*(minWidth/19));
-            int columns=grid.Controls.Count>=4 && width>=4*minimum ? 4 : width>=2*minimum ? 2 : 1;
+            int columns=grid.Controls.Count>=4 && width>=4*minimum ? 4 : threeAcross && grid.Controls.Count==3 && width>=3*minimum ? 3 : width>=2*minimum ? 2 : 1;
             if(columns==grid.ColumnCount)return;
             grid.SuspendLayout();
             try
