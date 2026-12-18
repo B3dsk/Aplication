@@ -370,7 +370,7 @@ internal sealed partial class MainWindow
         var all=new MenuProfile(OptionalModules.ToArray(),true);
         var dept=RestrictMenu("department",all);
         if(dept.Modules.Contains("Nastavenia")||dept.Modules.Contains("Príjem / výdaj")||dept.Modules.Contains("Oddelenia"))throw new InvalidOperationException("Department menu exceeded role.");
-        if(RestrictMenu("quality",all).Modules.Length!=0||RestrictMenu("quality",all).QuickSummary)throw new InvalidOperationException("Quality profile received operational menu.");
+        if(!RestrictMenu("quality",all).Modules.SequenceEqual(new[]{"Etalóny"})||RestrictMenu("quality",all).QuickSummary)throw new InvalidOperationException("Quality profile received operational menu.");
         var copy=JsonSerializer.Deserialize<MenuProfile>(JsonSerializer.Serialize(all));
         if(copy==null||!copy.Modules.SequenceEqual(all.Modules)||!copy.QuickSummary)throw new InvalidOperationException("Menu persistence regression.");
         Navigate("Editor menu");
