@@ -19,7 +19,9 @@ internal sealed partial class MainWindow
         get{
             if(string.IsNullOrWhiteSpace(syncFolder)||!Directory.Exists(syncFolder))
                 throw new InvalidDataException("Spoločný priečinok SharePointu nie je dostupný. Skontrolujte Nastavenia synchronizácie.");
-            return Path.Combine(syncFolder,"Etalony","Revisions");
+            var folder=Path.Combine(syncFolder,"Etalony","Revisions");
+            Directory.CreateDirectory(folder);
+            return folder;
         }
     }
     sealed record StandardRevision(string Revision,string? Parent,Standard Value,DateTimeOffset At)
