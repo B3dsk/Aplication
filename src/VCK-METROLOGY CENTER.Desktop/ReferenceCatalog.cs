@@ -26,6 +26,7 @@ internal sealed partial class MainWindow
     }
     sealed record StandardRevision(string Revision,string? Parent,Standard Value,DateTimeOffset At)
     {
+        public DateTimeOffset RetainUntil {get;init;}
         public string[] Merged {get;init;}=[];
     }
     static bool Supersedes(StandardRevision next,string id)=>next.Parent==id||next.Merged.Contains(id);
@@ -59,7 +60,7 @@ internal sealed partial class MainWindow
         if(match!=old)throw new InvalidDataException("Etalón už existuje alebo sa zmenil. Obnovte katalóg.");
         var parent=revisions.Where(x=>StandardKey(x.Value.Id)==StandardKey(value.Id)).SingleOrDefault(x=>!revisions.Any(y=>Supersedes(y,x.Revision)));
         var target=Path.Combine(folder,StandardKey(value.Id));Directory.CreateDirectory(target);
-        var revision=new StandardRevision(Guid.NewGuid().ToString("N"),parent?.Revision,value,DateTimeOffset.UtcNow);
+        var revision=new StandardRevision(Guid.NewGuid().ToString("N"),parent?.Revision,value,DateTimeOffset.UtcNow){RetainUntil=DateTimeOffset.UtcNow.AddYears(10)};
         var temp=Path.Combine(target,revision.Revision+".tmp");
         try{
             File.WriteAllText(temp,JsonSerializer.Serialize(revision));

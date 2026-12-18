@@ -11,7 +11,7 @@ internal sealed partial class MainWindow
     readonly Panel surface=new(){Dock=DockStyle.Fill,AutoScroll=true,BackColor=Workspace};
     readonly Dictionary<string,Button> navButtons=new();
     string page="Dashboard";
-    readonly string[] pages=["Dashboard","Upozornenia","Meradlá","Kalibrácie","Externé kalibrácie","Certifikáty","Príjem / výdaj","Oddelenia","Nastavenia"];
+    readonly string[] pages=["Dashboard","Upozornenia","Meradlá","Etalóny","Kalibrácie","Externé kalibrácie","Certifikáty","Príjem / výdaj","Oddelenia","Nastavenia"];
     void BuildShell()
     {
         shell.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,190));
@@ -47,7 +47,8 @@ internal sealed partial class MainWindow
                 case "Dashboard": Dashboard(stack);break;
                 case "Kalibrácie": CalibrationPage(stack);break;
 #if !VCK_DEMO
-                case "Etalóny": SharedStandardsReadPage(stack);break;
+                case "Etalóny": ReferenceDocumentPage(stack);break;
+                case "Archív": Put(stack,ActionButton("Otvoriť archív",ShowArchive));break;
                 case "Security Audit": SystemAuditPage(stack);break;
                 case "Interná kalibrácia DEV": ControlledCalibrationPage(stack);break;
                 case "Legislatíva a súlad": CompliancePage(stack);break;

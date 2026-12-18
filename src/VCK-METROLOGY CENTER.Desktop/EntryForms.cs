@@ -15,7 +15,7 @@ internal sealed partial class MainWindow
     void RefreshSharedViews()
     {
         if(string.IsNullOrWhiteSpace(syncFolder)||!Directory.Exists(syncFolder))return;
-        var folders=new[]{Path.Combine(syncFolder,"Etalony","Revisions")};
+        var folders=new[]{Path.Combine(syncFolder,"Etalony")};
         var stamp=string.Join("|",folders.Where(Directory.Exists).SelectMany(f=>Directory.EnumerateFiles(f,"*.json",SearchOption.AllDirectories))
             .Order(StringComparer.Ordinal).Select(f=>{var i=new FileInfo(f);return i.FullName+":"+i.Length+":"+i.LastWriteTimeUtc.Ticks;}));
         bool changed=stamp!=sharedViewsStamp;sharedViewsStamp=stamp;

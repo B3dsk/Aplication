@@ -62,6 +62,7 @@ internal sealed partial class MainWindow
         password.Clear();
         var mirror=Mirror;
         await Run(()=>{
+            PublishSharedSnapshot(path,RequireSyncFolder()).GetAwaiter().GetResult();
             LocalRecords.TotalDelete(path,Accounts,secret,targets,central,sharedUsers);
             var message=$"Vymazané meradlá: {targets.Length}.";
             try{LocalRecords.Sync(path,mirror);return message+" Excel aktualizovaný.";}

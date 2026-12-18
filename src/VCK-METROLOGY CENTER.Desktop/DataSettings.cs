@@ -337,6 +337,39 @@ internal sealed partial class MainWindow
                         try{
                             File.Copy(temp,pending,false);
                             File.Move(pending,target,false);
+                            var archive=Path.Combine(folder,"Archive","Database",DateTime.UtcNow.ToString("yyyy"));
+                            Directory.CreateDirectory(archive);
+                            var archived=Path.Combine(archive,Path.GetFileName(target));
+                            File.Copy(target,archived,false);
+                            var created=DateTimeOffset.UtcNow;
+                            AtomicText(archived+".json",System.Text.Json.JsonSerializer.Serialize(new{
+                                Schema=1,Created=created,RetainUntil=created.AddYears(10),
+                                Sha256=HashFile(archived),File=Path.GetFileName(archived),
+                                Contents="SQLite evidencia, história a zabudované prílohy. Externé dokumenty sa archivujú osobitne."}));
+                            foreach(var section in new[]{"Certificates","Documents","External_Calibrations","Etalony"}){
+                                var sourceFolder=Path.Combine(folder,section);
+                                if(!Directory.Exists(sourceFolder))continue;
+                                foreach(var file in Directory.EnumerateFiles(sourceFolder,"*",SearchOption.AllDirectories)){
+                                    if(Path.GetExtension(file).Equals(".tmp",StringComparison.OrdinalIgnoreCase)||Path.GetExtension(file).Equals(".pending",StringComparison.OrdinalIgnoreCase)||Path.GetExtension(file).Equals(".lock",StringComparison.OrdinalIgnoreCase))continue;
+                                    var relative=Path.GetRelativePath(folder,file);
+                                    var hash=HashFile(file);
+                                    var key=HashBytes(System.Text.Encoding.UTF8.GetBytes(relative+"|"+hash));
+                                    var fileArchive=Path.Combine(folder,"Archive","Files",key[..2]);Directory.CreateDirectory(fileArchive);
+                                    var copy=Path.Combine(fileArchive,key+".data");
+                                    var manifest=Path.Combine(fileArchive,key+".json");
+                                    if(File.Exists(manifest))continue;
+                                    if(!File.Exists(copy)){
+                                        var partial=copy+"."+Guid.NewGuid().ToString("N")+".pending";
+                                        try{
+                                            File.Copy(file,partial,false);
+                                            if(HashFile(partial)!=hash)throw new IOException("Dokument sa počas archivácie zmenil.");
+                                            try{File.Move(partial,copy);}catch(IOException) when(File.Exists(copy)){}
+                                        }finally{if(File.Exists(partial))File.Delete(partial);}
+                                    }
+                                    if(HashFile(copy)!=hash)throw new InvalidDataException("Neplatná archívna kópia dokumentu.");
+                                    AtomicText(manifest,System.Text.Json.JsonSerializer.Serialize(new{Schema=1,Created=created,RetainUntil=created.AddYears(10),Original=relative,Sha256=hash,File=Path.GetFileName(copy)}));
+                                }
+                            }
                             return target;
                         }finally{if(File.Exists(pending))File.Delete(pending);}
                     }finally{if(File.Exists(temp))File.Delete(temp);}

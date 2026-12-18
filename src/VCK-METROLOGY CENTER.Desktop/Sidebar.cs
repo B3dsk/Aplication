@@ -5,7 +5,7 @@ internal sealed partial class MainWindow
 {
     // These profiles customize navigation, not authorization. Only local DEV admin is active.
     sealed record MenuProfile(string[] Modules,bool QuickSummary);
-    static readonly string[] OptionalModules=["Upozornenia","Meradlá","Kalibrácie","Externé kalibrácie","Certifikáty","Príjem / výdaj","Oddelenia","Nastavenia"];
+    static readonly string[] OptionalModules=["Upozornenia","Meradlá","Etalóny","Kalibrácie","Externé kalibrácie","Certifikáty","Príjem / výdaj","Oddelenia","Nastavenia"];
     static readonly Color SideBackground=Color.FromArgb(234,241,247);
     readonly Dictionary<string,MenuProfile> menuProfiles=new(StringComparer.Ordinal);
     readonly System.Windows.Forms.Timer sidebarTimer=new(){Interval=60000};
@@ -23,7 +23,8 @@ internal sealed partial class MainWindow
     static string[] AllowedMenu(string role)=>role switch{
         "admin"=>OptionalModules,
         "workshop"=>OptionalModules.Where(x=>x!="Nastavenia"&&x!="Externé kalibrácie").ToArray(),
-        "department"=>["Upozornenia","Meradlá","Kalibrácie","Certifikáty"],
+        "department"=>["Upozornenia","Meradlá","Etalóny","Kalibrácie","Certifikáty"],
+        "quality"=>["Etalóny"],
         _=>[]};
     static MenuProfile DefaultMenu(string role)=>role switch{
         "admin"=>new(OptionalModules.ToArray(),true),
@@ -33,7 +34,7 @@ internal sealed partial class MainWindow
     static MenuProfile RestrictMenu(string role,MenuProfile profile)
     {
         var allowed=AllowedMenu(role);
-        var modules=allowed.Where(x=>profile.Modules?.Contains(x,StringComparer.Ordinal)==true).ToArray();
+        var modules=allowed.Where(x=>x=="Etalóny"||profile.Modules?.Contains(x,StringComparer.Ordinal)==true).ToArray();
         return new(modules,role!="quality"&&DashboardRoles.Contains(role)&&profile.QuickSummary);
     }
     MenuProfile MenuFor(string role)=>RestrictMenu(role,menuProfiles.TryGetValue(role,out var p)?p:DefaultMenu(role));
@@ -318,6 +319,7 @@ internal sealed partial class MainWindow
 #if !VCK_DEMO
         Put(stack,SettingsTile("Bezpečnosť a diagnostika","Lokálny audit iba na čítanie, kontrola integrity a export reportu.",("Security & System Audit Center","Security Audit")));
         if(CanReviewCalibration())Put(stack,SettingsTile("Interná kalibrácia (DEV)","Odborný náhľad – posuvné meradlá a mikrometre.",("Calibration Engine","Interná kalibrácia DEV")));
+        Put(stack,SettingsTile("Archív na 10 rokov","Databázové kópie vrátane meradiel, histórie a príloh.",("Otvoriť archív", "Archív")));
         Put(stack,SettingsTile("Legislatíva a súlad","Register požiadaviek a dôkazov.",("Otvoriť register","Legislatíva a súlad")));
 #endif
         Put(stack,SettingsTile("Používateľské rozhranie","Nastavenie navigácie a úvodnej obrazovky.",("Viditeľnosť bočného menu","Editor menu"),("Editor dashboardu","Editor dashboardu")));

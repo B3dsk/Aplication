@@ -25,7 +25,7 @@ internal sealed partial class MainWindow
         "Dashboard" or "Môj účet" or "Jazyk aplikácie" or "Nastavenia"=>true,
         "Etalóny"=>role is "admin" or "workshop" or "department" or "quality",
         "Používatelia"=>role is "admin" or "quality",
-        "Legislatíva a súlad" or "Security Audit" or "Interná kalibrácia DEV" or "Admin zóna" or "Databáza" or "Nastavenia upozornení" or "Editor menu" or "Editor dashboardu" or "Audit trail" or "Import / Export"=>role=="admin",
+        "Archív" or "Legislatíva a súlad" or "Security Audit" or "Interná kalibrácia DEV" or "Admin zóna" or "Databáza" or "Nastavenia upozornení" or "Editor menu" or "Editor dashboardu" or "Audit trail" or "Import / Export"=>role=="admin",
         "Príjem / výdaj" or "Oddelenia"=>role is "admin" or "workshop",
         "Meradlá" or "Kalibrácie" or "Certifikáty" or "Upozornenia"=>role is "admin" or "workshop" or "department",
         _=>false};
