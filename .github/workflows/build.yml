@@ -1,7 +1,7 @@
 name: Desktop build, test and DEV update
 on:
   push:
-    branches: [main, codex/dashboard-three-status]
+    branches: [main]
   workflow_dispatch:
 permissions:
   contents: read
