@@ -153,6 +153,7 @@ internal sealed partial class MainWindow
     void Dashboard(TableLayoutPanel stack)
     {
 #if !VCK_DEMO
+        AddOperationalIndicators(stack);
         var syncCard=WorkspaceCard();
         Put(syncCard,Heading("Synchronization Engine – spoločná evidencia"));
         var configured=!string.IsNullOrWhiteSpace(syncFolder);

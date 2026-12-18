@@ -1,0 +1,135 @@
+#if !VCK_DEMO
+using Microsoft.Data.Sqlite;
+namespace CckMc.Desktop;
+internal sealed partial class MainWindow
+{
+    sealed record Health(string Name,string Level,string Detail,DateTimeOffset Checked);
+    Health databaseHealth=new("Databáza","NEOVERENÉ","Kontrola ešte neprebehla.",DateTimeOffset.MinValue);
+    Health standardsHealth=new("Etalóny","NEOVERENÉ","Kontrola ešte neprebehla.",DateTimeOffset.MinValue);
+    DateTimeOffset nextHealthCheck;
+    bool healthWorking;
+    string healthDatabase="";
+    static Health CheckDatabaseHealth(string path)
+    {
+        var now=DateTimeOffset.UtcNow;
+        try{
+            if(!File.Exists(path))return new("Databáza","CHYBA","Pracovná databáza chýba.",now);
+            using var db=new SqliteConnection(new SqliteConnectionStringBuilder{DataSource=path,Mode=SqliteOpenMode.ReadOnly,Pooling=false,DefaultTimeout=3}.ToString());
+            db.Open();
+            using var command=db.CreateCommand();command.CommandTimeout=5;command.CommandText="PRAGMA quick_check(1)";
+            if(!Equals(command.ExecuteScalar(),"ok"))return new("Databáza","CHYBA","SQLite kontrola našla chybu. Spustite audit.",now);
+            command.CommandText="SELECT count(*) FROM instrument";
+            var count=Convert.ToInt64(command.ExecuteScalar());
+            return new("Databáza","OK",count+" meradiel • čítanie a SQLite quick_check prešli.",now);
+        }catch(Exception ex){return new("Databáza","CHYBA","Kontrola nedokončená ("+ex.GetType().Name+"). Spustite audit.",now);}
+    }
+    static string SyncHealthLevel(string summary,DateTimeOffset last,bool running,DateTimeOffset now)
+    {
+        if(running)return "PREBIEHA";
+        if(last==DateTimeOffset.MinValue)return "NEOVERENÉ";
+        if(now-last>TimeSpan.FromMinutes(2))return "ZASTARANÉ";
+        return summary.StartsWith("ZHODA POTVRDENÁ",StringComparison.Ordinal)?"OK":
+            summary.StartsWith("CHYBA",StringComparison.Ordinal)?"CHYBA":"ČAKÁ";
+    }
+    async Task RefreshOperationalChecks()
+    {
+        if(testMode||healthWorking||busy||mirrorWorking||mailWorking)return;
+        var path=Database;var shared=syncFolder;
+        if(path==healthDatabase&&DateTimeOffset.UtcNow<nextHealthCheck)return;
+        if(path!=healthDatabase)databaseHealth=new("Databáza","NEOVERENÉ","Databáza sa zmenila, prebieha kontrola.",DateTimeOffset.MinValue);
+        healthWorking=true;
+        try{
+            var results=await Task.Run(()=>{
+                var db=CheckDatabaseHealth(path);
+                Health standards;
+                try{
+                    if(string.IsNullOrWhiteSpace(shared)||!Directory.Exists(shared))
+                        standards=new("Etalóny","ČAKÁ","Spoločné úložisko nie je dostupné.",DateTimeOffset.UtcNow);
+                    else{
+                        var folder=Path.Combine(shared,"Etalony","Revisions");
+                        var count=ResolveStandards(ReadStandardRevisions(folder)).Count;
+                        standards=new("Etalóny",count>0?"OK":"ČAKÁ",count>0?count+" etalónov • revízie načítané bez konfliktu.":"Katalóg je prázdny.",DateTimeOffset.UtcNow);
+                    }
+                }catch(Exception ex){standards=new("Etalóny","CHYBA","Katalóg sa nepodarilo overiť ("+ex.GetType().Name+"). Otvorte Etalóny.",DateTimeOffset.UtcNow);}
+                return (db,standards);
+            });
+            if(!IsDisposed&&Database==path&&syncFolder==shared){
+                databaseHealth=results.db;standardsHealth=results.standards;healthDatabase=path;
+                nextHealthCheck=DateTimeOffset.UtcNow.AddMinutes(1);
+            }
+        }finally{healthWorking=false;}
+    }
+    void AddOperationalIndicators(TableLayoutPanel stack)
+    {
+        var grid=MetricGrid();
+        var labels=new List<(string Name,Label Title,Label Body)>();
+        foreach(var name in new[]{"Databáza","Synchronizácia","Záloha","Etalóny"}){
+            var card=WorkspaceCard();card.Dock=DockStyle.Fill;
+            var title=Heading(name+" • NEOVERENÉ");Put(card,title);
+            var body=Note("Čaká na kontrolu.");Put(card,body);
+            int i=labels.Count;grid.Controls.Add(card,i%2,i/2);
+            labels.Add((name,title,body));
+        }
+        Put(stack,grid);
+        FitDashboardMetrics(grid,260);
+        Health BackupHealth(){
+            var now=DateTimeOffset.UtcNow;
+            try{
+                if(string.IsNullOrWhiteSpace(syncFolder)||!Directory.Exists(syncFolder))return new("Záloha","ČAKÁ","Úložisko nedostupné.",now);
+                var folder=Path.Combine(syncFolder,"Backups");
+                var latest=Directory.Exists(folder)?new DirectoryInfo(folder).EnumerateFiles("VCK-MC-*.db").OrderByDescending(x=>x.LastWriteTimeUtc).FirstOrDefault():null;
+                if(latest==null)return new("Záloha","ČAKÁ","Žiadna lokálne doručená záloha.",now);
+                var age=now.UtcDateTime-latest.LastWriteTimeUtc;
+                return new("Záloha",age.TotalHours>24||age.TotalMinutes< -5?"UPOZORNENIE":"OK",
+                    latest.LastWriteTime.ToString("dd.MM.yyyy HH:mm:ss")+" • lokálne dostupná. Obnoviteľnosť overí audit.",now);
+            }catch(Exception ex){return new("Záloha","CHYBA","Stav nedostupný ("+ex.GetType().Name+").",now);}
+        }
+        void PaintStatus(){
+            if(grid.IsDisposed)return;
+            var now=DateTimeOffset.UtcNow;
+            var rows=new[]{
+                databaseHealth with{Level=databaseHealth.Checked!=DateTimeOffset.MinValue&&now-databaseHealth.Checked>TimeSpan.FromMinutes(2)?"ZASTARANÉ":databaseHealth.Level},
+                new Health("Synchronizácia",SyncHealthLevel(syncSummary,lastSyncCompleted,syncCycleActive,now),syncSummary,lastSyncCompleted),
+                BackupHealth(),standardsHealth with{Level=standardsHealth.Checked!=DateTimeOffset.MinValue&&now-standardsHealth.Checked>TimeSpan.FromMinutes(2)?"ZASTARANÉ":standardsHealth.Level}};
+            for(int i=0;i<rows.Length;i++){
+                var h=rows[i];var target=labels[i];
+                target.Title.Text=h.Name+" • "+h.Level;
+                target.Title.ForeColor=h.Level=="OK"?DesktopThemes.Current.Good:h.Level=="CHYBA"?DesktopThemes.Current.Danger:h.Level=="NEOVERENÉ"?DesktopThemes.Current.Muted:DesktopThemes.Current.Card.GetBrightness()<0.5f?Color.FromArgb(255,201,102):Color.FromArgb(155,87,0);
+                target.Body.Text=h.Detail+(h.Checked==DateTimeOffset.MinValue?"":Environment.NewLine+"Overené "+h.Checked.ToLocalTime().ToString("HH:mm:ss"));
+            }
+        }
+        var timer=new System.Windows.Forms.Timer{Interval=15000};
+        bool active=false;
+        async void Tick(object? sender,EventArgs args){
+            PaintStatus();
+            if(active||grid.IsDisposed)return;active=true;
+            try{await RefreshOperationalChecks();PaintStatus();}
+            catch{if(!grid.IsDisposed)labels[0].Body.Text="Kontrolu sa nepodarilo dokončiť.";}
+            finally{active=false;}
+        }
+        timer.Tick+=Tick;
+        grid.Disposed+=(_,_)=>timer.Dispose();
+        PaintStatus();
+        if(!testMode){timer.Start();Tick(null,EventArgs.Empty);}
+    }
+    static void VerifyOperationalStatus()
+    {
+        var now=DateTimeOffset.UtcNow;
+        var path=Path.Combine(Path.GetTempPath(),"vck-health-"+Guid.NewGuid().ToString("N")+".db");
+        try{
+            using(var db=new SqliteConnection(new SqliteConnectionStringBuilder{DataSource=path,Pooling=false}.ToString())){
+                db.Open();using var c=db.CreateCommand();c.CommandText="CREATE TABLE instrument(id INTEGER PRIMARY KEY); INSERT INTO instrument VALUES(1)";c.ExecuteNonQuery();
+            }
+            if(CheckDatabaseHealth(path).Level!="OK")throw new InvalidOperationException("Healthy database status failed");
+            File.WriteAllText(path,"invalid database");
+            if(CheckDatabaseHealth(path).Level!="CHYBA")throw new InvalidOperationException("Corrupt database status failed");
+        }finally{if(File.Exists(path))File.Delete(path);}
+        if(SyncHealthLevel("ZHODA POTVRDENÁ",now,false,now)!="OK"||
+           SyncHealthLevel("LOKÁLNA KONTROLA OK",now,false,now)=="OK"||
+           SyncHealthLevel("ZHODA POTVRDENÁ",now.AddMinutes(-3),false,now)!="ZASTARANÉ"||
+           SyncHealthLevel("CHYBA",now,false,now)!="CHYBA"||
+           CheckDatabaseHealth(Path.Combine(Path.GetTempPath(),Guid.NewGuid()+".db")).Level!="CHYBA")
+            throw new InvalidOperationException("Operational status regression");
+    }
+}
+#endif
