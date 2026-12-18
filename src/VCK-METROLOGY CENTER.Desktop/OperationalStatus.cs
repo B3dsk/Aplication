@@ -57,7 +57,7 @@ internal sealed partial class MainWindow
             labels.Add((name,title,body));
         }
         Put(stack,grid);
-        FitDashboardMetrics(grid,260);
+        FitDashboardMetrics(grid,260,threeAcross:true);
         Health BackupHealth(){
             var now=DateTimeOffset.UtcNow;
             try{
