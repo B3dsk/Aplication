@@ -18,8 +18,10 @@ internal sealed partial class MainWindow
         a.Assets.All(kv=>b.Assets.TryGetValue(kv.Key,out var value)&&value==kv.Value)&&a.Certificates.SetEquals(b.Certificates);
     static bool SameFullOverview(OverviewData a,OverviewData b)=>SameOverview(a,b)&&!string.IsNullOrEmpty(a.Fingerprint)&&a.Fingerprint==b.Fingerprint;
     static bool FreshReport(WorkstationReport report,DateTimeOffset now)=>report.At>=now.AddMinutes(-3)&&report.At<=now.AddMinutes(1);
-    sealed record WorkstationReadResult(WorkstationReport[] Reports,string[] Issues)
+    sealed class WorkstationReadResult(WorkstationReport[] reports,string[] issues)
     {
+        public WorkstationReport[] Reports { get; }=reports;
+        public string[] Issues { get; }=issues;
         public int Errors=>Issues.Length;
         public void Deconstruct(out WorkstationReport[] reports,out int errors){reports=Reports;errors=Errors;}
     }
