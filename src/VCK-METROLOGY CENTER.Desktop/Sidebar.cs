@@ -255,7 +255,15 @@ internal sealed partial class MainWindow
     }
     void StartSidebarTimer()
     {
-        sidebarTimer.Tick+=(s,e)=>{if(!busy&&!mirrorWorking)RefreshSidebarCounts();};
+        sidebarTimer.Tick+=async(s,e)=>{
+            if(!busy&&!mirrorWorking)RefreshSidebarCounts();
+#if !VCK_DEMO
+            if(!testMode&&IsAdmin&&!string.IsNullOrWhiteSpace(syncFolder)){
+                try{await TryAutoPublish();}
+                catch(Exception ex){backupStatus="Zálohovanie zlyhalo ("+ex.GetType().Name+"). Skontrolujte spoločný priečinok a oprávnenia.";}
+            }
+#endif
+        };
         sidebarTimer.Start();
     }
     void RefreshSidebarCounts()

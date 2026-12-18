@@ -157,12 +157,16 @@ internal sealed partial class MainWindow
         var configured=!string.IsNullOrWhiteSpace(syncFolder);
         var available=configured&&Directory.Exists(syncFolder);
         Put(syncCard,Note(!configured?"● Spoločné úložisko nie je nastavené.":available?"● SharePoint / OneDrive – lokálny priečinok dostupný; doručenie overujú hlásenia PC.":"● Spoločné úložisko nedostupné."));
-        if(available)
-        {
-            var backups=Path.Combine(syncFolder,"Backups");
-            var latest=Directory.Exists(backups)?new DirectoryInfo(backups).GetFiles("VCK-MC-*.db").OrderByDescending(f=>f.LastWriteTimeUtc).FirstOrDefault():null;
-            Put(syncCard,Note(latest==null?"Spoločná záloha zatiaľ nie je dostupná.":"Najnovšia lokálne dostupná záloha: "+latest.LastWriteTime.ToString("dd.MM.yyyy HH:mm:ss")));
+        var backupLabel=Note("");Put(syncCard,backupLabel);
+        void RefreshBackupLabel(){
+            var backups=Path.Combine(syncFolder??"","Backups");
+            var latest=available&&Directory.Exists(backups)?new DirectoryInfo(backups).GetFiles("VCK-MC-*.db").OrderByDescending(f=>f.LastWriteTimeUtc).FirstOrDefault():null;
+            backupLabel.Text=latest==null?"Historická záloha zatiaľ nie je dostupná.":"Historická záloha (nie dátum aktuálnej DB): "+latest.LastWriteTime.ToString("dd.MM.yyyy HH:mm:ss");
         }
+        RefreshBackupLabel();
+        Put(syncCard,Note("Pracovná databáza: "+Path.GetFileName(Path.GetDirectoryName(Database))+" / "+Path.GetFileName(Database)));
+        var backupStateLabel=Note(File.Exists(AutoBackupDisabled)?"Automatické zálohovanie tohto PC je vypnuté.":backupStatus);
+        Put(syncCard,backupStateLabel);
         var syncStatus=Note(liveOverviewStatus);
         Put(syncCard,syncStatus);
         var cloudLabel=Note(currentDbStatus);Put(syncCard,cloudLabel);
@@ -170,6 +174,8 @@ internal sealed partial class MainWindow
         void CheckSnapshot(){
             if(busy||mirrorWorking||mailWorking||testMode)return;
             syncStatus.Text=liveOverviewStatus;cloudLabel.Text=currentDbStatus;
+            backupStateLabel.Text=File.Exists(AutoBackupDisabled)?"Automatické zálohovanie tohto PC je vypnuté.":backupStatus;
+            try{RefreshBackupLabel();}catch{backupLabel.Text="Stav záloh sa nepodarilo načítať.";}
         }
         syncTimer.Tick+=(s,e)=>CheckSnapshot();
         syncCard.Disposed+=(s,e)=>syncTimer.Dispose();

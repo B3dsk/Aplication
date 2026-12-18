@@ -84,7 +84,12 @@ internal sealed partial class MainWindow
             var target=Path.Combine(folder,"VCK-MC.db");
             var result=await Task.Run(()=>CckMc.Program.ImportWorkbook(source,target));
             // Atomic pointer switch only after complete validated import. Never delete or overwrite old DB.
+            if(File.Exists(Database)){
+                var safety=Path.Combine(root,"BeforeRestore");
+                await PublishSharedSnapshot(Database,safety);
+            }
             SaveDataOptions(folder,sharePointLink);switched=true;
+            lastPublishedFingerprint="";nextBackupCheck=DateTimeOffset.MinValue;
             string mirrorStatus;
             try{await Task.Run(()=>LocalRecords.Sync(target,Path.Combine(folder,"Excel")));mirrorStatus="Excelový výstup vytvorený.";}
             catch{mirrorStatus="Excelový výstup čaká na synchronizáciu.";}
@@ -161,7 +166,12 @@ internal sealed partial class MainWindow
                     using(var reader=cmd.ExecuteReader()){if(!reader.Read()||reader.GetString(0)!="ok"||reader.Read())throw new InvalidDataException("SQLite integrity check failed.");}
                     cmd.CommandText="SELECT COUNT(*) FROM instrument";cmd.ExecuteScalar();
                 }
-                SaveDataOptions(folder,sharePointLink);switched=true;
+                if(File.Exists(Database)){
+                var safety=Path.Combine(root,"BeforeRestore");
+                await PublishSharedSnapshot(Database,safety);
+            }
+            SaveDataOptions(folder,sharePointLink);switched=true;
+            lastPublishedFingerprint="";nextBackupCheck=DateTimeOffset.MinValue;
             }finally{if(!switched){try{Directory.Delete(folder,true);}catch(IOException){}catch(UnauthorizedAccessException){}}}
             Navigate("Databáza");return Task.CompletedTask;
         }));
@@ -240,16 +250,17 @@ internal sealed partial class MainWindow
             Navigate("Databáza");
             return Task.CompletedTask;
         }));
-        var autoPublish=new CheckBox{Text="Automatické zálohovanie – hlavný počítač (DEV)",AutoSize=true,Checked=File.Exists(AutoPublishFlag)};
+        var autoPublish=new CheckBox{Text="Automatické zálohovanie tohto PC – kontrola každých 15 minút",AutoSize=true,Checked=!File.Exists(AutoBackupDisabled)};
         Put(stack,autoPublish);
-        autoPublish.CheckedChanged+=(s,e)=>{
+        autoPublish.CheckedChanged+=(_,_)=>{
+            RequireAdmin();
             if(autoPublish.Checked){
-                RequireAdmin();
                 RequireSyncFolder();
-                if(UiLanguage.Message(this,"Zapnite iba na jednom hlavnom počítači. Automatické zálohy nezlučujú zmeny kolegov.","VCK-MC",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes){autoPublish.Checked=false;return;}
-                File.WriteAllText(AutoPublishFlag,RequireSyncFolder());
-            }else if(File.Exists(AutoPublishFlag))File.Delete(AutoPublishFlag);
+                if(File.Exists(AutoBackupDisabled))File.Delete(AutoBackupDisabled);
+                nextBackupCheck=DateTimeOffset.MinValue;
+            }else File.WriteAllText(AutoBackupDisabled,"disabled");
         };
+        Put(stack,Note("Predvolene zapnuté pre administrátora. Pri zmene DB vznikne nová záloha, bez zmeny aspoň raz denne. Každý PC používa jedinečné názvy. Záloha neprepisuje aktuálnu spoločnú DB."));
         Put(stack,Heading("Aktuálna spoločná DB bez hlavného PC (DEV)"));
         Put(stack,Note(currentDbStatus));
         Put(stack,ActionButton(!string.IsNullOrWhiteSpace(syncFolder)&&CurrentDbEnabled(syncFolder)?"Vypnúť aktuálnu DB pre všetky PC":"Zapnúť aktuálnu DB pre všetky PC",ConfigureCurrentDb));
@@ -284,25 +295,30 @@ internal sealed partial class MainWindow
         if(sharedUsers!=null&&File.Exists(policy))return sharedUsers.ReadExchangePolicy(File.ReadAllText(policy));
         return File.Exists(ExchangeFlag)&&string.Equals(File.ReadAllText(ExchangeFlag),ExchangeKey(folder,path),StringComparison.OrdinalIgnoreCase);
     }
+    string AutoBackupDisabled=>Path.Combine(root,"auto-backup-disabled.txt");
+    DateTimeOffset nextBackupCheck=DateTimeOffset.MinValue;
+    DateTimeOffset lastBackupAt=DateTimeOffset.MinValue;
+    string backupStatus="Automatická záloha zatiaľ v tomto spustení nebola potvrdená.";
     string AutoPublishFlag=>Path.Combine(root,"auto-publish-dev.txt");
     string lastPublishedFingerprint="";
     async Task<string> TryAutoPublish()
     {
-        if(testMode||!IsAdmin||busy||mirrorWorking||mailWorking||!File.Exists(AutoPublishFlag)||!File.Exists(Database))return "";
+        if(testMode||!IsAdmin||busy||mirrorWorking||mailWorking||File.Exists(AutoBackupDisabled)||!File.Exists(Database))return "";
+        if(DateTimeOffset.UtcNow<nextBackupCheck)return "";
+        nextBackupCheck=DateTimeOffset.UtcNow.AddMinutes(15);
         var folder=RequireSyncFolder();
-        if(!string.Equals(File.ReadAllText(AutoPublishFlag),folder,StringComparison.OrdinalIgnoreCase))return "Automatické zálohovanie: zmenené úložisko.";
         var source=Database;
         string Fingerprint(){
             var db=new FileInfo(source);var wal=new FileInfo(source+"-wal");
             return source+"|"+db.Length+"|"+db.LastWriteTimeUtc.Ticks+"|"+(wal.Exists?wal.Length+"|"+wal.LastWriteTimeUtc.Ticks:"");
         }
         var fingerprint=Fingerprint();
-        if(fingerprint==lastPublishedFingerprint)return "";
+        if(fingerprint==lastPublishedFingerprint&&lastBackupAt.UtcDateTime.Date==DateTime.UtcNow.Date)return "";
         busy=true;
         try{
             await PublishSharedSnapshot(source,folder);
-            lastPublishedFingerprint=fingerprint;
-            return "Automatická záloha vytvorená: "+DateTime.Now.ToString("HH:mm:ss");
+            lastPublishedFingerprint=fingerprint;lastBackupAt=DateTimeOffset.UtcNow;
+            return backupStatus="Automatická záloha vytvorená na synchronizovanom úložisku: "+DateTime.Now.ToString("dd.MM.yyyy HH:mm:ss");
         }finally{busy=false;}
     }
     static async Task<string> PublishSharedSnapshot(string source,string folder)
@@ -342,7 +358,12 @@ internal sealed partial class MainWindow
                     using(var reader=cmd.ExecuteReader()){if(!reader.Read()||reader.GetString(0)!="ok"||reader.Read())throw new InvalidDataException("SQLite integrity check failed.");}
                     cmd.CommandText="SELECT COUNT(*) FROM instrument";cmd.ExecuteScalar();
                 });
-                SaveDataOptions(folder,sharePointLink);switched=true;
+                if(File.Exists(Database)){
+                var safety=Path.Combine(root,"BeforeRestore");
+                await PublishSharedSnapshot(Database,safety);
+            }
+            SaveDataOptions(folder,sharePointLink);switched=true;
+            lastPublishedFingerprint="";nextBackupCheck=DateTimeOffset.MinValue;
             }finally{busy=false;if(!switched&&Directory.Exists(folder)){try{Directory.Delete(folder,true);}catch(IOException){}catch(UnauthorizedAccessException){}}}
             Navigate(page);
     }
