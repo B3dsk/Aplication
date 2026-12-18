@@ -86,7 +86,7 @@ internal sealed partial class MainWindow
             // Atomic pointer switch only after complete validated import. Never delete or overwrite old DB.
             if(File.Exists(Database)){
                 var safety=Path.Combine(root,"BeforeRestore");
-                await PublishSharedSnapshot(Database,safety);
+                PublishSharedSnapshot(Database,safety).GetAwaiter().GetResult();
             }
             SaveDataOptions(folder,sharePointLink);switched=true;
             lastPublishedFingerprint="";nextBackupCheck=DateTimeOffset.MinValue;
