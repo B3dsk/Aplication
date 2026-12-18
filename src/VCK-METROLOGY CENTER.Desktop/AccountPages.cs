@@ -23,6 +23,7 @@ internal sealed partial class MainWindow
     static string RoleName(string role)=>role switch{"admin"=>"Administrátor","workshop"=>"Dielňa","department"=>"Oddelenie","quality"=>"Manažér kvality",_=>"Neznáma rola"};
     static bool AllowedPage(string role,string target)=>target switch{
         "Dashboard" or "Môj účet" or "Jazyk aplikácie" or "Nastavenia"=>true,
+        "Etalóny"=>role is "admin" or "workshop" or "department" or "quality",
         "Používatelia"=>role is "admin" or "quality",
         "Legislatíva a súlad" or "Security Audit" or "Interná kalibrácia DEV" or "Admin zóna" or "Databáza" or "Nastavenia upozornení" or "Editor menu" or "Editor dashboardu" or "Audit trail" or "Import / Export"=>role=="admin",
         "Príjem / výdaj" or "Oddelenia"=>role is "admin" or "workshop",

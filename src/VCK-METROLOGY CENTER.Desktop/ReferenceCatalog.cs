@@ -64,6 +64,26 @@ internal sealed partial class MainWindow
             File.Move(temp,Path.Combine(target,revision.Revision+".json"));
         }finally{if(File.Exists(temp))File.Delete(temp);}
     }
+    void SharedStandardsReadPage(TableLayoutPanel stack)
+    {
+        if(!AllowedPage(CurrentRole,"Etalóny"))throw new UnauthorizedAccessException();
+        Put(stack,Note("Spoločný katalóg SharePointu • iba na čítanie. Úpravy spravuje administrátor."));
+        Put(stack,ActionButton("Načítať / obnoviť etalóny",()=>{Navigate("Etalóny");return Task.CompletedTask;}));
+        foreach(var item in Standards().OrderBy(x=>x.Id)){
+            var chosen=item;
+            Put(stack,ActionButton(item.Display,()=>{
+                using var f=new EntryDialog("Etalón "+chosen.Id,uiZoom,true);
+                f.ReadField("type","Druh",ReferenceKinds[chosen.Kind]);
+                f.ReadField("serial","Výrobné číslo",chosen.Serial);
+                f.ReadField("lab","Laboratórium",chosen.Lab);
+                f.ReadField("cert","Certifikát",chosen.Certificate);
+                f.ReadField("scope","Rozsah a neistota",chosen.Scope);
+                f.ReadField("approval","Interné schválenie",chosen.Approval);
+                f.ReadField("valid","Termín",chosen.Until.ToString("dd.MM.yyyy"));
+                f.SubmitText("Zavrieť");f.ShowDialog(this);return Task.CompletedTask;
+            }));
+        }
+    }
     void ReferenceCatalog(TableLayoutPanel stack)
     {
         var card=WorkspaceCard();

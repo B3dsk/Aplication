@@ -47,6 +47,7 @@ internal sealed partial class MainWindow
                 case "Dashboard": Dashboard(stack);break;
                 case "Kalibrácie": CalibrationPage(stack);break;
 #if !VCK_DEMO
+                case "Etalóny": SharedStandardsReadPage(stack);break;
                 case "Security Audit": SystemAuditPage(stack);break;
                 case "Interná kalibrácia DEV": ControlledCalibrationPage(stack);break;
                 case "Legislatíva a súlad": CompliancePage(stack);break;
@@ -302,6 +303,9 @@ internal sealed partial class MainWindow
         AddUpdateSettings(stack);
         AddThemeSettings(stack);
         AddLanguageSettings(stack);
+#if !VCK_DEMO
+        if(AllowedPage(CurrentRole,"Etalóny"))Put(stack,SettingsTile("Etalóny","Spoločný katalóg na SharePointe.",("Načítať katalóg","Etalóny")));
+#endif
         if(!IsAdmin)return;
         var notifications=WorkspaceCard();
         Put(notifications,Heading("Upozornenia"));
