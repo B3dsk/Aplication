@@ -11,20 +11,23 @@ internal sealed partial class MainWindow
         Directory.CreateDirectory(archive);
         using var form=new Form{Text="Archív databáz • uchovanie 10 rokov",Width=1000,Height=600,StartPosition=FormStartPosition.CenterParent};
         var list=new ListBox{Dock=DockStyle.Fill,HorizontalScrollbar=true};
-        var files=Directory.EnumerateFiles(archive,"*.db.json",SearchOption.AllDirectories).OrderDescending().ToArray();
+        var files=Directory.EnumerateFiles(archive,"*.db.json",SearchOption.AllDirectories)
+            .Concat(Directory.Exists(Path.Combine(shared,"Archive","Files"))?Directory.EnumerateFiles(Path.Combine(shared,"Archive","Files"),"*.json",SearchOption.AllDirectories):[]).OrderDescending().ToArray();
         foreach(var file in files){
             using var doc=JsonDocument.Parse(File.ReadAllBytes(file));
-            list.Items.Add(doc.RootElement.GetProperty("Created").GetDateTimeOffset().ToLocalTime().ToString("dd.MM.yyyy HH:mm:ss")+" · uchovať do "+doc.RootElement.GetProperty("RetainUntil").GetDateTimeOffset().ToString("dd.MM.yyyy")+" · "+Path.GetFileName(file));
+            list.Items.Add(doc.RootElement.GetProperty("Created").GetDateTimeOffset().ToLocalTime().ToString("dd.MM.yyyy HH:mm:ss")+" · uchovať do "+doc.RootElement.GetProperty("RetainUntil").GetDateTimeOffset().ToString("dd.MM.yyyy")+" · "+(doc.RootElement.TryGetProperty("Original",out var original)?original.GetString():Path.GetFileName(file)));
         }
-        var export=new Button{Text="Overiť a exportovať vybranú archívnu DB",Dock=DockStyle.Bottom,Height=45};
+        var export=new Button{Text="Overiť a exportovať vybranú archívnu položku",Dock=DockStyle.Bottom,Height=45};
         export.Click+=(_,_)=>{
             try{
                 if(list.SelectedIndex<0)throw new InvalidDataException("Vyberte archívnu kópiu.");
                 var manifest=files[list.SelectedIndex];using var doc=JsonDocument.Parse(File.ReadAllBytes(manifest));
-                var db=manifest[..^5];
+                bool database=manifest.EndsWith(".db.json",StringComparison.OrdinalIgnoreCase);
+                var db=database?manifest[..^5]:Path.ChangeExtension(manifest,".data");
                 if(HashFile(db)!=doc.RootElement.GetProperty("Sha256").GetString())throw new InvalidDataException("Kontrolný súčet archívu nesedí.");
-                CheckDatabaseCopy(db);
-                using var save=new SaveFileDialog{Filter="SQLite (*.db)|*.db",DefaultExt="db",AddExtension=true,FileName=Path.GetFileName(db)};
+                if(database)CheckDatabaseCopy(db);
+                var originalName=database?Path.GetFileName(db):Path.GetFileName(doc.RootElement.GetProperty("Original").GetString());
+                using var save=new SaveFileDialog{Filter=database?"SQLite (*.db)|*.db":"Všetky súbory (*.*)|*.*",AddExtension=true,FileName=originalName};
                 if(save.ShowDialog(form)==DialogResult.OK)File.Copy(db,save.FileName,false);
             }catch(Exception ex){UiLanguage.Message(form,ex.Message);}
         };
