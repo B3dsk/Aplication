@@ -5,7 +5,6 @@ internal sealed partial class MainWindow
 {
     sealed record Health(string Name,string Level,string Detail,DateTimeOffset Checked);
     Health databaseHealth=new("Databáza","NEOVERENÉ","Kontrola ešte neprebehla.",DateTimeOffset.MinValue);
-    Health standardsHealth=new("Etalóny","NEOVERENÉ","Kontrola ešte neprebehla.",DateTimeOffset.MinValue);
     DateTimeOffset nextHealthCheck;
     bool healthWorking;
     string healthDatabase="";
@@ -34,27 +33,14 @@ internal sealed partial class MainWindow
     async Task RefreshOperationalChecks()
     {
         if(testMode||healthWorking||busy||mirrorWorking||mailWorking)return;
-        var path=Database;var shared=syncFolder;
+        var path=Database;
         if(path==healthDatabase&&DateTimeOffset.UtcNow<nextHealthCheck)return;
         if(path!=healthDatabase)databaseHealth=new("Databáza","NEOVERENÉ","Databáza sa zmenila, prebieha kontrola.",DateTimeOffset.MinValue);
         healthWorking=true;
         try{
-            var results=await Task.Run(()=>{
-                var db=CheckDatabaseHealth(path);
-                Health standards;
-                try{
-                    if(string.IsNullOrWhiteSpace(shared)||!Directory.Exists(shared))
-                        standards=new("Etalóny","ČAKÁ","Spoločné úložisko nie je dostupné.",DateTimeOffset.UtcNow);
-                    else{
-                        var folder=Path.Combine(shared,"Etalony","Revisions");
-                        var count=ResolveStandards(ReadStandardRevisions(folder)).Count;
-                        standards=new("Etalóny",count>0?"OK":"ČAKÁ",count>0?count+" etalónov • revízie načítané bez konfliktu.":"Katalóg je prázdny.",DateTimeOffset.UtcNow);
-                    }
-                }catch(Exception ex){standards=new("Etalóny","CHYBA","Katalóg sa nepodarilo overiť ("+ex.GetType().Name+"). Otvorte Etalóny.",DateTimeOffset.UtcNow);}
-                return (db,standards);
-            });
-            if(!IsDisposed&&Database==path&&syncFolder==shared){
-                databaseHealth=results.db;standardsHealth=results.standards;healthDatabase=path;
+            var result=await Task.Run(()=>CheckDatabaseHealth(path));
+            if(!IsDisposed&&Database==path){
+                databaseHealth=result;healthDatabase=path;
                 nextHealthCheck=DateTimeOffset.UtcNow.AddMinutes(1);
             }
         }finally{healthWorking=false;}
@@ -63,7 +49,7 @@ internal sealed partial class MainWindow
     {
         var grid=MetricGrid();
         var labels=new List<(string Name,Label Title,Label Body)>();
-        foreach(var name in new[]{"Databáza","Synchronizácia","Záloha","Etalóny"}){
+        foreach(var name in new[]{"Databáza","Synchronizácia","Záloha"}){
             var card=WorkspaceCard();card.Dock=DockStyle.Fill;card.Padding=new Padding(10,8,10,8);
             var title=Heading(name+" • NEOVERENÉ");Put(card,title);
             var body=Note("Čaká na kontrolu.");Put(card,body);
@@ -90,7 +76,7 @@ internal sealed partial class MainWindow
             var rows=new[]{
                 databaseHealth with{Level=databaseHealth.Checked!=DateTimeOffset.MinValue&&now-databaseHealth.Checked>TimeSpan.FromMinutes(2)?"ZASTARANÉ":databaseHealth.Level},
                 new Health("Synchronizácia",SyncHealthLevel(syncSummary,lastSyncCompleted,syncCycleActive,now),syncSummary,lastSyncCompleted),
-                BackupHealth(),standardsHealth with{Level=standardsHealth.Checked!=DateTimeOffset.MinValue&&now-standardsHealth.Checked>TimeSpan.FromMinutes(2)?"ZASTARANÉ":standardsHealth.Level}};
+                BackupHealth()};
             for(int i=0;i<rows.Length;i++){
                 var h=rows[i];var target=labels[i];
                 target.Title.Text=h.Name+" • "+h.Level;
@@ -99,7 +85,7 @@ internal sealed partial class MainWindow
                     "Databáza"=>h.Level=="OK"?h.Detail.Split('•')[0].Trim():"Otvorte podrobnosti.",
                     "Synchronizácia"=>h.Level=="OK"?"Zhoda potvrdená iným PC.":h.Level=="PREBIEHA"?"Prebieha kontrola…":"Čaká na potvrdenie / pozri podrobnosti.",
                     "Záloha"=>h.Detail.Split('•')[0].Trim(),
-                    _=>h.Level=="OK"?h.Detail.Split('•')[0].Trim():"Otvorte Etalóny."
+                    _=>"Otvorte podrobnosti."
                 };
                 target.Body.Text=shortText+(h.Checked==DateTimeOffset.MinValue?"":" · "+h.Checked.ToLocalTime().ToString("HH:mm:ss"));
                 sidebarTips.SetToolTip(target.Title,h.Detail);
