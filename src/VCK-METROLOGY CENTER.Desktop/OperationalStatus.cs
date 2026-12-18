@@ -64,7 +64,7 @@ internal sealed partial class MainWindow
         var grid=MetricGrid();
         var labels=new List<(string Name,Label Title,Label Body)>();
         foreach(var name in new[]{"Databáza","Synchronizácia","Záloha","Etalóny"}){
-            var card=WorkspaceCard();card.Dock=DockStyle.Fill;
+            var card=WorkspaceCard();card.Dock=DockStyle.Fill;card.Padding=new Padding(10,8,10,8);
             var title=Heading(name+" • NEOVERENÉ");Put(card,title);
             var body=Note("Čaká na kontrolu.");Put(card,body);
             int i=labels.Count;grid.Controls.Add(card,i%2,i/2);
@@ -95,7 +95,15 @@ internal sealed partial class MainWindow
                 var h=rows[i];var target=labels[i];
                 target.Title.Text=h.Name+" • "+h.Level;
                 target.Title.ForeColor=h.Level=="OK"?DesktopThemes.Current.Good:h.Level=="CHYBA"?DesktopThemes.Current.Danger:h.Level=="NEOVERENÉ"?DesktopThemes.Current.Muted:DesktopThemes.Current.Card.GetBrightness()<0.5f?Color.FromArgb(255,201,102):Color.FromArgb(155,87,0);
-                target.Body.Text=h.Detail+(h.Checked==DateTimeOffset.MinValue?"":Environment.NewLine+"Overené "+h.Checked.ToLocalTime().ToString("HH:mm:ss"));
+                string shortText=h.Name switch{
+                    "Databáza"=>h.Level=="OK"?h.Detail.Split('•')[0].Trim():"Otvorte podrobnosti.",
+                    "Synchronizácia"=>h.Level=="OK"?"Zhoda potvrdená iným PC.":h.Level=="PREBIEHA"?"Prebieha kontrola…":"Čaká na potvrdenie / pozri podrobnosti.",
+                    "Záloha"=>h.Detail.Split('•')[0].Trim(),
+                    _=>h.Level=="OK"?h.Detail.Split('•')[0].Trim():"Otvorte Etalóny."
+                };
+                target.Body.Text=shortText+(h.Checked==DateTimeOffset.MinValue?"":" · "+h.Checked.ToLocalTime().ToString("HH:mm:ss"));
+                sidebarTips.SetToolTip(target.Title,h.Detail);
+                sidebarTips.SetToolTip(target.Body,h.Detail);
             }
         }
         var timer=new System.Windows.Forms.Timer{Interval=15000};

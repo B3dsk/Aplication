@@ -90,9 +90,11 @@ internal sealed partial class MainWindow
     }
     void ApplyPageTypography(Control control,Font body)
     {
-        if(control is Label pageLabel&&Equals(pageLabel.Tag,"page-heading"))control.Font=MakeFont(BodyPoints(uiZoom)*1.6f,FontStyle.Bold);
-        else if(control is Label label&&label.Tag is string tag&&tag=="heading")control.Font=MakeFont(BodyPoints(uiZoom)*1.15f,FontStyle.Bold);
-        else if(control is Label metric&&metric.Tag is string metricTag&&metricTag=="metric")control.Font=MakeFont(BodyPoints(uiZoom)*1.9f,FontStyle.Bold);
+        float points=BodyPoints(uiZoom)*(page=="Dashboard"?DashboardLayout.Scale/100f:1f);
+        if(page=="Dashboard")body=MakeFont(points);
+        if(control is Label pageLabel&&Equals(pageLabel.Tag,"page-heading"))control.Font=MakeFont(points*(page=="Dashboard"?1.35f:1.6f),FontStyle.Bold);
+        else if(control is Label label&&label.Tag is string tag&&tag=="heading")control.Font=MakeFont(points*1.15f,FontStyle.Bold);
+        else if(control is Label metric&&metric.Tag is string metricTag&&metricTag=="metric")control.Font=MakeFont(points*1.9f,FontStyle.Bold);
         else control.Font=body;
         if(control is DataGridView view)StyleGrid(view,body);
         foreach(Control child in control.Controls)ApplyPageTypography(child,body);
@@ -153,8 +155,9 @@ internal sealed partial class MainWindow
     void Dashboard(TableLayoutPanel stack)
     {
 #if !VCK_DEMO
-        AddOperationalIndicators(stack);
         var syncCard=WorkspaceCard();
+        AddDashboardLayoutControls(stack,syncCard);
+        AddOperationalIndicators(stack);
         Put(syncCard,Heading("Synchronization Engine – spoločná evidencia"));
         var configured=!string.IsNullOrWhiteSpace(syncFolder);
         var available=configured&&Directory.Exists(syncFolder);
