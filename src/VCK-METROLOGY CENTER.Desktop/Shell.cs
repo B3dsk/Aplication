@@ -49,6 +49,7 @@ internal sealed partial class MainWindow
 #if !VCK_DEMO
                 case "Security Audit": SystemAuditPage(stack);break;
                 case "Interná kalibrácia DEV": ControlledCalibrationPage(stack);break;
+                case "Legislatíva a súlad": CompliancePage(stack);break;
                 case "Externé kalibrácie": ExternalCalibrationPage(stack);break;
                 case "Príjem / výdaj": ReceiptPage(stack);break;
                 case "Certifikáty": CertificatePage(stack);break;

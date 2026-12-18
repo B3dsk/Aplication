@@ -310,6 +310,7 @@ internal sealed partial class MainWindow
 #if !VCK_DEMO
         Put(stack,SettingsTile("Bezpečnosť a diagnostika","Lokálny audit iba na čítanie, kontrola integrity a export reportu.",("Security & System Audit Center","Security Audit")));
         if(CanReviewCalibration())Put(stack,SettingsTile("Interná kalibrácia (DEV)","Odborný náhľad – posuvné meradlá a mikrometre.",("Calibration Engine","Interná kalibrácia DEV")));
+        Put(stack,SettingsTile("Legislatíva a súlad","Register požiadaviek a dôkazov.",("Otvoriť register","Legislatíva a súlad")));
 #endif
         Put(stack,SettingsTile("Používateľské rozhranie","Nastavenie navigácie a úvodnej obrazovky.",("Viditeľnosť bočného menu","Editor menu"),("Editor dashboardu","Editor dashboardu")));
         Put(stack,SettingsTile("Údaje a údržba","Databáza, import, export a záznamy zmien.",("Databáza a reset","Databáza"),("Import / Export","Import / Export"),("Audit trail","Audit trail")));
