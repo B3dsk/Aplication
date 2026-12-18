@@ -168,7 +168,7 @@ internal sealed partial class MainWindow
                 }
                 if(File.Exists(Database)){
                 var safety=Path.Combine(root,"BeforeRestore");
-                await PublishSharedSnapshot(Database,safety);
+                PublishSharedSnapshot(Database,safety).GetAwaiter().GetResult();
             }
             SaveDataOptions(folder,sharePointLink);switched=true;
             lastPublishedFingerprint="";nextBackupCheck=DateTimeOffset.MinValue;
