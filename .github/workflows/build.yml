@@ -1,7 +1,7 @@
 name: Desktop build, test and DEV update
 on:
   push:
-    branches: [main]
+    branches: [main, codex/fix-workstation-report-diagnostics]
   workflow_dispatch:
 permissions:
   contents: read
