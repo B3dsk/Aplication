@@ -240,7 +240,7 @@ internal sealed partial class MainWindow
         var profile=MenuFor(CurrentRole);
         foreach(var (key,b) in navButtons)
         {
-            bool selected=key==page||(key=="Admin zóna"&&page is "Editor menu" or "Editor dashboardu" or "Databáza" or "Audit trail" or "Import / Export" or "Interná kalibrácia DEV");
+            bool selected=key==page||(key=="Admin zóna"&&page is "Editor menu" or "Editor dashboardu" or "Databáza" or "Audit trail" or "Import / Export" or "Interná kalibrácia DEV" or "Legislatíva a súlad");
             selected=selected||(key=="Nastavenia"&&page=="Nastavenia upozornení");
             b.BackColor=selected?DesktopThemes.Current.Accent:NavigationBase;
             b.ForeColor=selected||DesktopThemes.IsClassic?Color.White:DesktopThemes.Current.Text;
