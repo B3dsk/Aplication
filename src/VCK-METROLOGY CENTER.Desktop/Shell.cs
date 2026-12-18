@@ -167,13 +167,13 @@ internal sealed partial class MainWindow
         Put(syncCard,Note("Pracovná databáza: "+Path.GetFileName(Path.GetDirectoryName(Database))+" / "+Path.GetFileName(Database)));
         var backupStateLabel=Note(File.Exists(AutoBackupDisabled)?"Automatické zálohovanie tohto PC je vypnuté.":backupStatus);
         Put(syncCard,backupStateLabel);
-        var syncStatus=Note(liveOverviewStatus);
+        var syncStatus=Note(syncSummary);
         Put(syncCard,syncStatus);
         var cloudLabel=Note(currentDbStatus);Put(syncCard,cloudLabel);
         var syncTimer=new System.Windows.Forms.Timer{Interval=15000};
         void CheckSnapshot(){
             if(busy||mirrorWorking||mailWorking||testMode)return;
-            syncStatus.Text=liveOverviewStatus;cloudLabel.Text=currentDbStatus;
+            syncStatus.Text=syncSummary;cloudLabel.Text=currentDbStatus;
             backupStateLabel.Text=File.Exists(AutoBackupDisabled)?"Automatické zálohovanie tohto PC je vypnuté.":backupStatus;
             try{RefreshBackupLabel();}catch{backupLabel.Text="Stav záloh sa nepodarilo načítať.";}
         }
@@ -184,6 +184,7 @@ internal sealed partial class MainWindow
         Put(syncCard,Note("Prehľad načítaný: "+DateTime.Now.ToString("dd.MM.yyyy HH:mm:ss")));
         var syncActions=new FlowLayoutPanel{AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,WrapContents=true};
         syncActions.Controls.Add(ActionButton("Obnoviť údaje",RefreshSharedNow));
+        if(!testMode)syncActions.Controls.Add(ActionButton("Stav synchronizácie",ShowSyncDiagnostics));
         if(IsAdmin&&!testMode){syncActions.Controls.Add(ActionButton("Podrobnosti synchronizácie",ShowSyncDiagnostics));syncActions.Controls.Add(ActionButton("Prevziať aktuálnu východiskovú DB",ChooseCurrentBaseline));syncActions.Controls.Add(ActionButton("Porovnať aktuálne PC",CompareLiveWorkstations));syncActions.Controls.Add(ActionButton("Porovnať historickú zálohu",CompareSharedOverview));}
         if(IsAdmin)syncActions.Controls.Add(ActionButton("Správa synchronizácie",()=>{Navigate("Databáza");return Task.CompletedTask;}));
         Put(syncCard,syncActions);

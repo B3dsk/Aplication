@@ -162,6 +162,7 @@ internal sealed partial class MainWindow : Form
         tools.Controls.Add(bar,0,0);tools.Controls.Add(filters,0,1);
         content.Controls.Add(grid);content.Controls.Add(empty);
         footer.Controls.Add(state);
+        footer.Controls.Add(syncIndicator);
         layout.Controls.Add(header,0,0);layout.Controls.Add(tools,0,1);layout.Controls.Add(content,0,2);layout.Controls.Add(footer,0,3);
         BuildShell();
 #if VCK_DEMO
@@ -193,12 +194,12 @@ internal sealed partial class MainWindow : Form
                 try{PromptSharedSetup();}
                 catch(Exception error){UiLanguage.Message(this,"Nastavenie účtov: "+error.Message);}
                 StartAccountChecks();
-                if(CanOpen("Meradlá")&&!string.IsNullOrWhiteSpace(syncFolder)){
+                if(!string.IsNullOrWhiteSpace(syncFolder)){
                     state.Text="Úvodná synchronizácia spoločnej evidencie...";
                     await RunSyncCycle();
                 }
             }catch(Exception ex){if(!IsDisposed)state.Text="Úvodná synchronizácia: "+ex.Message;}
-            finally{if(!IsDisposed&&CanOpen("Meradlá"))StartMirrorTimer();}
+            finally{if(!IsDisposed)StartMirrorTimer();}
         };
 #endif
         grid.ColumnHeadersDefaultCellStyle.BackColor=Navy;

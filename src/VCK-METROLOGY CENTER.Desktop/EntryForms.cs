@@ -7,6 +7,26 @@ internal sealed partial class MainWindow
 {
     readonly System.Windows.Forms.Timer mirrorTimer=new(){Interval=SyncIntervalMs};
     bool mirrorWorking;
+    bool syncCycleActive;
+    readonly Label syncIndicator=new(){Dock=DockStyle.Bottom,AutoSize=true,Text="Synchronizácia – čaká na prvú kontrolu.",Padding=new Padding(0,4,0,0)};
+    string syncSummary="Čaká na prvú kontrolu.";
+    DateTimeOffset lastSyncCompleted;
+    string sharedViewsStamp="";
+    void RefreshSharedViews()
+    {
+        if(string.IsNullOrWhiteSpace(syncFolder)||!Directory.Exists(syncFolder))return;
+        var folders=new[]{Path.Combine(syncFolder,"Etalony","Revisions")};
+        var stamp=string.Join("|",folders.Where(Directory.Exists).SelectMany(f=>Directory.EnumerateFiles(f,"*.json",SearchOption.AllDirectories))
+            .Order(StringComparer.Ordinal).Select(f=>{var i=new FileInfo(f);return i.FullName+":"+i.Length+":"+i.LastWriteTimeUtc.Ticks;}));
+        bool changed=stamp!=sharedViewsStamp;sharedViewsStamp=stamp;
+        if(changed&&page is "Etalóny" or "Interná kalibrácia DEV")Navigate(page);
+    }
+    void UpdateSyncIndicator(string text,bool issue=false)
+    {
+        syncSummary=text;
+        if(!syncIndicator.IsDisposed){syncIndicator.Text="Synchronizácia • "+text;syncIndicator.ForeColor=issue?DesktopThemes.Current.Danger:DesktopThemes.Current.Text;}
+    }
+
     string syncDiagnostics="Synchronizačný cyklus zatiaľ neprebehol.";
     DateTime nextCertificateScanUtc=DateTime.MinValue;
     readonly Dictionary<string,string> certificateScanCache=new(StringComparer.OrdinalIgnoreCase);
@@ -28,9 +48,18 @@ internal sealed partial class MainWindow
         mirrorTimer.Stop();
         nextCertificateScanUtc=DateTime.MinValue;
         try{await RunSyncCycle();if(!IsDisposed){var report=state.Text;Navigate("Dashboard");RefreshSidebarCounts();state.Text=report;}}
-        finally{if(!IsDisposed&&!Disposing&&CanOpen("Meradlá"))mirrorTimer.Start();}
+        finally{if(!IsDisposed&&!Disposing)mirrorTimer.Start();}
     }
     async Task RunSyncCycle()
+    {
+        if(syncCycleActive)return;
+        syncCycleActive=true;
+        UpdateSyncIndicator("Prebieha kontrola…");
+        try{await RunSyncCycleCore();}
+        catch(Exception ex){UpdateSyncIndicator("CHYBA – "+ex.GetType().Name+". Otvorte podrobnosti.",true);throw;}
+        finally{syncCycleActive=false;}
+    }
+    async Task RunSyncCycleCore()
     {
         var path=Database;
         var messages=new List<string>();
@@ -98,21 +127,26 @@ internal sealed partial class MainWindow
             try{var status=await TryAutoPublish();if(status.Length>0)messages.Add(status);}
             catch(Exception ex){messages.Add("Záloha: "+ex.Message);}
         }
-        if(CanWrite&&Ready()&&File.Exists(path)&&!string.IsNullOrWhiteSpace(syncFolder)){
+        if(Ready()&&File.Exists(path)&&!string.IsNullOrWhiteSpace(syncFolder)){
             if(!extended)liveOverviewStatus="Rozšírená výmena je vypnutá alebo nedostupná. Zhoda PC neoverená.";
             else{
                 busy=true;
-                try{var folder=RequireSyncFolder();if(await CurrentDatabaseCycle(folder,true,problems)){path=Database;if(!IsDisposed)Navigate(page);}if(CurrentDbEnabled(folder)&&!currentDbStatus.Contains("zhodná revízia")&&!currentDbStatus.Contains("načítaná revízia")&&!currentDbStatus.StartsWith("Synchronization Engine:"))problems++;liveOverviewStatus=await Task.Run(()=>PublishLiveOverview(path,folder,problems));}
+                try{var folder=RequireSyncFolder();if(CanWrite&&await CurrentDatabaseCycle(folder,true,problems)){path=Database;if(!IsDisposed)Navigate(page);}if(CanWrite&&CurrentDbEnabled(folder)&&!currentDbStatus.Contains("zhodná revízia")&&!currentDbStatus.Contains("načítaná revízia")&&!currentDbStatus.StartsWith("Synchronization Engine:"))problems++;liveOverviewStatus=await Task.Run(()=>PublishLiveOverview(path,folder,problems));}
                 catch(Exception ex){problems++;currentDbStatus="Aktuálna DB: "+ex.Message;liveOverviewStatus="Kontrola PC nedokončená.";messages.Add(currentDbStatus);}
                 finally{busy=false;}
             }
         }
+        if(Ready())try{RefreshSharedViews();}catch(Exception ex){problems++;messages.Add("Katalóg: "+ex.Message);}
+        lastSyncCompleted=DateTimeOffset.UtcNow;
+        if(string.IsNullOrWhiteSpace(syncFolder))UpdateSyncIndicator("NENASTAVENÉ – chýba spoločné úložisko.",true);
+        else if(problems>0)UpdateSyncIndicator("CHYBA / KONFLIKT – "+problems+" • "+DateTime.Now.ToString("HH:mm:ss"),true);
+        else if(!extended)UpdateSyncIndicator("VÝMENA VYPNUTÁ – skontrolujte nastavenia správcu.",true);
+        else UpdateSyncIndicator(liveOverviewStatus);
         syncDiagnostics=$"Posledný dokončený cyklus: {DateTime.Now:dd.MM.yyyy HH:mm:ss}\r\nLokálne problémy: {problems}\r\n{currentDbStatus}\r\n{liveOverviewStatus}\r\n\r\n"+string.Join("\r\n",details.Concat(messages).Distinct());
         if(!IsDisposed){RefreshSidebarCounts();if(messages.Count>0)state.Text=string.Join("  •  ",messages);else state.Text="Lokálna kontrola "+DateTime.Now.ToString("HH:mm:ss")+" • "+currentDbStatus; }
     }
     Task ShowSyncDiagnostics()
     {
-        RequireAdmin();
         using var form=new Form{Text="Synchronization Engine – diagnostika",Width=900,Height=550,StartPosition=FormStartPosition.CenterParent,MinimizeBox=false};
         var report=new TextBox{Multiline=true,ReadOnly=true,ScrollBars=ScrollBars.Both,WordWrap=true,Dock=DockStyle.Fill,Text=syncDiagnostics};
         var close=new Button{Text="Zavrieť",Dock=DockStyle.Bottom,Height=40,DialogResult=DialogResult.OK};
@@ -126,6 +160,10 @@ internal sealed partial class MainWindow
             try{LocalRecords.Sync(Database,Mirror);return "Záznam uložený a Excel aktualizovaný.";}
             catch{return "Záznam uložený. Excel čaká na automatické obnovenie.";}
         });
+        if(!testMode&&!string.IsNullOrWhiteSpace(syncFolder)){
+            try{await RunSyncCycle();}
+            catch{UpdateSyncIndicator("Záznam uložený lokálne. Odoslanie čaká na ďalší pokus.",true);}
+        }
     }
     sealed class EntryDialog : Form
     {

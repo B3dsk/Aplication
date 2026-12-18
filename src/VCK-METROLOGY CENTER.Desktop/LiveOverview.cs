@@ -4,7 +4,7 @@ internal sealed partial class MainWindow
 {
     readonly string reportSession=Guid.NewGuid().ToString("N");
     string liveOverviewStatus="Aktuálne PC: zatiaľ bez doručených hlásení.";
-    sealed record WorkstationReport(string Id,DateTimeOffset At,long Build,int Problems,OverviewData Overview,string? Session=null,string? DisplayVersion=null,string? DisplayBuild=null);
+    sealed record WorkstationReport(string Id,DateTimeOffset At,long Build,int Problems,OverviewData Overview,string? Session=null,string? DisplayVersion=null,string? DisplayBuild=null,string? DataScope=null);
     string WorkstationId()
     {
         var path=Path.Combine(root,"workstation-id.txt");
@@ -36,16 +36,23 @@ internal sealed partial class MainWindow
         }
         return (list.ToArray(),errors);
     }
+    static string SyncDataScope(string role,string department)=>role is "admin" or "workshop"?"full":role=="department"?"department:"+department.Trim().ToUpperInvariant():"role:"+role;
+    string WorkstationDataScope=>SyncDataScope(CurrentRole,currentUser.Department);
     string PublishLiveOverview(string path,string shared,int problems)
     {
         var id=WorkstationId();var folder=WorkstationFolder(shared);Directory.CreateDirectory(folder);
         var local=ReadOverview(path);var now=DateTimeOffset.UtcNow;
-        AtomicText(Path.Combine(folder,id+".json"),JsonSerializer.Serialize(new WorkstationReport(id,now,DesktopUpdates.Installed,problems,local,reportSession,StartupBrand.Version,DesktopUpdates.DisplayBuild)));
+        AtomicText(Path.Combine(folder,id+".json"),JsonSerializer.Serialize(new WorkstationReport(id,now,DesktopUpdates.Installed,problems,local,reportSession,StartupBrand.Version,DesktopUpdates.DisplayBuild,WorkstationDataScope)));
         var (reports,errors)=ReadWorkstations(folder,id);
         var fresh=reports.Where(x=>FreshReport(x,now)).ToArray();
-        int mismatches=fresh.Count(x=>!SameFullOverview(local,x.Overview)||x.Problems>0);
-        return $"PC {id[..8]} • posledná kontrola {DateTime.Now:HH:mm:ss} • aktuálne hlásenia iných PC: {fresh.Length}, rozdiely/chyby: {mismatches}, staré hlásenia: {reports.Length-fresh.Length}, chyby čítania: {errors}, lokálne problémy: {problems}. "+
-            (fresh.Length==0?"Zhoda neoverená.":mismatches+errors+problems>0||reports.Length!=fresh.Length?"Zhoda nepotvrdená.":"Kontrolované dáta zodpovedajú doručeným hláseniam OneDrive.");
+        var comparable=fresh.Where(x=>(x.DataScope??"full")==WorkstationDataScope).ToArray();
+        int mismatches=comparable.Count(x=>!SameFullOverview(local,x.Overview)||x.Problems>0);
+        var stamp=DateTime.Now.ToString("HH:mm:ss");
+        if(errors+problems>0)return $"CHYBA • {stamp} • lokálne {problems}, nečitateľné hlásenia {errors}. Otvorte podrobnosti.";
+        if(mismatches>0)return $"ČAKÁ NA ZHODU / KONFLIKT • {stamp} • rozdielne aktívne PC {mismatches}.";
+        if(comparable.Length==0)return $"LOKÁLNA KONTROLA OK • {stamp} • čaká na potvrdenie PC s rovnakým rozsahom dát. Aktívne PC {fresh.Length}, neaktívne {reports.Length-fresh.Length}.";
+        return $"ZHODA POTVRDENÁ • {stamp} • zhodné aktívne PC {comparable.Length}, ostatné rozsahy {fresh.Length-comparable.Length}, neaktívne {reports.Length-fresh.Length}. Podľa doručených hlásení OneDrive.";
+
     }
     async Task CompareLiveWorkstations()
     {
@@ -74,6 +81,12 @@ internal sealed partial class MainWindow
     }
     static void VerifyLiveOverview()
     {
+        if(SyncDataScope("admin","")!=SyncDataScope("workshop","")||
+           SyncDataScope("department","A")==SyncDataScope("admin","")||
+           SyncDataScope("department","A")==SyncDataScope("department","B")||
+           SyncDataScope("department"," a ")!=SyncDataScope("department","A"))
+            throw new InvalidOperationException("Synchronization scope regression");
+
         var a=new OverviewData(new(){{"A","valid"}},new(){"cert-A"});
         var b=new OverviewData(new(){{"B","valid"}},new(){"cert-A"});
         var now=DateTimeOffset.UtcNow;
