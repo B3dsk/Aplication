@@ -142,6 +142,13 @@ internal sealed partial class MainWindow
                 case "Dashboard": R(3,3,7,7);R(14,3,7,7);R(3,14,7,7);R(14,14,7,7);break;
                 case "Upozornenia": g.DrawArc(p,6,3,12,16,180,180);L(6,11,4,18);L(18,11,20,18);L(4,18,20,18);L(10,21,14,21);break;
                 case "Meradlá": R(2,7,20,10);for(int i=5;i<22;i+=4)L(i,7,i,i%8==5?13:10);break;
+                case "Etalóny":
+                    // Variant C: two precision gauge blocks above a graduated ruler.
+                    R(2,18,20,4);
+                    L(7,22,7,20);L(12,22,12,19.5f);L(17,22,17,20);
+                    R(4,9,5,7);L(4,9,6,7);L(6,7,11,7);L(11,7,11,14);L(11,14,9,16);L(9,9,11,7);
+                    R(14,4,5,12);L(14,4,16,2);L(16,2,21,2);L(21,2,21,14);L(21,14,19,16);L(19,4,21,2);
+                    break;
                 case "Kalibrácie": g.DrawArc(p,3,4,18,18,180,180);L(3,13,3,20);L(21,13,21,20);L(3,20,21,20);L(12,15,17,8);E(10,13,4,4);break;
                 case "Externé kalibrácie": R(2,5,12,12);R(14,9,7,8);E(5,16,5,5);E(16,16,5,5);break;
                 case "Certifikáty": R(5,2,14,19);L(8,6,16,6);L(8,10,16,10);E(10,13,5,5);break;
