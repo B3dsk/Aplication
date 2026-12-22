@@ -248,6 +248,26 @@ internal static class CertificateMatcher
         page.AddText("Calibration date: 2020-06-09",12,new UglyToad.PdfPig.Core.PdfPoint(50,675),font);
         var extracted=M(Extract("test.pdf",builder.Build(),CancellationToken.None));
         if(!extracted.Automatic||extracted.Dates?.Date!=new DateOnly(2020,6,9))throw new Exception("PDF extraction/matching failed");
+        // Recreate the two-page Atlas Copco layout: reference data on page one, signed test footer on page two.
+        var atlasBuilder=new UglyToad.PdfPig.Writer.PdfDocumentBuilder();
+        var atlasFont=atlasBuilder.AddStandard14Font(UglyToad.PdfPig.Fonts.Standard14Fonts.Standard14Font.Helvetica);
+        var atlasFirst=atlasBuilder.AddPage(UglyToad.PdfPig.Content.PageSize.A4);
+        atlasFirst.AddText("Test Certificate",12,new UglyToad.PdfPig.Core.PdfPoint(50,760),atlasFont);
+        atlasFirst.AddText("Certificate nr X12345",12,new UglyToad.PdfPig.Core.PdfPoint(50,735),atlasFont);
+        atlasFirst.AddText("Test object: Power tool",12,new UglyToad.PdfPig.Core.PdfPoint(50,700),atlasFont);
+        atlasFirst.AddText("Serial number: SN-123",12,new UglyToad.PdfPig.Core.PdfPoint(50,675),atlasFont);
+        atlasFirst.AddText("Reference Equipment",12,new UglyToad.PdfPig.Core.PdfPoint(50,600),atlasFont);
+        atlasFirst.AddText("Serial number: SN-1234",12,new UglyToad.PdfPig.Core.PdfPoint(50,575),atlasFont);
+        atlasFirst.AddText("Date of test: 2024-08-02",12,new UglyToad.PdfPig.Core.PdfPoint(50,550),atlasFont);
+        var atlasSecond=atlasBuilder.AddPage(UglyToad.PdfPig.Content.PageSize.A4);
+        atlasSecond.AddText("This document certifies that the tool has been tested",12,new UglyToad.PdfPig.Core.PdfPoint(50,220),atlasFont);
+        atlasSecond.AddText("and fully conforms to the test requirements.",12,new UglyToad.PdfPig.Core.PdfPoint(50,200),atlasFont);
+        atlasSecond.AddText("Date of test:",12,new UglyToad.PdfPig.Core.PdfPoint(310,125),atlasFont);
+        atlasSecond.AddText("2025-10-28",12,new UglyToad.PdfPig.Core.PdfPoint(440,125),atlasFont);
+        atlasSecond.AddText("Responsible person:",12,new UglyToad.PdfPig.Core.PdfPoint(310,100),atlasFont);
+        var atlas=M(Extract("atlas.pdf",atlasBuilder.Build(),CancellationToken.None));
+        if(!atlas.Automatic||atlas.Asset!="A-1"||atlas.CertificateNumber!="X12345"||atlas.Dates?.Date!=new DateOnly(2025,10,28))
+            throw new Exception("Atlas Copco two-page PDF extraction failed");
     }
 }
 
