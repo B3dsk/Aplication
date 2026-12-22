@@ -106,7 +106,7 @@ internal sealed partial class MainWindow
         var messages=new List<string>();
         var details=new List<string>();
         void Stage(string name,LocalRecords.ExchangeResult r)=>details.Add($"{name}: prijaté {r.Imported}, konflikty/čakajúce väzby {r.Conflicts}, chyby {r.Errors}.");
-        bool extended=false;int problems=0;
+        bool extended=false;int problems=0;currentDbReviewCount=0;
         bool Ready()=>!IsDisposed&&!Disposing&&Enabled&&!busy&&!mailWorking&&Database==path;
         if(!string.IsNullOrWhiteSpace(syncFolder)){
             busy=true;
@@ -172,7 +172,7 @@ internal sealed partial class MainWindow
             if(!extended)liveOverviewStatus="Rozšírená výmena je vypnutá alebo nedostupná. Zhoda PC neoverená.";
             else{
                 busy=true;
-                try{var folder=RequireSyncFolder();if(CanWrite&&await CurrentDatabaseCycle(folder,true,problems)){path=Database;if(!IsDisposed)Navigate(page);}if(CanWrite&&CurrentDbEnabled(folder)&&!currentDbStatus.Contains("zhodná revízia")&&!currentDbStatus.Contains("načítaná revízia")&&!currentDbStatus.Contains("publikovaná nová revízia")&&!currentDbStatus.StartsWith("Synchronization Engine:"))problems++;liveOverviewStatus=await Task.Run(()=>PublishLiveOverview(path,folder,problems));}
+                try{var folder=RequireSyncFolder();if(CanWrite&&await CurrentDatabaseCycle(folder,true,problems)){path=Database;if(!IsDisposed)Navigate(page);}if(CanWrite&&CurrentDbEnabled(folder)&&currentDbReviewCount==0&&!currentDbStatus.Contains("zhodná revízia")&&!currentDbStatus.Contains("načítaná revízia")&&!currentDbStatus.Contains("publikovaná nová revízia")&&!currentDbStatus.StartsWith("Synchronization Engine:"))problems++;liveOverviewStatus=await Task.Run(()=>PublishLiveOverview(path,folder,problems,currentDbReviewCount));}
                 catch(Exception ex){problems++;currentDbStatus="Aktuálna DB: "+ex.Message;liveOverviewStatus="Kontrola PC nedokončená.";messages.Add(currentDbStatus);}
                 finally{busy=false;}
             }
@@ -182,16 +182,21 @@ internal sealed partial class MainWindow
         if(string.IsNullOrWhiteSpace(syncFolder))UpdateSyncIndicator("NENASTAVENÉ – chýba spoločné úložisko.",true);
         else if(problems>0)UpdateSyncIndicator("CHYBA / KONFLIKT – "+problems+" • "+DateTime.Now.ToString("HH:mm:ss"),true);
         else if(!extended)UpdateSyncIndicator("VÝMENA VYPNUTÁ – skontrolujte nastavenia správcu.",true);
-        else UpdateSyncIndicator(liveOverviewStatus);
-        syncDiagnostics=$"Posledný dokončený cyklus: {DateTime.Now:dd.MM.yyyy HH:mm:ss}\r\nLokálne problémy: {problems}\r\n{currentDbStatus}\r\n{liveOverviewStatus}\r\n"+(string.IsNullOrWhiteSpace(currentDbDetails)?"":"\r\n"+currentDbDetails+"\r\n")+(liveOverviewIssues.Length>0?"\r\nHlásenia PC – názov súboru a príčina (súbory zostali zachované):\r\n"+string.Join("\r\n",liveOverviewIssues.Take(20))+"\r\n":"")+(liveOverviewCopies.Length>0?"\r\nZachované kópie hlásení OneDrive (nezapočítané do zhody): "+liveOverviewCopies.Length+"\r\n"+string.Join("\r\n",liveOverviewCopies.Take(20))+"\r\n":"")+"\r\n"+string.Join("\r\n",details.Concat(messages).Distinct());
+        else UpdateSyncIndicator(liveOverviewStatus,liveOverviewStatus.StartsWith("CHYBA",StringComparison.Ordinal));
+        syncDiagnostics=$"Posledný dokončený cyklus: {DateTime.Now:dd.MM.yyyy HH:mm:ss}\r\nLokálne problémy výmeny / technické chyby: {problems}\r\nNevyriešené súbežné revízie: {currentDbReviewCount}\r\n{currentDbStatus}\r\n{liveOverviewStatus}\r\n"+(string.IsNullOrWhiteSpace(currentDbDetails)?"":"\r\n"+currentDbDetails+"\r\n")+(liveOverviewIssues.Length>0?"\r\nHlásenia PC – názov súboru a príčina (súbory zostali zachované):\r\n"+string.Join("\r\n",liveOverviewIssues.Take(20))+"\r\n":"")+(liveOverviewCopies.Length>0?"\r\nZachované kópie hlásení OneDrive (nezapočítané do zhody): "+liveOverviewCopies.Length+"\r\n"+string.Join("\r\n",liveOverviewCopies.Take(20))+"\r\n":"")+"\r\n"+string.Join("\r\n",details.Concat(messages).Distinct());
         if(!IsDisposed){RefreshSidebarCounts();if(messages.Count>0)state.Text=string.Join("  •  ",messages);else state.Text="Lokálna kontrola "+DateTime.Now.ToString("HH:mm:ss")+" • "+currentDbStatus; }
     }
     Task ShowSyncDiagnostics()
     {
-        using var form=new Form{Text="Synchronization Engine – diagnostika",Width=900,Height=550,StartPosition=FormStartPosition.CenterParent,MinimizeBox=false};
+        var area=Screen.FromControl(this).WorkingArea;
+        using var form=new Form{Text="Synchronization Engine – diagnostika",Width=Math.Min(1100,area.Width-40),Height=Math.Min(760,area.Height-40),MinimumSize=new Size(Math.Min(640,area.Width-40),Math.Min(420,area.Height-40)),StartPosition=FormStartPosition.CenterParent,MinimizeBox=false};
         var report=new TextBox{Multiline=true,ReadOnly=true,ScrollBars=ScrollBars.Both,WordWrap=true,Dock=DockStyle.Fill,Text=syncDiagnostics};
-        var close=new Button{Text="Zavrieť",Dock=DockStyle.Bottom,Height=40,DialogResult=DialogResult.OK};
-        form.Controls.Add(report);form.Controls.Add(close);form.AcceptButton=close;form.ShowDialog(this);return Task.CompletedTask;
+        var actions=new FlowLayoutPanel{Dock=DockStyle.Bottom,AutoSize=true,FlowDirection=FlowDirection.RightToLeft,Padding=new Padding(8)};
+        var close=new Button{Text="Zavrieť",AutoSize=true,DialogResult=DialogResult.OK};
+        var copy=new Button{Text="Kopírovať celé hlásenie",AutoSize=true};
+        copy.Click+=(_,_)=>{try{Clipboard.SetText(report.Text);}catch(Exception ex){UiLanguage.Message(form,"Kopírovanie sa nepodarilo: "+ex.Message);}};
+        actions.Controls.AddRange([close,copy]);form.Controls.Add(report);form.Controls.Add(actions);
+        form.AcceptButton=close;form.ShowDialog(this);return Task.CompletedTask;
     }
     async Task AfterWrite(Action write)
     {

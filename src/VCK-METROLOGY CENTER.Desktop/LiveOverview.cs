@@ -63,11 +63,11 @@ internal sealed partial class MainWindow
     }
     static string SyncDataScope(string role,string department)=>role is "admin" or "workshop"?"full":role=="department"?"department:"+department.Trim().ToUpperInvariant():"role:"+role;
     string WorkstationDataScope=>SyncDataScope(CurrentRole,currentUser.Department);
-    string PublishLiveOverview(string path,string shared,int problems)
+    string PublishLiveOverview(string path,string shared,int problems,int reviewCount=0)
     {
         var id=WorkstationId();var folder=WorkstationFolder(shared);Directory.CreateDirectory(folder);
         var local=ReadOverview(path);var now=DateTimeOffset.UtcNow;
-        AtomicText(Path.Combine(folder,id+".json"),JsonSerializer.Serialize(new WorkstationReport(id,now,DesktopUpdates.Installed,problems,local,reportSession,StartupBrand.Version,DesktopUpdates.DisplayBuild,WorkstationDataScope)));
+        AtomicText(Path.Combine(folder,id+".json"),JsonSerializer.Serialize(new WorkstationReport(id,now,DesktopUpdates.Installed,problems+(reviewCount>0?1:0),local,reportSession,StartupBrand.Version,DesktopUpdates.DisplayBuild,WorkstationDataScope)));
         var result=ReadWorkstations(folder,id);var (reports,errors)=result;
         liveOverviewIssues=result.Issues;
         liveOverviewCopies=result.Copies;
@@ -76,6 +76,7 @@ internal sealed partial class MainWindow
         int mismatches=comparable.Count(x=>!SameFullOverview(local,x.Overview)||x.Problems>0);
         var stamp=DateTime.Now.ToString("HH:mm:ss");
         if(errors+problems>0)return $"CHYBA • {stamp} • lokálne {problems}, nečitateľné hlásenia {errors}. Otvorte podrobnosti.";
+        if(reviewCount>0)return $"KONTROLA REVÍZIÍ • {stamp} • {reviewCount} súbežné revízie; vyžaduje sa potvrdenie správcu. Výmena záznamov bez chýb.";
         if(mismatches>0)return $"ČAKÁ NA ZHODU / KONFLIKT • {stamp} • rozdielne aktívne PC {mismatches}.";
         if(comparable.Length==0)return $"LOKÁLNA KONTROLA OK • {stamp} • čaká na potvrdenie PC s rovnakým rozsahom dát. Aktívne PC {fresh.Length}, neaktívne {reports.Length-fresh.Length}.";
         return $"ZHODA POTVRDENÁ • {stamp} • zhodné aktívne PC {comparable.Length}, ostatné rozsahy {fresh.Length-comparable.Length}, neaktívne {reports.Length-fresh.Length}. Podľa doručených hlásení OneDrive.";

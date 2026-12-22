@@ -28,7 +28,8 @@ internal sealed partial class MainWindow
         if(last==DateTimeOffset.MinValue)return "NEOVERENÉ";
         if(now-last>TimeSpan.FromMinutes(2))return "ZASTARANÉ";
         return summary.StartsWith("ZHODA POTVRDENÁ",StringComparison.Ordinal)?"OK":
-            summary.StartsWith("CHYBA",StringComparison.Ordinal)?"CHYBA":"ČAKÁ";
+            summary.StartsWith("CHYBA",StringComparison.Ordinal)?"CHYBA":
+            summary.StartsWith("KONTROLA REVÍZIÍ",StringComparison.Ordinal)?"KONTROLA REVÍZIÍ":"ČAKÁ";
     }
     async Task RefreshOperationalChecks()
     {
@@ -49,7 +50,7 @@ internal sealed partial class MainWindow
     {
         var grid=MetricGrid();
         var labels=new List<(string Name,Label Title,Label Body)>();
-        Button? manualButton=null;Button? diagnosticButton=null;
+        Button? manualButton=null;Button? diagnosticButton=null;Button? resolveButton=null;
         foreach(var name in new[]{"Databáza","Synchronizácia","Záloha"}){
             var card=WorkspaceCard();card.Dock=DockStyle.Fill;card.Padding=new Padding(10,8,10,8);
             var title=Heading(name+" • NEOVERENÉ");Put(card,title);
@@ -59,7 +60,8 @@ internal sealed partial class MainWindow
                 manualButton.Name="ManualSyncButton";
                 manualButton.Margin=new Padding(0,0,0,2);
                 Put(card,manualButton);
-                diagnosticButton=ActionButton("Podrobnosti chyby",ShowSyncDiagnostics,allowWhileBusy:true);diagnosticButton.Visible=false;Put(card,diagnosticButton);
+                diagnosticButton=ActionButton("Podrobnosti",ShowSyncDiagnostics,allowWhileBusy:true);diagnosticButton.Visible=false;Put(card,diagnosticButton);
+                if(IsAdmin){resolveButton=ActionButton("Riešiť revízie DB",ReconcileCurrentBranches);resolveButton.Name="ResolveRevisionsButton";resolveButton.Visible=false;Put(card,resolveButton);}
                 sidebarTips.SetToolTip(manualButton,UiLanguage.T("Spustí kontrolu OneDrive a výmenu údajov. Pri prebiehajúcom cykle počká."));
             }
             int i=labels.Count;grid.Controls.Add(card,i%2,i/2);
@@ -92,7 +94,7 @@ internal sealed partial class MainWindow
                 target.Title.ForeColor=h.Level=="OK"?DesktopThemes.Current.Good:h.Level=="CHYBA"?DesktopThemes.Current.Danger:h.Level=="NEOVERENÉ"?DesktopThemes.Current.Muted:DesktopThemes.Current.Card.GetBrightness()<0.5f?Color.FromArgb(255,201,102):Color.FromArgb(155,87,0);
                 string shortText=h.Name switch{
                     "Databáza"=>h.Level=="OK"?h.Detail.Split('•')[0].Trim():"Otvorte podrobnosti.",
-                    "Synchronizácia"=>manualSync.Pending?"Ručná synchronizácia čaká…":manualSync.Running?"Prebieha ručná synchronizácia…":h.Level=="OK"?"Zhoda potvrdená iným PC.":h.Level=="PREBIEHA"?"Prebieha kontrola…":h.Level=="CHYBA"?(currentDbStatus.Contains("súbežných revízií")?currentDbStatus:h.Detail.Split('•')[0].Trim()):"Čaká na potvrdenie / pozri podrobnosti.",
+                    "Synchronizácia"=>manualSync.Pending?"Ručná synchronizácia čaká…":manualSync.Running?"Prebieha ručná synchronizácia…":h.Level=="OK"?"Zhoda potvrdená iným PC.":h.Level=="PREBIEHA"?"Prebieha kontrola…":h.Level=="CHYBA"?"Výmena alebo technická chyba. Otvorte podrobnosti.":h.Level=="KONTROLA REVÍZIÍ"?$"{currentDbReviewCount} rozdielne revízie. Výmena záznamov bez chýb.":"Čaká na potvrdenie / pozri podrobnosti.",
                     "Záloha"=>h.Detail.Split('•')[0].Trim(),
                     _=>"Otvorte podrobnosti."
                 };
@@ -100,7 +102,9 @@ internal sealed partial class MainWindow
                 sidebarTips.SetToolTip(target.Title,h.Detail);
                 sidebarTips.SetToolTip(target.Body,h.Detail);
             }
-            if(diagnosticButton!=null&&!diagnosticButton.IsDisposed)diagnosticButton.Visible=SyncHealthLevel(syncSummary,lastSyncCompleted,syncCycleActive,now)=="CHYBA";
+            var syncLevel=SyncHealthLevel(syncSummary,lastSyncCompleted,syncCycleActive,now);
+            if(diagnosticButton!=null&&!diagnosticButton.IsDisposed)diagnosticButton.Visible=syncLevel is "CHYBA" or "KONTROLA REVÍZIÍ"||currentDbReviewCount>0;
+            if(resolveButton!=null&&!resolveButton.IsDisposed){resolveButton.Visible=currentDbReviewCount>1;resolveButton.Enabled=!syncCycleActive&&!manualSync.Active&&!busy&&!mirrorWorking&&!mailWorking;}
             if(manualButton!=null&&!manualButton.IsDisposed){
                 manualButton.Enabled=!manualSync.Active;
                 manualButton.Text=manualSync.Pending?"Čaká na cyklus…":manualSync.Running?"Synchronizuje sa…":"Synchronizovať teraz";
@@ -126,7 +130,7 @@ internal sealed partial class MainWindow
     void VerifyManualSyncDashboard()
     {
         // With technical details hidden, the synchronization card must still expose the real action.
-        var saved=DashboardLayout;dashboardLayout=saved with{TechnicalDetails=false};
+        var saved=DashboardLayout;var savedReview=currentDbReviewCount;var savedSummary=syncSummary;var savedLast=lastSyncCompleted;dashboardLayout=saved with{TechnicalDetails=false};
         try{
             Navigate("Dashboard");Application.DoEvents();
             static IEnumerable<Control> Walk(Control parent){
@@ -134,6 +138,10 @@ internal sealed partial class MainWindow
             }
             var button=Walk(surface).OfType<Button>().SingleOrDefault(x=>x.Name=="ManualSyncButton");
             if(button==null||!button.Visible||!button.Enabled)throw new InvalidOperationException("Manual synchronization button hidden or disabled.");
+            currentDbReviewCount=3;lastSyncCompleted=DateTimeOffset.UtcNow;UpdateSyncIndicator("KONTROLA REVÍZIÍ");Application.DoEvents();
+            var resolve=Walk(surface).OfType<Button>().SingleOrDefault(x=>x.Name=="ResolveRevisionsButton");
+            if(IsAdmin&&(resolve==null||!resolve.Visible||!resolve.Enabled))throw new InvalidOperationException("Admin revision review button hidden or disabled.");
+            if(!IsAdmin&&resolve!=null)throw new InvalidOperationException("Revision review action exposed to non-admin.");
             syncCycleActive=true;
             NotifySyncControls();
             if(!button.Enabled)throw new InvalidOperationException("Auto cycle must permit a queued manual request.");
@@ -144,7 +152,7 @@ internal sealed partial class MainWindow
             if(button.Enabled||!manualSync.Running)throw new InvalidOperationException("Manual sync running state failed.");
             manualSync.Complete();NotifySyncControls();
             if(!button.Enabled||manualSync.Active)throw new InvalidOperationException("Manual sync button not restored.");
-        }finally{syncCycleActive=false;manualSync.Complete();dashboardLayout=saved;NotifySyncControls();}
+        }finally{syncCycleActive=false;manualSync.Complete();dashboardLayout=saved;currentDbReviewCount=savedReview;lastSyncCompleted=savedLast;UpdateSyncIndicator(savedSummary);NotifySyncControls();}
     }
     static void VerifyOperationalStatus()
     {
@@ -162,6 +170,7 @@ internal sealed partial class MainWindow
            SyncHealthLevel("LOKÁLNA KONTROLA OK",now,false,now)=="OK"||
            SyncHealthLevel("ZHODA POTVRDENÁ",now.AddMinutes(-3),false,now)!="ZASTARANÉ"||
            SyncHealthLevel("CHYBA",now,false,now)!="CHYBA"||
+           SyncHealthLevel("KONTROLA REVÍZIÍ • 3",now,false,now)!="KONTROLA REVÍZIÍ"||
            CheckDatabaseHealth(Path.Combine(Path.GetTempPath(),Guid.NewGuid()+".db")).Level!="CHYBA")
             throw new InvalidOperationException("Operational status regression");
     }

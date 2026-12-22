@@ -147,15 +147,68 @@ internal sealed partial class MainWindow
     }
     // Without a common base, only complete equality proves both sides.
     // In particular, never infer deletions or accept a mere subset of rows.
-    static bool EquivalentMergeTables(Dictionary<string,MergeTable> branch,Dictionary<string,MergeTable> candidate,ICollection<string>? details=null)
+    static string DisplayMergeValue(string value)
     {
-        var empty=new Dictionary<string,MergeTable>(StringComparer.Ordinal);
-        bool forward=ContainsBranchDelta(empty,branch,candidate,details);
-        var reverse=new List<string>();
-        bool backward=ContainsBranchDelta(empty,candidate,branch,reverse);
-        if(details!=null)foreach(var message in reverse.Take(Math.Max(0,40-details.Count)))details.Add("Opačný smer (lokálna → vetva): "+message);
-        return forward&&backward;
+        if(value=="null")return "(NULL)";
+        if(value.StartsWith("key:",StringComparison.Ordinal)){
+            try{return string.Join(" / ",(JsonSerializer.Deserialize<string[]>(value[4..])??[]).Select(DisplayMergeValue));}
+            catch(JsonException){}
+        }
+        if(value.StartsWith("text:",StringComparison.Ordinal)){
+            var raw=value[5..];return raw.Length==0?"(prázdny text)":"„"+raw.Replace("\r","\\r").Replace("\n","\\n").Replace("\t","\\t")+"“";
+        }
+        if(value.StartsWith("int:",StringComparison.Ordinal))return value[4..];
+        if(value.StartsWith("real:",StringComparison.Ordinal))return value[5..];
+        return value;
     }
+    static string RevisionRowLabel(string key,MergeTable table)
+    {
+        if(table.Columns!=null&&table.Values!=null&&table.Values.TryGetValue(key,out var values)){
+            foreach(var name in new[]{"asset_id","asset","receipt_number"}){
+                int column=Array.IndexOf(table.Columns,name);
+                if(column>=0&&column<values.Length)return DisplayMergeValue(values[column]);
+            }
+        }
+        try{return string.Join(" / ",(JsonSerializer.Deserialize<string[]>(key)??[]).Select(DisplayMergeValue));}
+        catch(JsonException){return key;}
+    }
+    // Count each differing row once, including rows present only on one side.
+    // The automatic check remains strict; the admin view can show actual values.
+    static int CompareRevisionTables(Dictionary<string,MergeTable> branch,Dictionary<string,MergeTable> candidate,
+        ICollection<string>? details=null,int maxDetails=40,bool includeValues=false)
+    {
+        int count=0;
+        void Record(string message){count++;if(details!=null&&details.Count<maxDetails)details.Add(message);}
+        foreach(var name in branch.Keys.Union(candidate.Keys,StringComparer.Ordinal).Order(StringComparer.Ordinal)){
+            bool hasBranch=branch.TryGetValue(name,out var b),hasLocal=candidate.TryGetValue(name,out var c);
+            if(!hasBranch||!hasLocal||b!.Schema!=c!.Schema){
+                Record(name+": "+(!hasBranch?"tabuľka iba v lokálnej DB":!hasLocal?"tabuľka iba vo vetve":"odlišná štruktúra tabuľky"));continue;
+            }
+            foreach(var key in b.Rows.Keys.Union(c.Rows.Keys,StringComparer.Ordinal).Order(StringComparer.Ordinal)){
+                b.Rows.TryGetValue(key,out var remote);c.Rows.TryGetValue(key,out var local);
+                if(remote==local)continue;
+                var label=name+" | "+RevisionRowLabel(key,remote!=null?b:c);
+                if(remote==null||local==null){
+                    var which=remote==null?c:b;
+                    string text=label+": "+(remote==null?"záznam iba v lokálnej DB":"záznam iba vo vetve");
+                    if(includeValues&&details!=null&&details.Count<maxDetails&&which.Columns!=null&&which.Values!=null&&which.Values.TryGetValue(key,out var values))
+                        text+="\r\n    "+string.Join("\r\n    ",which.Columns.Select((column,index)=>column+" = "+DisplayMergeValue(values[index])));
+                    Record(text);continue;
+                }
+                string difference=label+": obsah záznamu sa líši";
+                if(b.Columns!=null&&b.Values!=null&&c.Values!=null&&b.Values.TryGetValue(key,out var bv)&&c.Values.TryGetValue(key,out var cv)){
+                    var indexes=Enumerable.Range(0,Math.Min(b.Columns.Length,Math.Min(bv.Length,cv.Length))).Where(index=>bv[index]!=cv[index]).ToArray();
+                    difference+="; odlišné polia: "+string.Join(", ",indexes.Select(index=>b.Columns[index]));
+                    if(includeValues&&details!=null&&details.Count<maxDetails)
+                        difference+="\r\n    "+string.Join("\r\n    ",indexes.Select(index=>b.Columns[index]+": lokálna = "+DisplayMergeValue(cv[index])+" | vetva = "+DisplayMergeValue(bv[index])));
+                }
+                Record(difference);
+            }
+        }
+        return count;
+    }
+    static bool EquivalentMergeTables(Dictionary<string,MergeTable> branch,Dictionary<string,MergeTable> candidate,ICollection<string>? details=null)
+        =>CompareRevisionTables(branch,candidate,details)==0;
     static string? CommonRevision(Dictionary<string,DbRevision> all,DbHead[] heads)
     {
         if(heads.Length==0)return null;
@@ -292,7 +345,7 @@ internal sealed partial class MainWindow
             if(heads.Length>8)throw new InvalidOperationException("Príliš veľa vetiev. Vyžaduje sa individuálna kontrola.");
             var ids=heads.Select(x=>x.Id).Order(StringComparer.Ordinal).ToArray();
             var candidate=Path.Combine(temp,"local.db");var files=new List<string>();
-            string local="";var report=new List<string>();
+            string local="";var report=new List<string>();bool truncated=false;int totalDifferences=0;
             await Task.Run(()=>{
                 CopySqlite(path,candidate);CheckDatabaseCopy(candidate);local=DatabaseState(candidate);
                 var localRows=ReadMergeTables(candidate);
@@ -300,25 +353,30 @@ internal sealed partial class MainWindow
                 foreach(var head in heads){
                     var copy=Path.Combine(temp,head.Id+".db");CopyVerifiedRevision(shared,head,copy);files.Add(copy);
                     var differences=new List<string>();
-                    bool equal=EquivalentMergeTables(ReadMergeTables(copy),localRows,differences);
-                    report.Add("");report.Add("Revízia "+head.Id[..8]+" | "+head.Value.At.ToLocalTime().ToString("dd.MM.yyyy HH:mm:ss")+" | "+(equal?"obsahovo zhodná":"rozdiely – skontrolujte"));
+                    int count=CompareRevisionTables(ReadMergeTables(copy),localRows,differences,10000,true);
+                    totalDifferences+=count;
+                    report.Add("");report.Add("Revízia "+head.Id[..8]+" | "+head.Value.At.ToLocalTime().ToString("dd.MM.yyyy HH:mm:ss")+" | "+(count==0?"obsahovo zhodná":count+" rozdielnych záznamov / tabuliek"));
                     report.AddRange(differences);
-                    if(differences.Count>=40)report.Add("Zobrazených najviac 40 rozdielov. Ďalšie rozdiely môžu existovať.");
+                    if(count>differences.Count){truncated=true;report.Add("Výpis je neúplný. Ručné potvrdenie bolo z bezpečnostných dôvodov zakázané.");}
                 }
             });
-            using var form=new Form{Text="Administrátor – riešenie súbežných revízií",ClientSize=new Size(880,620),MinimumSize=new Size(680,480),StartPosition=FormStartPosition.CenterParent,Font=Font};
+            var area=Screen.FromControl(this).WorkingArea;
+            using var form=new Form{Text="Administrátor – riešenie súbežných revízií",ClientSize=new Size(Math.Min(1200,area.Width-40),Math.Min(800,area.Height-70)),MinimumSize=new Size(Math.Min(680,area.Width-40),Math.Min(480,area.Height-70)),StartPosition=FormStartPosition.CenterParent,Font=Font};
             var layout=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=6,Padding=new Padding(12)};
             for(int row=0;row<6;row++)layout.RowStyles.Add(row==1?new RowStyle(SizeType.Percent,100):new RowStyle(SizeType.AutoSize));
             form.Controls.Add(layout);
-            layout.Controls.Add(new Label{Text="Porovnajte údaje pred potvrdením. Nejde o automatické zlúčenie rozdielnych údajov.",AutoSize=true,Dock=DockStyle.Fill});
-            layout.Controls.Add(new TextBox{ReadOnly=true,Multiline=true,ScrollBars=ScrollBars.Both,WordWrap=false,Dock=DockStyle.Fill,Text=string.Join("\r\n",report)});
+            layout.Controls.Add(new Label{Text=$"Vetvy: {heads.Length} | rozdielne záznamy / tabuľky spolu: {totalDifferences}. Porovnajte lokálne hodnoty s hodnotami vetiev.",AutoSize=true,Dock=DockStyle.Fill});
+            var comparison=new RichTextBox{ReadOnly=true,ScrollBars=RichTextBoxScrollBars.Both,WordWrap=false,DetectUrls=false,Dock=DockStyle.Fill,Text=string.Join("\r\n",report)};
+            layout.Controls.Add(comparison);
             layout.Controls.Add(new Label{Text="Dôvod rozhodnutia správcu (povinné):",AutoSize=true});
             var reason=new TextBox{Dock=DockStyle.Fill,MaxLength=1000};layout.Controls.Add(reason);
             var confirmed=new CheckBox{AutoSize=true,Dock=DockStyle.Fill,Text="Preveril som rozdiely. Lokálna DB má byť spoločnou evidenciou; údaje len v iných vetvách zostanú v historických kópiách."};layout.Controls.Add(confirmed);
             var actions=new FlowLayoutPanel{AutoSize=true,Dock=DockStyle.Fill,FlowDirection=FlowDirection.RightToLeft};
             var apply=new Button{Text="Potvrdiť lokálnu DB",AutoSize=true,Enabled=false};var cancel=new Button{Text="Zrušiť",AutoSize=true,DialogResult=DialogResult.Cancel};
-            actions.Controls.AddRange([cancel,apply]);layout.Controls.Add(actions);form.CancelButton=cancel;
-            void Update()=>apply.Enabled=confirmed.Checked&&!string.IsNullOrWhiteSpace(reason.Text);
+            var copyReport=new Button{Text="Kopírovať porovnanie",AutoSize=true};
+            copyReport.Click+=(_,_)=>{try{Clipboard.SetText(comparison.Text);}catch(Exception ex){UiLanguage.Message(form,"Kopírovanie sa nepodarilo: "+ex.Message);}};
+            actions.Controls.AddRange([cancel,apply,copyReport]);layout.Controls.Add(actions);form.CancelButton=cancel;
+            void Update()=>apply.Enabled=!truncated&&confirmed.Checked&&!string.IsNullOrWhiteSpace(reason.Text);
             reason.TextChanged+=(_,_)=>Update();confirmed.CheckedChanged+=(_,_)=>Update();
             apply.Click+=(_,_)=>{
                 if(UiLanguage.Message(form,"Publikovať lokálnu DB ako novú spoločnú revíziu? Ostatné vetvy zostanú zachované v histórii, ale ich rozdielne údaje sa nepremietnu automaticky do aktívnej evidencie.","Potvrdenie správcu",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)==DialogResult.Yes)form.DialogResult=DialogResult.OK;
@@ -341,10 +399,11 @@ internal sealed partial class MainWindow
             });
             var joined=await PublishRevision(shared,candidate,ids);
             if(!await AdoptRevision(shared,joined,local))throw new InvalidOperationException("Nová revízia bola publikovaná, ale lokálne prevzatie zatiaľ nie je potvrdené.");
-            currentDbDetails="";lastMergeAttempt="";currentDbStatus="Synchronization Engine: potvrdená spoločná revízia "+joined.Id[..8]+".";
+            currentDbDetails="";currentDbReviewCount=0;lastMergeAttempt="";currentDbStatus="Synchronization Engine: potvrdená spoločná revízia "+joined.Id[..8]+".";
+            UpdateSyncIndicator("ČAKÁ NA POTVRDENIE PC – spoločná revízia potvrdená správcom.");
             UiLanguage.Message(this,"Spoločná revízia bola publikovaná. Pôvodné vetvy a audit zostali zachované. Spustite synchronizáciu na ostatných PC.");
         }finally{busy=false;if(Directory.Exists(temp))Directory.Delete(temp,true);}
-        Navigate("Dashboard");
+        Navigate("Dashboard");await RefreshSharedNow();
     }
     static void VerifySynchronizationEngine()
     {
@@ -400,6 +459,9 @@ internal sealed partial class MainWindow
             var same=Path.Combine(dir,"same.db");Fixture(same,6,60,600,12,"new","valid");
             if(!EquivalentMergeTables(ReadMergeTables(same),mergedTables)||EquivalentMergeTables(ReadMergeTables(branch1),mergedTables)||EquivalentMergeTables(Set(("A","old")),Set(("A","old"),("B","old"))))
                 throw new Exception("No-common-ancestor complete equality proof failed");
+            var fullDiff=new List<string>();
+            if(CompareRevisionTables(ReadMergeTables(branch1),mergedTables,fullDiff,100,true)!=1||fullDiff.Count!=1||!fullDiff[0].Contains("M-1")||!fullDiff[0].Contains("lokálna = „new“ | vetva = „old“"))
+                throw new Exception("Revision comparison values or unique row counts failed");
             var wrong=Path.Combine(dir,"wrong.db");Fixture(wrong,5,50,500,24,"new","invalid");
             if(ContainsBranchDelta(baseTables,ReadMergeTables(branch1),ReadMergeTables(wrong))||
                ContainsBranchDelta(baseTables,ReadMergeTables(wrong),mergedTables))
