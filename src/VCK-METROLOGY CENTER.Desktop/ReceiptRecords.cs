@@ -221,6 +221,8 @@ internal static partial class LocalRecords
             var input=new ReceiptInput(["R-1","R-2"],today,"Demo","Demo","Interná kalibrácia","Bez zjavného poškodenia","","");
             VerifyReceiptExchange(dir,a,input);
             AddReceipt(path,input);
+            string Effective(){using var db=Open(path);return Convert.ToString(Scalar(db,null!,"SELECT "+CckMc.InstrumentStatus.EffectiveSql(db)+" FROM instrument i WHERE asset_id='R-1'"))??"";}
+            if(Effective()!="in_calibration")throw new Exception("Open receipt missing effective status.");
             bool Rejected(Action action){try{action();return false;}catch(InvalidOperationException){return true;}catch(InvalidDataException){return true;}}
             if(!Rejected(()=>AddReceipt(path,input)))throw new Exception("Duplicate open receipt accepted.");
             long rid,iid;
@@ -229,10 +231,12 @@ internal static partial class LocalRecords
             TransitionReceipt(path,rid,iid,0,"internal","Test",null);
             if(!Rejected(()=>TransitionReceipt(path,rid,iid,1,"ready","Test",null)))throw new Exception("Missing calibration accepted.");
             AddCalibration(path,new("R-1",today,"Demo","internal","Nevyhovuje","CERT"));
+            if(Effective()!="in_calibration")throw new Exception("Open receipt lost effective status after calibration.");
             long cal;using(var db=Open(path))using(var tx=db.BeginTransaction()){cal=Convert.ToInt64(Scalar(db,tx,"SELECT id FROM calibration"));tx.Commit();}
             TransitionReceipt(path,rid,iid,1,"ready","Test",cal);
             if(!Rejected(()=>ReleaseReceipt(path,rid,iid,2,today,"A","B","",false)))throw new Exception("Unsafe release accepted.");
             ReleaseReceipt(path,rid,iid,2,today,"A","B","NEPOUŽÍVAŤ",true);
+            if(Effective()!="failed")throw new Exception("Release did not restore actual calibration status.");
             if(!Rejected(()=>ReleaseReceipt(path,rid,iid,3,today,"A","B","Test",true)))throw new Exception("Duplicate release accepted.");
             using(var db=Open(path))using(var tx=db.BeginTransaction()){
                 if(Convert.ToString(Scalar(db,tx,"SELECT workflow_state FROM receipt"))!="Čiastočne vydané"||Convert.ToString(Scalar(db,tx,"SELECT metrological_state FROM instrument WHERE asset_id='R-1'"))!="failed")throw new Exception("Partial release or metrology regression.");

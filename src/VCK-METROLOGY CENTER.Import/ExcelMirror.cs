@@ -51,7 +51,7 @@ public static class ExcelMirror
             i.last_calibration AS 'Posledná kalibrácia',i.interval_months AS 'Interval (mesiace)',
             i.operational_check_months AS 'Prevádzková kontrola (mesiace)',
             i.intermediate_check_months AS 'Medzikalibračná kontrola (mesiace)',
-            i.metrological_state AS 'Metrologický stav',i.source_result AS 'Výsledok kalibrácie',
+            /*effective*/i.metrological_state AS 'Metrologický stav',i.source_result AS 'Výsledok kalibrácie',
             i.certificate_number AS 'Číslo certifikátu',i.label_present AS 'Kalibračná nálepka',
             i.label_type AS 'Druh nálepky',i.notes AS 'Poznámka',i.line AS 'Linka',
             i.station AS 'Stanica',i.tool_id AS 'Tool ID',i.needs_review AS 'Vyžaduje kontrolu'
@@ -109,7 +109,7 @@ public static class ExcelMirror
     static IXLWorksheet Write(XLWorkbook wb,SqliteConnection db,SqliteTransaction tx,string name,string sql)
     {
         var sheet=wb.AddWorksheet(name);
-        using var cmd=db.CreateCommand();cmd.Transaction=tx;cmd.CommandText=sql;
+        using var cmd=db.CreateCommand();cmd.Transaction=tx;cmd.CommandText=sql.Contains("/*effective*/",StringComparison.Ordinal)?sql.Replace("/*effective*/i.metrological_state",InstrumentStatus.EffectiveSql(db,tx)):sql;
         using var reader=cmd.ExecuteReader();
         for(int col=0;col<reader.FieldCount;col++) sheet.Cell(1,col+1).Value=reader.GetName(col);
         int row=2;

@@ -13,7 +13,7 @@ internal static class UiLanguage
     sealed class State { public bool Updating; public string Original=""; }
     static readonly ConditionalWeakTable<Control,State> Tracked=new();
     static readonly HashSet<string> StatusColumns=new(StringComparer.Ordinal){"Stav","Stav termínu","Metrologický stav","Upozornenie","Úkon","Výsledok","Rola","Pôvodný stav","Detail termínu"};
-    static readonly Dictionary<string,string> StateCodes=new(){{"valid","Platné"},{"invalid","Neplatné"},{"restricted","Obmedzené použitie"},{"failed","NEVYHOVUJE – NEPOUŽÍVAŤ"},{"retired","Vyradené"},{"in_calibration","V kalibrácii"},{"unreviewed","Neoverené"}};
+    static readonly Dictionary<string,string> StateCodes=new(){{"valid","Platné"},{"invalid","Neplatné"},{"restricted","Obmedzené použitie"},{"failed","NEVYHOVUJE – NEPOUŽÍVAŤ"},{"retired","Vyradené"},{"in_calibration","V kalibrácii / na kontrole"},{"unreviewed","Neoverené"}};
     internal static void Load()
     {
         try{if(File.Exists(PathName)){var code=File.ReadAllText(PathName).Trim();if(code is "sk" or "en" or "cs")Current=code;}}catch(IOException){}catch(UnauthorizedAccessException){}

@@ -31,7 +31,7 @@ internal sealed partial class MainWindow
         var searchBox=new TextBox{Text=receiptSearch,PlaceholderText="Číslo príjmu, ID alebo názov",Width=250};
         var filtersRow=new FlowLayoutPanel{AutoSize=true,WrapContents=true};filtersRow.Controls.Add(filter);filtersRow.Controls.Add(searchBox);Put(stack,filtersRow);
         var data=all.Copy();data.Columns.Add("Stav",typeof(string));data.Columns.Add("Metrologický stav",typeof(string));
-        foreach(DataRow r in data.Rows){r["Stav"]=LocalRecords.ReceiptState(Convert.ToString(r["code"])??"");r["Metrologický stav"]=MetroText(Convert.ToString(r["metro"])??"");}
+        foreach(DataRow r in data.Rows){r["Stav"]=LocalRecords.ReceiptState(Convert.ToString(r["code"])??"");r["Metrologický stav"]=MetroText(Convert.ToString(r["metro"])=="retired"?"retired":Convert.ToString(r["code"]) is "released" or "cancelled"?Convert.ToString(r["metro"])??"":"in_calibration");}
         var view=new DataGridView{ReadOnly=true,AllowUserToAddRows=false,AllowUserToDeleteRows=false,RowHeadersVisible=false,MultiSelect=false,SelectionMode=DataGridViewSelectionMode.FullRowSelect,AutoSizeColumnsMode=DataGridViewAutoSizeColumnsMode.DisplayedCells,AutoSizeRowsMode=DataGridViewAutoSizeRowsMode.AllCells,ColumnHeadersHeightSizeMode=DataGridViewColumnHeadersHeightSizeMode.AutoSize,Height=Math.Max(220,content.ClientSize.Height-270),BackgroundColor=Color.White,EnableHeadersVisualStyles=false,DataSource=data.DefaultView};
         view.ColumnHeadersDefaultCellStyle.BackColor=Navy;view.ColumnHeadersDefaultCellStyle.ForeColor=Color.White;view.DefaultCellStyle.Padding=new Padding(5,4,5,4);
         void HideInternal(){foreach(var name in new[]{"rid","iid","rev","code","metro","cal","handed","received","condition","damage","notes"})if(view.Columns[name] is DataGridViewColumn c)c.Visible=false;}
@@ -63,7 +63,7 @@ internal sealed partial class MainWindow
         view.CellDoubleClick+=async(s,e)=>{if(e.RowIndex<0||busy)return;try{await EditReceiptForm(Pick());}catch(Exception ex){UiLanguage.Message(this,ex.Message,"VCK-METROLOGY CENTER");}};
         view.Disposed+=(s,e)=>data.Dispose();
     }
-    static string MetroText(string s)=>s switch{"valid"=>"Platné","failed"=>"NEVYHOVUJE – NEPOUŽÍVAŤ","restricted"=>"Obmedzené použitie","invalid"=>"Neplatné","in_calibration"=>"V kalibrácii","retired"=>"Vyradené",_=>"Neoverené"};
+    static string MetroText(string s)=>s switch{"valid"=>"Platné","failed"=>"NEVYHOVUJE – NEPOUŽÍVAŤ","restricted"=>"Obmedzené použitie","invalid"=>"Neplatné","in_calibration"=>"V kalibrácii / na kontrole","retired"=>"Vyradené",_=>"Neoverené"};
     async Task ReceiptSave(EntryDialog f,Func<Action> capture)
     {
         // Preserve the filled form on validation or transaction failures.

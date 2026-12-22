@@ -318,7 +318,7 @@ internal sealed partial class MainWindow : Form
 #else
             using var db=new SqliteConnection(new SqliteConnectionStringBuilder{DataSource=Database,Mode=SqliteOpenMode.ReadOnly}.ToString());
             db.Open();using var cmd=db.CreateCommand();
-            cmd.CommandText="SELECT i.asset_id AS 'ID',i.name AS 'Meradlo',i.manufacturer AS 'Výrobca',i.serial AS 'Sériové číslo',d.name AS 'Oddelenie',i.last_calibration AS 'Posledná kalibrácia',i.interval_months AS 'Interval (mesiace)',i.metrological_state AS 'Stav',i.needs_review AS 'Kontrola' FROM instrument i JOIN department d ON d.id=i.department_id WHERE (instr(lower(i.asset_id||' '||i.name||' '||coalesce(i.serial,'')),lower($q))>0 OR $q='') AND "+Scope+" ORDER BY i.asset_id";
+            cmd.CommandText="SELECT i.asset_id AS 'ID',i.name AS 'Meradlo',i.manufacturer AS 'Výrobca',i.serial AS 'Sériové číslo',d.name AS 'Oddelenie',i.last_calibration AS 'Posledná kalibrácia',i.interval_months AS 'Interval (mesiace)',"+CckMc.InstrumentStatus.EffectiveSql(db)+" AS 'Stav',i.needs_review AS 'Kontrola' FROM instrument i JOIN department d ON d.id=i.department_id WHERE (instr(lower(i.asset_id||' '||i.name||' '||coalesce(i.serial,'')),lower($q))>0 OR $q='') AND "+Scope+" ORDER BY i.asset_id";
             cmd.Parameters.AddWithValue("$q",search.Text.Trim());BindScope(cmd);
             using var reader=cmd.ExecuteReader();var table=new DataTable();table.Load(reader);
 #endif

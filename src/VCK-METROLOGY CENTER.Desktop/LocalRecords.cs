@@ -296,6 +296,7 @@ internal static partial class LocalRecords
             var input=new InstrumentInput("DEMO-1","Test","Maker","","","Demo","0–10","Test","Demo","Test","active","internal","","",12,null,null);
             VerifyExchange(dir,input);
             VerifyRecordExchange(dir,input);
+            VerifyFullEditing(dir,input);
             VerifyTotalDelete(dir,input);
             VerifyCertificateDates(dir,input);
             AddInstrument(db,input);

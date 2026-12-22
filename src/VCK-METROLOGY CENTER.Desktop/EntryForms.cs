@@ -325,7 +325,7 @@ internal sealed partial class MainWindow
             {
                 input.Font=bodyFont;input.Margin=new Padding(0,0,0,Px(5));
                 int minHeight=Math.Max(Px(27),bodyFont.Height+Px(7));
-                if(input is TextBox box){box.AutoSize=false;box.MinimumSize=new Size(0,minHeight);box.Height=minHeight;}
+                if(input is TextBox box){box.AutoSize=false;box.MinimumSize=new Size(0,minHeight);box.Height=box.Multiline?Math.Max(minHeight,Px(120)):minHeight;}
                 else if(input is ComboBox combo)
                 {
                     combo.MinimumSize=new Size(0,combo.PreferredHeight);
@@ -377,6 +377,7 @@ internal sealed partial class MainWindow
             input.Tag=label;input.AccessibleName=label;Put(fields,input);values.Add(key,input);
         }
         public void TextField(string key,string label,string initial="")=>AddField(key,label,new TextBox{Text=initial,MaxLength=500,ReadOnly=readOnly,BorderStyle=BorderStyle.FixedSingle});
+        public void NoteField(string key,string label,string value,bool locked)=>AddField(key,label,new TextBox{Text=value,Multiline=true,ScrollBars=ScrollBars.Vertical,MaxLength=4000,ReadOnly=locked,Height=120});
         public void ReadField(string key,string label,string value)=>AddField(key,label,new TextBox{Text=value,ReadOnly=true,BorderStyle=BorderStyle.FixedSingle,BackColor=Color.FromArgb(243,247,250)});
         public void CheckedChoices(string key,string label,IEnumerable<string> options)
         {
@@ -583,6 +584,7 @@ internal sealed partial class MainWindow
     async Task EditInstrument(string asset)
     {
         RequireWrite();
+        if(IsAdmin){await EditFullInstrument(asset);return;}
         var path=Database;
         var before=LocalRecords.GetProfile(path,asset);
         var x=before.Values;
@@ -610,6 +612,54 @@ internal sealed partial class MainWindow
                 UiLanguage.Message(this,ex.Message,"Upraviť meradlo",MessageBoxButtons.OK,MessageBoxIcon.Warning);
                 form.DialogResult=DialogResult.None;
             }
+        }
+    }
+    async Task EditFullInstrument(string asset)
+    {
+        RequireWrite();if(!IsAdmin)throw new UnauthorizedAccessException("Úplná oprava je dostupná iba administrátorovi.");
+        var path=Database;var before=LocalRecords.GetFullProfile(path,asset);var x=before.Values.Basic;var d=before.Values.Details;
+        using var form=new EntryDialog("Upraviť všetky údaje meradla",uiZoom);
+        form.ReadField("asset","ID meradla – stabilný identifikátor",asset);
+        form.TextField("name","Názov *",x.Name);form.TextField("maker","Výrobca *",x.Maker);form.TextField("serial","Sériové číslo",d.Serial);
+        form.TextField("model","Model",x.Model);form.TextField("department","Oddelenie *",d.Department);form.TextField("category","Kategória",x.Category);
+        form.TextField("line","Linka / KC",x.Line);form.TextField("station","Stanica",x.Station);form.TextField("tool","Tool ID",d.ToolId);
+        form.Section("Použitie a kalibrácia");
+        form.TextField("range","Merací rozsah",x.Range);form.TextField("purpose","Účel použitia",x.Purpose);form.TextField("owner","Zodpovedná osoba",x.Owner);
+        var usage=new Dictionary<string,string>{{"","Neurčené"},{"active","Používané"},{"stored","Skladované"}};
+        var modes=new Dictionary<string,string>{{"","Neurčené"},{"internal","Interná"},{"external","Externá"},{"none","Bez kalibrácie"}};
+        var states=new Dictionary<string,string>{{"valid","Platné"},{"invalid","Neplatné"},{"restricted","Obmedzené použitie"},{"failed","Nevyhovuje"},{"in_calibration","V kalibrácii"},{"retired","Vyradené"},{"unreviewed","Neoverené"}};
+        form.Choice("full-usage","Použitie",usage.Values,usage.GetValueOrDefault(d.Usage,"Neurčené"));
+        form.Choice("full-mode","Typ kalibrácie",modes.Values,modes.GetValueOrDefault(d.Mode,"Neurčené"));
+        form.TextField("last","Posledná kalibrácia (dd.MM.rrrr alebo rrrr-MM-dd)",d.LastCalibration);
+        form.TextField("interval","Kalibračný interval (mesiace)",x.Interval?.ToString()??"");
+        form.TextField("op","Operatívna kontrola (mesiace)",d.Operational?.ToString()??"");
+        form.TextField("mid","Medzikalibračná kontrola (mesiace)",d.Intermediate?.ToString()??"");
+        form.Choice("full-state","Metrologický stav (výsledok)",states.Values,states.GetValueOrDefault(d.State,"Neoverené"));
+        form.Section("Ďalšie údaje");
+        form.TextField("result","Výsledok podľa zdroja",d.SourceResult);form.TextField("certificate","Číslo certifikátu",d.Certificate);
+        form.TextField("label","Kalibračná nálepka",d.LabelPresent);form.TextField("labeltype","Druh nálepky",d.LabelType);form.TextField("oldnotes","Pôvodná poznámka evidencie",d.Notes);
+        form.Choice("full-review","Vyžaduje kontrolu",["Áno","Nie"],d.NeedsReview?"Áno":"Nie");
+        form.TextField("reason","Dôvod opravy *");
+        while(form.ShowDialog(this)==DialogResult.OK)
+        {
+            try{
+                string Code(Dictionary<string,string> map,string key)=>map.First(p=>p.Value==form.Value(key)).Key;
+                var last=form.Value("last");
+                if(last!=""){
+                    if(!DateOnly.TryParseExact(last,new[]{"yyyy-MM-dd","d.M.yyyy","d. M. yyyy","dd.MM.yyyy"},CultureInfo.InvariantCulture,DateTimeStyles.None,out var date))
+                        throw new InvalidDataException("Neplatný dátum poslednej kalibrácie.");
+                    last=date.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture);
+                }
+                var basic=new LocalRecords.Profile(form.Value("name"),form.Value("maker"),form.Value("model"),form.Value("range"),form.Value("purpose"),form.Value("owner"),form.Value("category"),form.Value("line"),form.Value("station"),form.Interval("interval"));
+                var details=new LocalRecords.FullDetails(form.Value("serial"),form.Value("department"),Code(usage,"full-usage"),Code(modes,"full-mode"),
+                    form.Interval("op"),form.Interval("mid"),last,Code(states,"full-state"),form.Value("result"),form.Value("certificate"),
+                    form.Value("label"),form.Value("labeltype"),form.Value("oldnotes"),form.Value("tool"),form.Value("full-review")=="Áno");
+                var after=new LocalRecords.FullProfile(basic,details);
+                if(after==before.Values)return;
+                if((details.LastCalibration!=d.LastCalibration||details.State!=d.State)&&UiLanguage.Message(this,"Meníte evidenčný dátum alebo metrologický výsledok. Pôvodná história kalibrácií a PDF ostanú zachované. Potvrdiť opravu?","Upraviť meradlo",MessageBoxButtons.YesNo,MessageBoxIcon.Warning)!=DialogResult.Yes){form.DialogResult=DialogResult.None;continue;}
+                var reason=form.Value("reason");await AfterWrite(()=>LocalRecords.SaveFullProfile(path,asset,before,after,reason));return;
+            }catch(InvalidDataException ex){UiLanguage.Message(this,ex.Message,"Upraviť meradlo",MessageBoxButtons.OK,MessageBoxIcon.Warning);form.DialogResult=DialogResult.None;}
+            catch(SqliteException ex) when(ex.SqliteErrorCode==19){UiLanguage.Message(this,"Zadané údaje porušujú pravidlá databázy (napríklad duplicitné sériové číslo).","Upraviť meradlo",MessageBoxButtons.OK,MessageBoxIcon.Warning);form.DialogResult=DialogResult.None;}
         }
     }
     async Task NewCalibration(string? asset=null)

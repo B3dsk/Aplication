@@ -119,7 +119,7 @@ internal sealed partial class MainWindow
     {
         using var db=new SqliteConnection(new SqliteConnectionStringBuilder{DataSource=Database,Mode=SqliteOpenMode.ReadOnly}.ToString());
         if(CurrentRole=="quality"||(CurrentRole=="department"&&!sql.Contains(Scope,StringComparison.Ordinal)))throw new UnauthorizedAccessException("Dotaz nie je povolený.");
-        db.Open();using var cmd=db.CreateCommand();cmd.CommandText=sql;
+        db.Open();using var cmd=db.CreateCommand();cmd.CommandText=sql.Contains("/*effective*/",StringComparison.Ordinal)?sql.Replace("/*effective*/i.metrological_state",CckMc.InstrumentStatus.EffectiveSql(db)):sql;
         if(sql.Contains(Scope,StringComparison.Ordinal))BindScope(cmd);
         if(asset!=null)cmd.Parameters.AddWithValue("$asset",asset);
         using var r=cmd.ExecuteReader();var table=new DataTable();table.Load(r);return table;
@@ -130,7 +130,7 @@ internal sealed partial class MainWindow
         var table=DemoRows();
         table.Columns["Stav"]!.ColumnName="Metrologický stav";
 #else
-        var table=Query("SELECT i.asset_id AS 'ID',i.name AS 'Meradlo',d.name AS 'Oddelenie',i.last_calibration AS 'Posledná kalibrácia',i.interval_months AS 'Interval (mesiace)',i.metrological_state AS 'Metrologický stav' FROM instrument i JOIN department d ON d.id=i.department_id WHERE "+Scope+" ORDER BY i.asset_id");
+        var table=Query("SELECT i.asset_id AS 'ID',i.name AS 'Meradlo',d.name AS 'Oddelenie',i.last_calibration AS 'Posledná kalibrácia',i.interval_months AS 'Interval (mesiace)',/*effective*/i.metrological_state AS 'Metrologický stav' FROM instrument i JOIN department d ON d.id=i.department_id WHERE "+Scope+" ORDER BY i.asset_id");
 #endif
         AddNextCalibration(table);
         AddDueStatus(table,"Metrologický stav");
@@ -330,16 +330,26 @@ internal sealed partial class MainWindow
 #if VCK_DEMO
         using var data=DemoRows(exact:asset);
 #else
-        using var data=Query("SELECT i.asset_id AS 'ID',i.name AS 'Názov',i.manufacturer AS 'Výrobca',i.serial AS 'Sériové číslo',d.name AS 'Oddelenie',i.measurement_range AS 'Merací rozsah',i.purpose AS 'Účel použitia',i.responsible_person AS 'Zodpovedná osoba',i.last_calibration AS 'Posledná kalibrácia',i.interval_months AS 'Interval (mesiace)',i.metrological_state AS 'Metrologický stav' FROM instrument i JOIN department d ON d.id=i.department_id WHERE i.asset_id=$asset AND "+Scope,asset);
+        using var data=Query("SELECT i.asset_id AS 'ID',i.name AS 'Názov',i.manufacturer AS 'Výrobca',i.serial AS 'Sériové číslo',d.name AS 'Oddelenie',i.measurement_range AS 'Merací rozsah',i.purpose AS 'Účel použitia',i.responsible_person AS 'Zodpovedná osoba',i.last_calibration AS 'Posledná kalibrácia',i.interval_months AS 'Interval (mesiace)',/*effective*/i.metrological_state AS 'Metrologický stav' FROM instrument i JOIN department d ON d.id=i.department_id WHERE i.asset_id=$asset AND "+Scope,asset);
 #endif
         if(data.Rows.Count==0)return;
         AddNextCalibration(data);
         using var dialog=new EntryDialog("Karta meradla",uiZoom,readOnly:true);
         int index=0;
+#if !VCK_DEMO
+        string? action=null;string noteToSave="";
+        if(CanWrite)dialog.AddAction(IsAdmin?"Upraviť všetky údaje":"Upraviť meradlo",()=>{action="edit";dialog.Close();});
+#endif
         foreach(DataColumn col in data.Columns)
         {
-            if(index==5)dialog.Section("Použitie a kalibrácia");
+            if(index==5){
+                dialog.Section("Použitie a kalibrácia");
+#if !VCK_DEMO
+                if(CanWrite)dialog.AddAction(IsAdmin?"Upraviť všetky údaje":"Upraviť meradlo",()=>{action="edit";dialog.Close();});
+#endif
+            }
             var raw=data.Rows[0][col];var value=raw is DateTime date?date.ToString("dd.MM.yyyy"):Convert.ToString(raw);
+            if(col.ColumnName=="Metrologický stav"&&!string.IsNullOrWhiteSpace(value))value=MetroText(value);
             dialog.TextField("detail"+index++,col.ColumnName,string.IsNullOrWhiteSpace(value)?"Neurčené":value);
         }
         dialog.Section("História kalibrácií");
@@ -352,8 +362,22 @@ internal sealed partial class MainWindow
         using(var history=Query("SELECT c.calibration_date,c.result,coalesce(c.certificate_number,'') FROM calibration c JOIN instrument i ON i.id=c.instrument_id WHERE i.asset_id=$asset AND "+Scope+" ORDER BY c.calibration_date DESC,c.id DESC",asset)){
             int n=0;foreach(DataRow r in history.Rows)dialog.ReadField("calhistory"+n++,Convert.ToString(r[0])??"",Convert.ToString(r[1])+" | "+Convert.ToString(r[2]));
         }
+        dialog.Section("Poznámky");
+        if(CanWrite){
+            dialog.NoteField("newnote","Nová poznámka (udalosti, poruchy, dôvod opakovanej kontroly)","",false);
+            dialog.AddAction("Uložiť poznámku",()=>{
+                noteToSave=dialog.Value("newnote");
+                if(string.IsNullOrWhiteSpace(noteToSave)){UiLanguage.Message(dialog,"Najprv napíšte poznámku.","Poznámky",MessageBoxButtons.OK,MessageBoxIcon.Warning);return;}
+                action="note";dialog.Close();
+            });
+        }
+        int noteIndex=0;
+        foreach(var note in LocalRecords.GetInstrumentNotes(Database,asset)){
+            var local=DateTimeOffset.TryParse(note.At,out var timestamp)?timestamp.ToLocalTime().ToString("dd.MM.yyyy HH:mm"):note.At;
+            dialog.NoteField("note"+noteIndex++,local+" | "+note.Author,note.Text,true);
+        }
+        if(noteIndex==0)dialog.ReadField("none","História poznámok","Zatiaľ bez záznamov.");
         dialog.Section("Akcie");
-        string? action=null;
         if(CanWrite){
         dialog.AddAction("Upraviť meradlo",()=>{action="edit";dialog.Close();});
         dialog.AddAction("Nová kalibrácia",()=>{action="cal";dialog.Close();});
@@ -375,7 +399,7 @@ internal sealed partial class MainWindow
             }catch(Exception ex){UiLanguage.Message(this,ex.Message,"VCK-METROLOGY CENTER",MessageBoxButtons.OK,MessageBoxIcon.Error);}
         }));
         else if(action!=null)BeginInvoke(new Action(async()=>{
-            try{if(action=="edit")await EditInstrument(asset);else if(action=="cal")await NewCalibration(asset);else await UploadAttachment(asset);}
+            try{if(action=="edit")await EditInstrument(asset);else if(action=="cal")await NewCalibration(asset);else if(action=="note"){await AfterWrite(()=>LocalRecords.AddInstrumentNote(Database,asset,noteToSave));ShowInstrument(asset);}else await UploadAttachment(asset);}
             catch(Exception ex){UiLanguage.Message(this,ex.Message,"VCK-METROLOGY CENTER",MessageBoxButtons.OK,MessageBoxIcon.Error);}
         }));
 #endif

@@ -12,7 +12,7 @@ internal static partial class LocalRecords
     sealed record Edit(ProfileVersion Before,Profile After);
     sealed record Document(string Hash,string Name,string Kind,string Description,string Number,
         string ShortNumber,string Serial,string? CalibrationDate,string? CalibrationNumber,string Performer,string Result);
-    sealed record Change(Identity Target,Edit? Edit=null,CalibrationInput? Calibration=null,Document? Document=null,string? Revoke=null);
+    sealed record Change(Identity Target,Edit? Edit=null,CalibrationInput? Calibration=null,Document? Document=null,string? Revoke=null,FullEdit? FullEdit=null,InstrumentNote? Note=null);
 
     static Identity Identify(SqliteConnection db,SqliteTransaction tx,string asset)
     {
@@ -67,12 +67,13 @@ internal static partial class LocalRecords
     }
 
     static string Digest(byte[] bytes)=>Convert.ToHexString(SHA256.HashData(bytes));
-    static void Track(SqliteConnection db,SqliteTransaction tx,Change change,bool received,string? digest=null)
+    static void Track(SqliteConnection db,SqliteTransaction tx,Change change,bool received,string? digest=null,byte[]? originalPayload=null)
     {
-        var bytes=JsonSerializer.SerializeToUtf8Bytes(change);
+        var bytes=originalPayload??JsonSerializer.SerializeToUtf8Bytes(change);
+        if(digest!=null&&Digest(bytes)!=digest)throw new InvalidDataException("Neplatný odtlačok zmeny.");
         if(bytes.Length>131072)throw new InvalidDataException("Príliš dlhý záznam.");
         Exec(db,tx,"INSERT INTO dev_changes(digest,asset,is_edit,outgoing,payload) VALUES($h,$a,$e,$o,$p) ON CONFLICT(digest) DO UPDATE SET outgoing=CASE WHEN excluded.outgoing THEN 1 ELSE dev_changes.outgoing END",
-            ("$h",digest??Digest(bytes)),("$a",change.Target.Asset),("$e",change.Edit!=null),("$o",!received),("$p",bytes));
+            ("$h",digest??Digest(bytes)),("$a",change.Target.Asset),("$e",change.Edit!=null||change.FullEdit!=null),("$o",!received),("$p",bytes));
     }
 
     static void TrackFile(SqliteConnection db,SqliteTransaction tx,string asset,string hash)
@@ -247,31 +248,32 @@ internal static partial class LocalRecords
                 PublishBytes(target,data);
             }catch(Exception){errors++;}
         }
-        var changes=new List<(string Hash,Change Item)>();
+        var changes=new List<(string Hash,Change Item,byte[] Payload)>();
         foreach(var file in ExchangeFiles(folder,"*.json")){
             var hash=Path.GetFileNameWithoutExtension(file);
             if(seen.Contains(hash))continue;
             try{
-                var change=JsonSerializer.Deserialize<Change>(Verified(file,hash,131072));
-                if(change?.Target==null||new object?[]{change.Edit,change.Calibration,change.Document,change.Revoke}.Count(x=>x!=null)!=1)
+                var payload=Verified(file,hash,131072);
+                var change=JsonSerializer.Deserialize<Change>(payload);
+                if(change?.Target==null||new object?[]{change.Edit,change.Calibration,change.Document,change.Revoke,change.FullEdit,change.Note}.Count(x=>x!=null)!=1)
                     throw new InvalidDataException();
-                if(!publish&&change.Target.Department!=department)continue;
+                if(!publish&&change.Target.Department!=department&&change.FullEdit?.After.Details.Department!=department)continue;
                 var asset=Key(change.Target.Asset);
                 if(deleted.Contains(asset)||(sharedDeleted?.Contains(asset)==true&&!existing.Contains(asset))){historical.Add(asset);continue;}
-                changes.Add((hash,change));
+                changes.Add((hash,change,payload));
             }catch(Exception){errors++;}
         }
         if(historical.Count>0)Detail("Historické zmeny vynechané pre evidované odstránenie (bez mazania): "+string.Join(", ",historical.Order().Take(100)));
         // Resolve parent revisions first, regardless of OneDrive delivery order.
-        var forks=changes.Where(x=>x.Item.Edit!=null)
-            .GroupBy(x=>(x.Item.Target,x.Item.Edit!.Before.Revision)).Where(g=>g.Count()>1).Select(g=>g.Key).ToHashSet();
+        var forks=changes.Where(x=>x.Item.Edit!=null||x.Item.FullEdit!=null)
+            .GroupBy(x=>(x.Item.Target.Asset,x.Item.Edit?.Before.Revision??x.Item.FullEdit!.Before.Revision)).Where(g=>g.Count()>1).Select(g=>g.Key).ToHashSet();
         var dates=changes.Where(x=>x.Item.Calibration!=null)
             .GroupBy(x=>(x.Item.Target,x.Item.Calibration!.Date)).Where(g=>g.Count()>1).Select(g=>g.Key).ToHashSet();
-        var deferred=new List<(string Hash,Change Item)>();
+        var deferred=new List<(string Hash,Change Item,byte[] Payload)>();
         var pending=changes.OrderBy(x=>x.Item.Document!=null).ThenBy(x=>x.Item.Calibration?.Date).ToList();
         do{
             deferred.Clear();
-            foreach(var (hash,change) in pending){
+            foreach(var (hash,change,payload) in pending){
                 try{
                     var asset=change.Target.Asset;
                     byte[]? bytes=null;
@@ -280,14 +282,22 @@ internal static partial class LocalRecords
                         bytes=Verified(ExchangePath(folder,file.Hash+".bin",false),file.Hash,MaxAttachment);
                     }
                     using var tx=db.BeginTransaction();
-                    if(Identify(db,tx,asset)!=change.Target)throw new InvalidOperationException("Identita meradla (oddelenie alebo sériové číslo) sa nezhoduje.");
+                    var revision=change.Edit?.Before.Revision??change.FullEdit?.Before.Revision;
+                    if(revision!=null){
+                        if(forks.Contains((asset,revision)))throw new InvalidOperationException("Súbežné úpravy rovnakého meradla.");
+                        if(ReadProfile(db,tx,asset).Revision!=revision){deferred.Add((hash,change,payload));continue;}
+                    }
+                    if(Identify(db,tx,asset)!=change.Target && !(change.Note!=null&&KnownFormerIdentity(db,tx,change.Target))){
+                        if(pending.Any(e=>e.Hash!=hash&&e.Item.Target.Asset==asset&&e.Item.FullEdit!=null)){deferred.Add((hash,change,payload));continue;}
+                        throw new InvalidOperationException("Identita meradla (oddelenie alebo sériové číslo) sa nezhoduje.");
+                    }
                     if(change.Edit is {} edit){
-                        if(forks.Contains((change.Target,edit.Before.Revision)))throw new InvalidOperationException("Súbežné úpravy rovnakého meradla.");
-                        if(ReadProfile(db,tx,asset).Revision!=edit.Before.Revision){
-                            deferred.Add((hash,change));continue;
-                        }
                         ApplyEdit(db,tx,asset,edit,true);
-                    }else if(change.Calibration is {} cal){
+                    }else if(change.FullEdit is {} full){
+                        if(ReadFullProfile(db,tx,asset)!=full.Before&&pending.Any(e=>e.Hash!=hash&&e.Item.Target.Asset==asset&&e.Item.Calibration!=null)){deferred.Add((hash,change,payload));continue;}
+                        ApplyFullEdit(db,tx,asset,full,true);
+                    }else if(change.Note is {} note)ApplyNote(db,tx,asset,note);
+                    else if(change.Calibration is {} cal){
                         if(cal.Asset!=asset||dates.Contains((change.Target,cal.Date)))throw new InvalidOperationException("Rozdielna identita alebo súbežné kalibrácie.");
                         using var c=Cmd(db,tx,"SELECT COUNT(*) FROM calibration c JOIN instrument i ON i.id=c.instrument_id WHERE i.asset_id=$a AND c.calibration_date=$d",
                             ("$a",asset),("$d",cal.Date.ToString("yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture)));
@@ -295,7 +305,7 @@ internal static partial class LocalRecords
                         StoreCalibration(db,tx,cal,true);
                     }else if(change.Revoke is {} revoke)ApplyRevocation(db,tx,asset,revoke,true);
                     else ImportFile(db,tx,asset,change.Document!,bytes!);
-                    Track(db,tx,change,true,hash);
+                    Track(db,tx,change,true,hash,payload);
                     tx.Commit();imported++;
                 }catch(InvalidOperationException ex){conflicts++;affected?.Add(change.Target.Asset);Detail(change.Target.Asset+": "+ex.Message);}
                 catch(Exception ex){errors++;affected?.Add(change.Target.Asset);Detail(change.Target.Asset+": "+ex.GetType().Name+" – "+ex.Message);}
