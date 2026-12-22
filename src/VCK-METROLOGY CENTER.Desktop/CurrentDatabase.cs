@@ -7,6 +7,7 @@ namespace CckMc.Desktop;
 internal sealed partial class MainWindow
 {
     string currentDbStatus="Aktuálna DB: spoločný režim zatiaľ nenastavený.";
+    string currentDbDetails="",branchMergeDetails="";
     sealed record DbRevision(string Author,DateTimeOffset At,string FileHash,string State,string[] Parents);
     sealed record DbHead(string Id,DbRevision Value);
     sealed record DbCheckpoint(string Revision,string State,string Library);
@@ -225,6 +226,7 @@ internal sealed partial class MainWindow
     // Afterwards publish our changes as an immutable child. Concurrent branches never overwrite one another.
     async Task<bool> CurrentDatabaseCycle(string shared,bool publish,int problems)
     {
+        currentDbDetails="";
         if(!CurrentDbEnabled(shared)){currentDbStatus="Aktuálna DB: spoločný režim vypnutý alebo nedostupný.";return false;}
         var all=await Task.Run(()=>ReadRevisions(CurrentFolder(shared)));var heads=Heads(all);
         var prior=ReadCheckpoint(shared);var path=Database;
@@ -232,7 +234,13 @@ internal sealed partial class MainWindow
         if(prior!=null&&!all.ContainsKey(prior.Revision)){currentDbStatus="Aktuálna DB: čaká na doručenie známej revízie.";return false;}
         if(heads.Length>0&&heads.Any(x=>x.Value.State!=heads[0].Value.State)){
             currentDbStatus=$"Aktuálna DB: {heads.Length} rozdielnych súbežných revízií. Zmeny zachované; vyžaduje sa kontrola.";
-            if(publish&&problems==0&&local!=null&&prior!=null&&await TryJoinReplayedBranches(shared,all,heads,path,local))return true;
+            var info=string.Join("\r\n",heads.Select(h=>"• "+h.Id[..8]+" | "+h.Value.At.ToLocalTime().ToString("dd.MM.yyyy HH:mm:ss")+" | autor/PC "+h.Value.Author+" | stav "+h.Value.State[..8]+(h.Value.State==local?" (zhodný s lokálnou DB)":" (odlišný od lokálnej DB)")+" | "+(File.Exists(PayloadFile(CurrentFolder(shared),h.Value.FileHash))?"súbor dostupný":"čaká na OneDrive")));
+            currentDbDetails="Súbežné revízie:\r\n"+info;
+            if(publish&&problems==0&&local!=null&&prior!=null){
+                if(await TryJoinReplayedBranches(shared,all,heads,path,local)){currentDbDetails="";return true;}
+                currentDbDetails+="\r\n\r\nDôvod nezlúčenia:\r\n"+branchMergeDetails;
+            }else currentDbDetails+="\r\n\r\nBezpečné automatické zlúčenie neprebehlo: "+(problems>0?"najprv vyriešte chyby výmeny":prior==null?"chýba lokálna východisková revízia":local==null?"lokálna DB nie je dostupná":"chýba oprávnenie na publikovanie")+".";
+            currentDbDetails+="\r\nŽiadna vetva nebola zahodená. Zhodný počet meradiel neznamená zhodu celej DB.";
             // Preserve a newly changed branch once, even during a conflict.
             if(publish&&problems==0&&local!=null&&prior!=null&&local!=prior.State){
                 var child=await PublishRevision(shared,path,[prior.Revision]);SaveCheckpoint(DataDirectory,shared,child);

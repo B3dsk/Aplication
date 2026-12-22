@@ -6,7 +6,7 @@ internal sealed partial class MainWindow
     // Synchronization Engine: verify that journal replay already incorporated every
     // branch delta before joining the immutable revision graph. Never resolve a
     // business conflict by a workstation clock or by the highest record count.
-    sealed record MergeTable(string Schema,Dictionary<string,string> Rows);
+    sealed record MergeTable(string Schema,Dictionary<string,string> Rows,string[]? Columns=null,Dictionary<string,string[]>? Values=null);
     static string QuoteIdentifier(string value)=>"\""+value.Replace("\"","\"\"")+"\"";
     static string RowValue(object value)=>value switch{
         DBNull=>"null",byte[] b=>"blob:"+HashBytes(b),
@@ -34,6 +34,7 @@ internal sealed partial class MainWindow
             }
             if(pk.Count==0)throw new InvalidDataException("Tabuľka bez stabilného kľúča: "+name);
             var rows=new Dictionary<string,string>(StringComparer.Ordinal);
+            var fieldValues=new Dictionary<string,string[]>(StringComparer.Ordinal);
             using(var c=db.CreateCommand()){
                 c.Transaction=tx;c.CommandText="SELECT * FROM "+QuoteIdentifier(name);
                 using var r=c.ExecuteReader();while(r.Read()){
@@ -45,28 +46,37 @@ internal sealed partial class MainWindow
                     }
                     var digest=HashBytes(System.Text.Encoding.UTF8.GetBytes(JsonSerializer.Serialize(values)));
                     if(!rows.TryAdd(key,digest))throw new InvalidDataException("Duplicitný kľúč tabuľky.");
+                    fieldValues.Add(key,values);
                 }
             }
-            tables.Add(name,new(schema,rows));
+            tables.Add(name,new(schema,rows,columns.ToArray(),fieldValues));
         }
         tx.Commit();return tables;
     }
-    static bool ContainsBranchDelta(Dictionary<string,MergeTable> baseline,Dictionary<string,MergeTable> branch,Dictionary<string,MergeTable> candidate)
+    static bool ContainsBranchDelta(Dictionary<string,MergeTable> baseline,Dictionary<string,MergeTable> branch,Dictionary<string,MergeTable> candidate,ICollection<string>? details=null)
     {
-        // Schema migrations, colliding integer IDs, differing edits and unrepresented
-        // deletes are intentionally not silently merged.
+        bool ok=true;
+        void Report(string message){ok=false;if(details!=null&&details.Count<40)details.Add(message);}
         foreach(var name in baseline.Keys.Union(branch.Keys,StringComparer.Ordinal)){
-            if(!branch.TryGetValue(name,out var b)||!candidate.TryGetValue(name,out var c)||b.Schema!=c.Schema)return false;
-            if(baseline.TryGetValue(name,out var original)&&original.Schema!=b.Schema)return false;
+            if(!branch.TryGetValue(name,out var b)||!candidate.TryGetValue(name,out var c)||b.Schema!=c.Schema){Report(name+": odlišná alebo chýbajúca štruktúra tabuľky.");continue;}
+            if(baseline.TryGetValue(name,out var original)&&original.Schema!=b.Schema){Report(name+": zmenená štruktúra oproti spoločnej revízii.");continue;}
             var old=original?.Rows??new Dictionary<string,string>(StringComparer.Ordinal);
             foreach(var key in old.Keys.Union(b.Rows.Keys,StringComparer.Ordinal)){
                 old.TryGetValue(key,out var before);b.Rows.TryGetValue(key,out var after);
                 if(before==after)continue;
                 c.Rows.TryGetValue(key,out var actual);
-                if(actual!=after)return false;
+                if(actual==after)continue;
+                string extra="";
+                if(b.Values!=null&&c.Values!=null&&b.Columns!=null&&b.Values.TryGetValue(key,out var expected)&&c.Values.TryGetValue(key,out var got)){
+                    var changed=b.Columns.Where((_,index)=>index<expected.Length&&index<got.Length&&expected[index]!=got[index]).ToArray();
+                    extra="; odlišné polia: "+string.Join(", ",changed);
+                    int asset=Array.IndexOf(b.Columns,"asset_id");if(asset<0)asset=Array.IndexOf(b.Columns,"asset");
+                    if(asset>=0)extra+="; meradlo: "+expected[asset];
+                }
+                Report(name+" | kľúč "+key+": "+(after==null?"vetva obsahuje odstránenie, ktoré lokálna DB nepotvrdzuje":actual==null?"lokálne chýba záznam z vetvy":"lokálny záznam sa líši od zmeny vo vetve")+extra);
             }
         }
-        return true;
+        return ok;
     }
     static string? CommonRevision(Dictionary<string,DbRevision> all,DbHead[] heads)
     {
@@ -139,11 +149,12 @@ internal sealed partial class MainWindow
     string lastMergeAttempt="";
     async Task<bool> TryJoinReplayedBranches(string shared,Dictionary<string,DbRevision> all,DbHead[] heads,string path,string local)
     {
-        if(heads.Length<2||heads.Length>8)return false;
-        var ancestor=CommonRevision(all,heads);if(ancestor==null)return false;
+        if(heads.Length<2||heads.Length>8){branchMergeDetails="Počet vetiev je mimo rozsahu bezpečného automatického zlúčenia (2–8).";return false;}
+        var ancestor=CommonRevision(all,heads);if(ancestor==null){branchMergeDetails="Vetvy nemajú jednoznačnú spoločnú východiskovú revíziu.";return false;}
         var ids=heads.Select(x=>x.Id).Order(StringComparer.Ordinal).ToArray();
         var attempt=shared+"|"+local+"|"+string.Join(",",ids);
         if(attempt==lastMergeAttempt)return false;
+        var comparison=new List<string>{"Spoločná východisková revízia: "+ancestor[..8]};
         var temp=Path.Combine(Path.GetTempPath(),"vck-sync-merge-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(temp);
         try{
             var candidate=Path.Combine(temp,"candidate.db");
@@ -155,13 +166,19 @@ internal sealed partial class MainWindow
                 var files=new List<string>{baseline};
                 foreach(var head in heads){
                     var copy=Path.Combine(temp,head.Id+".db");CopyVerifiedRevision(shared,head,copy);
-                    if(!ContainsBranchDelta(baseRows,ReadMergeTables(copy),candidateRows))return false;
+                    var discrepancies=new List<string>();
+                    if(!ContainsBranchDelta(baseRows,ReadMergeTables(copy),candidateRows,discrepancies)){
+                        comparison.Add("Revízia "+head.Id[..8]+": lokálna DB nepreukazuje všetky jej zmeny.");
+                        comparison.AddRange(discrepancies);
+                    }
                     files.Add(copy);
                 }
+                if(comparison.Count>1)return false;
                 PreserveAuditAndTransport(candidate,files);
                 CheckDatabaseCopy(candidate);
                 return true;
             });
+            branchMergeDetails=string.Join("\r\n",comparison);
             if(!complete){lastMergeAttempt=attempt;return false;}
             if(Database!=path||await Task.Run(()=>DatabaseState(path))!=local)return false;
             var visible=await Task.Run(()=>Heads(ReadRevisions(CurrentFolder(shared))));

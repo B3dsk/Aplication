@@ -172,7 +172,7 @@ internal sealed partial class MainWindow
             if(!extended)liveOverviewStatus="Rozšírená výmena je vypnutá alebo nedostupná. Zhoda PC neoverená.";
             else{
                 busy=true;
-                try{var folder=RequireSyncFolder();if(CanWrite&&await CurrentDatabaseCycle(folder,true,problems)){path=Database;if(!IsDisposed)Navigate(page);}if(CanWrite&&CurrentDbEnabled(folder)&&!currentDbStatus.Contains("zhodná revízia")&&!currentDbStatus.Contains("načítaná revízia")&&!currentDbStatus.StartsWith("Synchronization Engine:"))problems++;liveOverviewStatus=await Task.Run(()=>PublishLiveOverview(path,folder,problems));}
+                try{var folder=RequireSyncFolder();if(CanWrite&&await CurrentDatabaseCycle(folder,true,problems)){path=Database;if(!IsDisposed)Navigate(page);}if(CanWrite&&CurrentDbEnabled(folder)&&!currentDbStatus.Contains("zhodná revízia")&&!currentDbStatus.Contains("načítaná revízia")&&!currentDbStatus.Contains("publikovaná nová revízia")&&!currentDbStatus.StartsWith("Synchronization Engine:"))problems++;liveOverviewStatus=await Task.Run(()=>PublishLiveOverview(path,folder,problems));}
                 catch(Exception ex){problems++;currentDbStatus="Aktuálna DB: "+ex.Message;liveOverviewStatus="Kontrola PC nedokončená.";messages.Add(currentDbStatus);}
                 finally{busy=false;}
             }
@@ -183,7 +183,7 @@ internal sealed partial class MainWindow
         else if(problems>0)UpdateSyncIndicator("CHYBA / KONFLIKT – "+problems+" • "+DateTime.Now.ToString("HH:mm:ss"),true);
         else if(!extended)UpdateSyncIndicator("VÝMENA VYPNUTÁ – skontrolujte nastavenia správcu.",true);
         else UpdateSyncIndicator(liveOverviewStatus);
-        syncDiagnostics=$"Posledný dokončený cyklus: {DateTime.Now:dd.MM.yyyy HH:mm:ss}\r\nLokálne problémy: {problems}\r\n{currentDbStatus}\r\n{liveOverviewStatus}\r\n"+(liveOverviewIssues.Length>0?"\r\nHlásenia PC – názov súboru a príčina (súbory zostali zachované):\r\n"+string.Join("\r\n",liveOverviewIssues.Take(20))+"\r\n":"")+(liveOverviewCopies.Length>0?"\r\nZachované kópie hlásení OneDrive (nezapočítané do zhody): "+liveOverviewCopies.Length+"\r\n"+string.Join("\r\n",liveOverviewCopies.Take(20))+"\r\n":"")+"\r\n"+string.Join("\r\n",details.Concat(messages).Distinct());
+        syncDiagnostics=$"Posledný dokončený cyklus: {DateTime.Now:dd.MM.yyyy HH:mm:ss}\r\nLokálne problémy: {problems}\r\n{currentDbStatus}\r\n{liveOverviewStatus}\r\n"+(string.IsNullOrWhiteSpace(currentDbDetails)?"":"\r\n"+currentDbDetails+"\r\n")+(liveOverviewIssues.Length>0?"\r\nHlásenia PC – názov súboru a príčina (súbory zostali zachované):\r\n"+string.Join("\r\n",liveOverviewIssues.Take(20))+"\r\n":"")+(liveOverviewCopies.Length>0?"\r\nZachované kópie hlásení OneDrive (nezapočítané do zhody): "+liveOverviewCopies.Length+"\r\n"+string.Join("\r\n",liveOverviewCopies.Take(20))+"\r\n":"")+"\r\n"+string.Join("\r\n",details.Concat(messages).Distinct());
         if(!IsDisposed){RefreshSidebarCounts();if(messages.Count>0)state.Text=string.Join("  •  ",messages);else state.Text="Lokálna kontrola "+DateTime.Now.ToString("HH:mm:ss")+" • "+currentDbStatus; }
     }
     Task ShowSyncDiagnostics()
@@ -218,6 +218,7 @@ internal sealed partial class MainWindow
         readonly Button save=new(){Text="Uložiť",AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,DialogResult=DialogResult.OK,FlatStyle=FlatStyle.Flat,BackColor=Navy,ForeColor=Color.White};
         readonly Button cancel=new(){Text="Zrušiť",AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,DialogResult=DialogResult.Cancel};
         readonly Dictionary<string,Control> values=new();
+        readonly Dictionary<string,Label> fieldLabels=new();
         readonly List<TableLayoutPanel> groups=new();
         readonly List<Label> labels=new();
         readonly List<Button> actionButtons=new();
@@ -373,11 +374,12 @@ internal sealed partial class MainWindow
             if(input is TextBox box)box.BorderStyle=BorderStyle.FixedSingle;
             input.Enter+=(_,_)=>caption.ForeColor=DesktopThemes.Current.Heading;
             input.Leave+=(_,_)=>caption.ForeColor=DesktopThemes.Current.Text;
-            labels.Add(caption);Put(fields,caption);
+            labels.Add(caption);fieldLabels[key]=caption;Put(fields,caption);
             input.Tag=label;input.AccessibleName=label;Put(fields,input);values.Add(key,input);
         }
         public void TextField(string key,string label,string initial="")=>AddField(key,label,new TextBox{Text=initial,MaxLength=500,ReadOnly=readOnly,BorderStyle=BorderStyle.FixedSingle});
         public void NoteField(string key,string label,string value,bool locked)=>AddField(key,label,new TextBox{Text=value,Multiline=true,ScrollBars=ScrollBars.Vertical,MaxLength=4000,ReadOnly=locked,Height=120});
+        public void SetFieldVisible(string key,bool visible){values[key].Visible=visible;fieldLabels[key].Visible=visible;values[key].Parent?.PerformLayout();}
         public void SelectSection(string label){foreach(TabPage tab in sections.TabPages)if(tab.Text==label){sections.SelectedTab=tab;break;}}
         public void ReadField(string key,string label,string value)=>AddField(key,label,new TextBox{Text=value,ReadOnly=true,BorderStyle=BorderStyle.FixedSingle,BackColor=Color.FromArgb(243,247,250)});
         public void CheckedChoices(string key,string label,IEnumerable<string> options)
@@ -617,24 +619,29 @@ internal sealed partial class MainWindow
     }
     async Task EditManualReview(string asset)
     {
-        RequireWrite();if(!IsAdmin)throw new UnauthorizedAccessException("Metrologické posúdenie môže uložiť iba administrátor.");
-        var path=Database;var before=LocalRecords.GetFullProfile(path,asset);var d=before.Values.Details;var previous=LocalRecords.GetManualReview(path,asset);
-        var choices=new Dictionary<string,string>{{"unreviewed","Neoverené – čaká na posúdenie"},{"approved","Schválené na používanie"},{"restricted","Obmedzené použitie"},{"prohibited","NEPOUŽÍVAŤ – červená zóna"}};
-        using var form=new EntryDialog("Manuálne posúdenie meradla",uiZoom);
+        RequireWrite();
+        var path=Database;var before=LocalRecords.GetFullProfile(path,asset);var d=before.Values.Details;
+        var previous=LocalRecords.GetManualReview(path,asset);var evidence=LocalRecords.GetReviewEvidence(path,asset);
+        var choices=new Dictionary<string,string>{{"unreviewed","Nevyhodnotené"},{"approved","Vyhovuje"},{"prohibited","Nevyhovuje"},{"restricted","Obmedzenie"}};
+        using var form=new EntryDialog("Metrologické vyhodnotenie",uiZoom);
         form.ReadField("asset","Meradlo",asset+" | "+before.Values.Basic.Name);
-        form.ReadField("technical","Výsledok kalibrácie (technický údaj)",MetroText(d.State));
+        form.ReadField("technical","Výsledok podľa kalibrácie (informácia)",MetroText(d.State));
         form.ReadField("last","Posledná kalibrácia",d.LastCalibration);
         form.ReadField("cert","Číslo certifikátu",d.Certificate);
-        if(previous!=null)form.ReadField("previous","Posledné posúdenie",previous.Author+" | "+previous.At);
-        string current=previous?.State??"unreviewed";
-        if(current=="approved"&&(previous!.LastCalibration!=d.LastCalibration||previous.Certificate!=d.Certificate||previous.TechnicalState!=d.State||previous.SourceResult!=d.SourceResult))current="unreviewed";
-        form.Choice("review-status","Rozhodnutie zodpovednej osoby *",choices.Values,choices.GetValueOrDefault(current,choices["unreviewed"]));
-        form.NoteField("review-reason","Dôvod / poznámka *",previous?.Reason??"",false);
+        if(previous!=null)form.ReadField("previous","Posledné vyhodnotenie",previous.Author+" | "+previous.At);
+        string current=LocalRecords.GetReviewValue(path,asset);
+        var selection=form.Choice("review-status","Metrologický stav *",choices.Values,choices.GetValueOrDefault(current,choices["unreviewed"]));
+        form.NoteField("restriction","Popis obmedzenia (povinné)",previous?.Restriction??"",false);
+        form.NoteField("review-reason","Poznámka k vyhodnoteniu (voliteľná)",previous?.Reason??"",false);
+        void RestrictionVisibility()=>form.SetFieldVisible("restriction",form.Value("review-status")=="Obmedzenie");
+        selection.SelectedIndexChanged+=(_,_)=>RestrictionVisibility();RestrictionVisibility();
         while(form.ShowDialog(this)==DialogResult.OK){
             try{
                 var state=choices.First(x=>x.Value==form.Value("review-status")).Key;var reason=form.Value("review-reason");
-                await AfterWrite(()=>LocalRecords.SaveManualReview(path,asset,before,previous,state,reason));return;
-            }catch(InvalidDataException ex){UiLanguage.Message(this,ex.Message,"Manuálne posúdenie meradla",MessageBoxButtons.OK,MessageBoxIcon.Warning);form.DialogResult=DialogResult.None;}
+                var restriction=state=="restricted"?form.Value("restriction"):"";
+                if(state=="restricted"&&string.IsNullOrWhiteSpace(restriction))throw new InvalidDataException("Vyplňte povinný popis obmedzenia.");
+                await AfterWrite(()=>LocalRecords.SaveManualReview(path,asset,before,previous,state,reason,restriction,evidence));return;
+            }catch(InvalidDataException ex){UiLanguage.Message(this,ex.Message,"Metrologické vyhodnotenie",MessageBoxButtons.OK,MessageBoxIcon.Warning);form.DialogResult=DialogResult.None;}
         }
     }
     async Task EditFullInstrument(string asset)

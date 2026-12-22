@@ -177,6 +177,7 @@ internal static partial class LocalRecords
     static void StoreCalibration(SqliteConnection db,SqliteTransaction tx,CalibrationInput x,bool received)
     {
         var performer=Required(x.Performer,"Vykonal");var cert=Required(x.Certificate,"Číslo certifikátu");
+        var priorReview=ReviewValue(db,tx,x.Asset);
         if(x.Date>DateOnly.FromDateTime(DateTime.Today)||x.Date.Year<1900)throw new InvalidDataException("Dátum kalibrácie nie je platný.");
         if(x.Mode is not ("internal" or "external"))throw new InvalidDataException("Vyberte typ kalibrácie.");
         string state=x.Result switch{"Vyhovuje"=>"valid","Vyhovuje s obmedzením"=>"restricted","Nevyhovuje"=>"failed","Neurčený" when x.FromCertificate=>"unreviewed",_=>throw new InvalidDataException("Neplatný výsledok.")};
@@ -197,6 +198,7 @@ internal static partial class LocalRecords
         Audit(db,tx,"calibration",x.Asset,received?"sync-record":"record",null,x);
         if(current&&x.Result=="Neurčený")Exec(db,tx,"UPDATE instrument SET needs_review=1 WHERE id=$id",("$id",id));
         if(current)Audit(db,tx,"instrument",x.Asset,"calibration_update",new{last,oldState,oldMode,oldResult,oldCertificate},new{last=date,state,mode=x.Mode,result=x.Result,certificate=cert});
+        AuditReviewReset(db,tx,x.Asset,priorReview,"Nová kalibrácia",received);
         if(!received)Track(db,tx,new Change(Identify(db,tx,x.Asset),Calibration:x),false);
     }
     internal static void Attach(string path,string asset,long? calibration,string kind,string description,string source)
@@ -211,6 +213,7 @@ internal static partial class LocalRecords
     static void StoreAttachment(SqliteConnection db,SqliteTransaction tx,string asset,long? calibration,string kind,string description,string name,byte[] bytes,bool received)
     {
         if(kind is not ("certificate" or "attachment"))throw new InvalidDataException("Neplatný druh prílohy.");
+        var priorReview=kind=="certificate"?ReviewValue(db,tx,asset):"unreviewed";
         var ext=Path.GetExtension(name);
         if(!Allowed.Contains(ext)||(kind=="certificate"&&!ext.Equals(".pdf",StringComparison.OrdinalIgnoreCase)))throw new InvalidDataException("Certifikát musí byť PDF; iné prílohy: PNG/JPG/TXT/XLSX/DOCX/PDF.");
         if(ext.Equals(".pdf",StringComparison.OrdinalIgnoreCase)&&!bytes.AsSpan().StartsWith("%PDF-"u8))throw new InvalidDataException("Súbor nemá platnú PDF hlavičku.");
@@ -228,6 +231,7 @@ internal static partial class LocalRecords
             if((long)duplicate.ExecuteScalar()!>0)throw new InvalidDataException("Dokument je už priradený k tomuto meradlu. Duplicita preskočená.");
         Exec(db,tx,"INSERT INTO local_attachment(instrument_id,calibration_id,kind,filename,description,uploaded_at,actor,sha256,content) VALUES($id,$cal,$kind,$name,$desc,$time,$actor,$hash,$data)",("$id",id),("$cal",calibration),("$kind",kind),("$name",name),("$desc",description.Trim()),("$time",DateTimeOffset.UtcNow.ToString("O")),("$actor",SessionActor),("$hash",hash),("$data",bytes));
         Audit(db,tx,"attachment",asset,received?"sync-upload":"upload",null,new{calibration,kind,name,description,hash,size=bytes.Length});
+        if(kind=="certificate")AuditReviewReset(db,tx,asset,priorReview,"Nový kalibračný certifikát",received);
         if(!received)TrackFile(db,tx,asset,hash);
     }
     internal static (string Name,byte[] Bytes) ReadAttachment(string path,long id)

@@ -26,7 +26,7 @@ internal sealed partial class MainWindow
         grid.CellDoubleClick+=async(s,e)=>{
             if(busy||page!="Meradlá"||e.RowIndex<0||grid.Rows[e.RowIndex].Cells["ID"].Value is not string id)return;
 #if !VCK_DEMO
-            if(IsAdmin&&CanWrite&&e.ColumnIndex>=0&&grid.Columns[e.ColumnIndex].Name=="Stav"){
+            if(CanWrite&&e.ColumnIndex>=0&&grid.Columns[e.ColumnIndex].Name=="Metrologický stav"){
                 try{await EditManualReview(id);}catch(Exception ex){UiLanguage.Message(this,ex.Message,"Manuálne posúdenie meradla",MessageBoxButtons.OK,MessageBoxIcon.Warning);}return;
             }
 #endif
@@ -141,10 +141,11 @@ internal sealed partial class MainWindow
         var table=DemoRows();
         table.Columns["Stav"]!.ColumnName="Metrologický stav";
 #else
-        var table=Query("SELECT i.asset_id AS 'ID',i.name AS 'Meradlo',d.name AS 'Oddelenie',i.last_calibration AS 'Posledná kalibrácia',i.interval_months AS 'Interval (mesiace)',/*effective*/i.metrological_state AS 'Metrologický stav' FROM instrument i JOIN department d ON d.id=i.department_id WHERE "+Scope+" ORDER BY i.asset_id");
+        var table=Query("SELECT i.asset_id AS 'ID',i.name AS 'Meradlo',d.name AS 'Oddelenie',i.last_calibration AS 'Posledná kalibrácia',i.interval_months AS 'Interval (mesiace)',/*effective*/i.metrological_state AS 'Metrologický stav',i.metrological_state AS '__raw_state' FROM instrument i JOIN department d ON d.id=i.department_id WHERE "+Scope+" ORDER BY i.asset_id");
 #endif
         AddNextCalibration(table);
-        AddDueStatus(table,"Metrologický stav");
+        AddDueStatus(table,table.Columns.Contains("__raw_state")?"__raw_state":"Metrologický stav");
+        if(table.Columns.Contains("__raw_state"))table.Columns.Remove("__raw_state");
         return table;
     }
     static void AddDueStatus(DataTable table,string stateColumn)
@@ -350,7 +351,7 @@ internal sealed partial class MainWindow
 #if !VCK_DEMO
         string? action=null;string noteToSave="";
         if(CanWrite)dialog.AddAction(IsAdmin?"Upraviť všetky údaje":"Upraviť meradlo",()=>{action="edit";dialog.Close();});
-        if(IsAdmin&&CanWrite)dialog.AddAction("Manuálne upraviť stav",()=>{action="review";dialog.Close();});
+        if(CanWrite)dialog.AddAction("Vyhodnotiť metrologický stav",()=>{action="review";dialog.Close();});
 #endif
         foreach(DataColumn col in data.Columns)
         {
@@ -358,7 +359,7 @@ internal sealed partial class MainWindow
                 dialog.Section("Použitie a kalibrácia");
 #if !VCK_DEMO
                 if(CanWrite)dialog.AddAction(IsAdmin?"Upraviť všetky údaje":"Upraviť meradlo",()=>{action="edit";dialog.Close();});
-                if(IsAdmin&&CanWrite)dialog.AddAction("Manuálne upraviť stav",()=>{action="review";dialog.Close();});
+                if(CanWrite)dialog.AddAction("Vyhodnotiť metrologický stav",()=>{action="review";dialog.Close();});
 #endif
             }
             var raw=data.Rows[0][col];var value=raw is DateTime date?date.ToString("dd.MM.yyyy"):Convert.ToString(raw);
@@ -375,8 +376,21 @@ internal sealed partial class MainWindow
         using(var history=Query("SELECT c.calibration_date,c.result,coalesce(c.certificate_number,'') FROM calibration c JOIN instrument i ON i.id=c.instrument_id WHERE i.asset_id=$asset AND "+Scope+" ORDER BY c.calibration_date DESC,c.id DESC",asset)){
             int n=0;foreach(DataRow r in history.Rows)dialog.ReadField("calhistory"+n++,Convert.ToString(r[0])??"",Convert.ToString(r[1])+" | "+Convert.ToString(r[2]));
         }
+        dialog.Section("História vyhodnotení");
+        var assessments=LocalRecords.GetReviewHistory(Database,asset);
+        if(assessments.Length==0)dialog.ReadField("no-review","Vyhodnotenie","Zatiaľ nebolo vykonané.");
+        int ri=0;
+        foreach(var assessment in assessments){
+            var local=DateTimeOffset.TryParse(assessment.At,out var stamp)?stamp.ToLocalTime().ToString("dd.MM.yyyy HH:mm"):assessment.At;
+            var desc=MetroText(assessment.BeforeState)+" → "+MetroText(assessment.State);
+            if(!string.IsNullOrWhiteSpace(assessment.Restriction))desc+="\r\nPopis obmedzenia: "+assessment.Restriction;
+            if(!string.IsNullOrWhiteSpace(assessment.Reason))desc+="\r\nPoznámka: "+assessment.Reason;
+            dialog.NoteField("reviewhist"+ri++,local+" | "+assessment.Author,desc,true);
+        }
+        foreach(var reset in LocalRecords.GetReviewResetHistory(Database,asset))
+            dialog.NoteField("reviewreset"+ri++,reset.Time+" | "+reset.Actor,MetroText(reset.Before)+" → Nevyhodnotené\r\n"+reset.Reason,true);
         dialog.Section("Poznámky");
-        if(CanWrite&&LocalRecords.GetManualReview(Database,asset) is {} assessment)dialog.NoteField("assessment-note","Posledná poznámka posúdenia | "+assessment.Author,assessment.Reason,true);
+        if(assessments.FirstOrDefault() is {} evaluation&&!string.IsNullOrWhiteSpace(evaluation.Reason))dialog.NoteField("assessment-note","Posledná poznámka vyhodnotenia | "+evaluation.Author,evaluation.Reason,true);
         if(CanWrite){
             dialog.NoteField("newnote","Nová poznámka (udalosti, poruchy, dôvod opakovanej kontroly)","",false);
             dialog.AddAction("Uložiť poznámku",()=>{

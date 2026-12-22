@@ -63,7 +63,7 @@ internal sealed partial class MainWindow
         view.CellDoubleClick+=async(s,e)=>{if(e.RowIndex<0||busy)return;try{await EditReceiptForm(Pick());}catch(Exception ex){UiLanguage.Message(this,ex.Message,"VCK-METROLOGY CENTER");}};
         view.Disposed+=(s,e)=>data.Dispose();
     }
-    static string MetroText(string s)=>s switch{"approved"=>"Schválené na používanie","prohibited"=>"NEPOUŽÍVAŤ – červená zóna","valid"=>"Platné","failed"=>"NEVYHOVUJE – NEPOUŽÍVAŤ","restricted"=>"Obmedzené použitie","invalid"=>"Neplatné","in_calibration"=>"V kalibrácii / na kontrole","retired"=>"Vyradené",_=>"Neoverené"};
+    static string MetroText(string s)=>s switch{"workshop"=>"V dielni","approved"=>"Vyhovuje","prohibited"=>"Nevyhovuje","valid"=>"Platné","failed"=>"NEVYHOVUJE – NEPOUŽÍVAŤ","restricted"=>"Obmedzenie","invalid"=>"Neplatné","in_calibration"=>"V kalibrácii / na kontrole","retired"=>"Vyradené",_=>"Nevyhodnotené"};
     async Task ReceiptSave(EntryDialog f,Func<Action> capture)
     {
         // Preserve the filled form on validation or transaction failures.
