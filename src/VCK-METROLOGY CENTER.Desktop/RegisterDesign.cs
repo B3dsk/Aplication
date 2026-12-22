@@ -39,10 +39,10 @@ internal sealed partial class MainWindow
         bool dark=palette.Card.GetBrightness()<0.5f;
         return value switch
         {
-            "failed" or "invalid" or "Po termíne" or "Nevyhovuje" => (palette.Danger,palette.AlertBackground),
+            "prohibited" or "NEPOUŽÍVAŤ – červená zóna" or "failed" or "invalid" or "Po termíne" or "Nevyhovuje" => (palette.Danger,palette.AlertBackground),
             "restricted" or "Vyhovuje s obmedzením" or "Do 30 dní" or "Končí kalibrácia" =>
                 dark ? (Color.FromArgb(255,215,132),Color.FromArgb(72,49,15)) : (Color.FromArgb(119,65,0),Color.FromArgb(255,239,201)),
-            "Pripravené na výdaj" or "valid" or "Vyhovuje" or "Nad 60 dní" =>
+            "Pripravené na výdaj" or "approved" or "Schválené na používanie" or "valid" or "Vyhovuje" or "Nad 60 dní" =>
                 (palette.Good,dark?Color.FromArgb(19,55,43):Color.FromArgb(222,246,233)),
             "V dielni" or "Interné spracovanie" or "31–60 dní" or "in_calibration" or "V kalibrácii / na kontrole" => (palette.Text,palette.Selection),
             "Stornované" or "Vydané" or "retired" or "Vyradené" or "Neurčený" or "unreviewed" => (palette.Muted,palette.Background),

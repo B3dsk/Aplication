@@ -297,6 +297,7 @@ internal static partial class LocalRecords
             VerifyExchange(dir,input);
             VerifyRecordExchange(dir,input);
             VerifyFullEditing(dir,input);
+            VerifyManualReview(dir,input);
             VerifyTotalDelete(dir,input);
             VerifyCertificateDates(dir,input);
             AddInstrument(db,input);

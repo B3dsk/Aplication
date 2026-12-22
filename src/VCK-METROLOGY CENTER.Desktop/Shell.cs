@@ -23,7 +23,15 @@ internal sealed partial class MainWindow
         content.Controls.Add(surface);
         shell.Controls.Add(navigation,0,0);shell.Controls.Add(sidebarGrip,1,0);shell.Controls.Add(layout,2,0);Controls.Add(shell);
         ConfigureSidebarGrip();
-        grid.CellDoubleClick+=(s,e)=>{if(!busy&&page=="Meradlá"&&e.RowIndex>=0&&grid.Rows[e.RowIndex].Cells["ID"].Value is string id)ShowInstrument(id);};
+        grid.CellDoubleClick+=async(s,e)=>{
+            if(busy||page!="Meradlá"||e.RowIndex<0||grid.Rows[e.RowIndex].Cells["ID"].Value is not string id)return;
+#if !VCK_DEMO
+            if(IsAdmin&&CanWrite&&e.ColumnIndex>=0&&grid.Columns[e.ColumnIndex].Name=="Stav"){
+                try{await EditManualReview(id);}catch(Exception ex){UiLanguage.Message(this,ex.Message,"Manuálne posúdenie meradla",MessageBoxButtons.OK,MessageBoxIcon.Warning);}return;
+            }
+#endif
+            ShowInstrument(id);
+        };
     }
     void ApplyShellZoom(Font font,float factor)=>ResizeSidebar(font,factor);
     void Navigate(string target)
@@ -119,7 +127,10 @@ internal sealed partial class MainWindow
     {
         using var db=new SqliteConnection(new SqliteConnectionStringBuilder{DataSource=Database,Mode=SqliteOpenMode.ReadOnly}.ToString());
         if(CurrentRole=="quality"||(CurrentRole=="department"&&!sql.Contains(Scope,StringComparison.Ordinal)))throw new UnauthorizedAccessException("Dotaz nie je povolený.");
-        db.Open();using var cmd=db.CreateCommand();cmd.CommandText=sql.Contains("/*effective*/",StringComparison.Ordinal)?sql.Replace("/*effective*/i.metrological_state",CckMc.InstrumentStatus.EffectiveSql(db)):sql;
+        db.Open();using var cmd=db.CreateCommand();
+        if(sql.Contains("/*effective*/",StringComparison.Ordinal))sql=sql.Replace("/*effective*/i.metrological_state",CckMc.InstrumentStatus.EffectiveSql(db));
+        if(sql.Contains("/*review*/",StringComparison.Ordinal))sql=sql.Replace("/*review*/i.metrological_state",CckMc.InstrumentStatus.ReviewSql(db));
+        cmd.CommandText=sql;
         if(sql.Contains(Scope,StringComparison.Ordinal))BindScope(cmd);
         if(asset!=null)cmd.Parameters.AddWithValue("$asset",asset);
         using var r=cmd.ExecuteReader();var table=new DataTable();table.Load(r);return table;
@@ -325,12 +336,12 @@ internal sealed partial class MainWindow
         Put(notifications,ActionButton("Nastaviť upozornenia a e-mail",()=>{Navigate("Nastavenia upozornení");return Task.CompletedTask;}));
         Put(stack,notifications);
     }
-    void ShowInstrument(string asset)
+    void ShowInstrument(string asset,bool showNotes=false)
     {
 #if VCK_DEMO
         using var data=DemoRows(exact:asset);
 #else
-        using var data=Query("SELECT i.asset_id AS 'ID',i.name AS 'Názov',i.manufacturer AS 'Výrobca',i.serial AS 'Sériové číslo',d.name AS 'Oddelenie',i.measurement_range AS 'Merací rozsah',i.purpose AS 'Účel použitia',i.responsible_person AS 'Zodpovedná osoba',i.last_calibration AS 'Posledná kalibrácia',i.interval_months AS 'Interval (mesiace)',/*effective*/i.metrological_state AS 'Metrologický stav' FROM instrument i JOIN department d ON d.id=i.department_id WHERE i.asset_id=$asset AND "+Scope,asset);
+        using var data=Query("SELECT i.asset_id AS 'ID',i.name AS 'Názov',i.manufacturer AS 'Výrobca',i.serial AS 'Sériové číslo',d.name AS 'Oddelenie',i.measurement_range AS 'Merací rozsah',i.purpose AS 'Účel použitia',i.responsible_person AS 'Zodpovedná osoba',i.last_calibration AS 'Posledná kalibrácia',i.interval_months AS 'Interval (mesiace)',/*effective*/i.metrological_state AS 'Metrologický stav',/*review*/i.metrological_state AS 'Stav používania',i.metrological_state AS 'Výsledok kalibrácie',i.notes AS 'Pôvodná poznámka' FROM instrument i JOIN department d ON d.id=i.department_id WHERE i.asset_id=$asset AND "+Scope,asset);
 #endif
         if(data.Rows.Count==0)return;
         AddNextCalibration(data);
@@ -339,6 +350,7 @@ internal sealed partial class MainWindow
 #if !VCK_DEMO
         string? action=null;string noteToSave="";
         if(CanWrite)dialog.AddAction(IsAdmin?"Upraviť všetky údaje":"Upraviť meradlo",()=>{action="edit";dialog.Close();});
+        if(IsAdmin&&CanWrite)dialog.AddAction("Manuálne upraviť stav",()=>{action="review";dialog.Close();});
 #endif
         foreach(DataColumn col in data.Columns)
         {
@@ -346,10 +358,11 @@ internal sealed partial class MainWindow
                 dialog.Section("Použitie a kalibrácia");
 #if !VCK_DEMO
                 if(CanWrite)dialog.AddAction(IsAdmin?"Upraviť všetky údaje":"Upraviť meradlo",()=>{action="edit";dialog.Close();});
+                if(IsAdmin&&CanWrite)dialog.AddAction("Manuálne upraviť stav",()=>{action="review";dialog.Close();});
 #endif
             }
             var raw=data.Rows[0][col];var value=raw is DateTime date?date.ToString("dd.MM.yyyy"):Convert.ToString(raw);
-            if(col.ColumnName=="Metrologický stav"&&!string.IsNullOrWhiteSpace(value))value=MetroText(value);
+            if(col.ColumnName is ("Metrologický stav" or "Stav používania" or "Výsledok kalibrácie")&&!string.IsNullOrWhiteSpace(value))value=MetroText(value);
             dialog.TextField("detail"+index++,col.ColumnName,string.IsNullOrWhiteSpace(value)?"Neurčené":value);
         }
         dialog.Section("História kalibrácií");
@@ -363,6 +376,7 @@ internal sealed partial class MainWindow
             int n=0;foreach(DataRow r in history.Rows)dialog.ReadField("calhistory"+n++,Convert.ToString(r[0])??"",Convert.ToString(r[1])+" | "+Convert.ToString(r[2]));
         }
         dialog.Section("Poznámky");
+        if(CanWrite&&LocalRecords.GetManualReview(Database,asset) is {} assessment)dialog.NoteField("assessment-note","Posledná poznámka posúdenia | "+assessment.Author,assessment.Reason,true);
         if(CanWrite){
             dialog.NoteField("newnote","Nová poznámka (udalosti, poruchy, dôvod opakovanej kontroly)","",false);
             dialog.AddAction("Uložiť poznámku",()=>{
@@ -384,6 +398,7 @@ internal sealed partial class MainWindow
         dialog.AddAction("Priložiť súbor",()=>{action="upload";dialog.Close();});}
         dialog.AddAction("Certifikáty a prílohy",()=>{action="cert";dialog.Close();});
 #endif
+        if(showNotes)dialog.SelectSection("Poznámky");
         dialog.ShowDialog(this);
 #if !VCK_DEMO
         if(action=="cert")BeginInvoke(new Action(async()=>{
@@ -399,7 +414,7 @@ internal sealed partial class MainWindow
             }catch(Exception ex){UiLanguage.Message(this,ex.Message,"VCK-METROLOGY CENTER",MessageBoxButtons.OK,MessageBoxIcon.Error);}
         }));
         else if(action!=null)BeginInvoke(new Action(async()=>{
-            try{if(action=="edit")await EditInstrument(asset);else if(action=="cal")await NewCalibration(asset);else if(action=="note"){await AfterWrite(()=>LocalRecords.AddInstrumentNote(Database,asset,noteToSave));ShowInstrument(asset);}else await UploadAttachment(asset);}
+            try{if(action=="edit")await EditInstrument(asset);else if(action=="review")await EditManualReview(asset);else if(action=="cal")await NewCalibration(asset);else if(action=="note"){await AfterWrite(()=>LocalRecords.AddInstrumentNote(Database,asset,noteToSave));ShowInstrument(asset,true);}else await UploadAttachment(asset);}
             catch(Exception ex){UiLanguage.Message(this,ex.Message,"VCK-METROLOGY CENTER",MessageBoxButtons.OK,MessageBoxIcon.Error);}
         }));
 #endif

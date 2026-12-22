@@ -14,7 +14,7 @@ internal sealed partial class MainWindow
         if(testMode||!File.Exists(Database)){Put(stack,Note("Evidencia zatiaľ nie je načítaná. Nový príjem umožní založiť aj prvé meradlo."));return;}
         LocalRecords.EnsureReceipts(Database);
         using var all=Query("""
-        SELECT r.id AS rid,i.id AS iid,w.revision AS rev,r.receipt_number AS 'Číslo príjmu',r.received_on AS 'Prijaté',d.name AS 'Oddelenie',i.asset_id AS 'ID meradla',i.name AS 'Meradlo',r.requested_action AS 'Úkon',w.state AS code,i.metrological_state AS metro,w.released_on AS 'Vydané',w.calibration_id AS cal,r.handed_by AS handed,r.received_by AS received,r.intake_condition AS condition,r.damage_notes AS damage,r.notes AS notes
+        SELECT r.id AS rid,i.id AS iid,w.revision AS rev,r.receipt_number AS 'Číslo príjmu',r.received_on AS 'Prijaté',d.name AS 'Oddelenie',i.asset_id AS 'ID meradla',i.name AS 'Meradlo',r.requested_action AS 'Úkon',w.state AS code,i.metrological_state AS metro,/*review*/i.metrological_state AS review,/*effective*/i.metrological_state AS effective,w.released_on AS 'Vydané',w.calibration_id AS cal,r.handed_by AS handed,r.received_by AS received,r.intake_condition AS condition,r.damage_notes AS damage,r.notes AS notes
         FROM receipt_work w JOIN receipt r ON r.id=w.receipt_id JOIN instrument i ON i.id=w.instrument_id JOIN department d ON d.id=r.department_id ORDER BY r.received_on DESC,r.id DESC,i.asset_id
         """);
         var counts=all.AsEnumerable().GroupBy(r=>r.Field<string>("code")).ToDictionary(g=>g.Key!,g=>g.Count());
@@ -31,10 +31,10 @@ internal sealed partial class MainWindow
         var searchBox=new TextBox{Text=receiptSearch,PlaceholderText="Číslo príjmu, ID alebo názov",Width=250};
         var filtersRow=new FlowLayoutPanel{AutoSize=true,WrapContents=true};filtersRow.Controls.Add(filter);filtersRow.Controls.Add(searchBox);Put(stack,filtersRow);
         var data=all.Copy();data.Columns.Add("Stav",typeof(string));data.Columns.Add("Metrologický stav",typeof(string));
-        foreach(DataRow r in data.Rows){r["Stav"]=LocalRecords.ReceiptState(Convert.ToString(r["code"])??"");r["Metrologický stav"]=MetroText(Convert.ToString(r["metro"])=="retired"?"retired":Convert.ToString(r["code"]) is "released" or "cancelled"?Convert.ToString(r["metro"])??"":"in_calibration");}
+        foreach(DataRow r in data.Rows){r["Stav"]=LocalRecords.ReceiptState(Convert.ToString(r["code"])??"");r["Metrologický stav"]=MetroText(Convert.ToString(r["effective"])??"");}
         var view=new DataGridView{ReadOnly=true,AllowUserToAddRows=false,AllowUserToDeleteRows=false,RowHeadersVisible=false,MultiSelect=false,SelectionMode=DataGridViewSelectionMode.FullRowSelect,AutoSizeColumnsMode=DataGridViewAutoSizeColumnsMode.DisplayedCells,AutoSizeRowsMode=DataGridViewAutoSizeRowsMode.AllCells,ColumnHeadersHeightSizeMode=DataGridViewColumnHeadersHeightSizeMode.AutoSize,Height=Math.Max(220,content.ClientSize.Height-270),BackgroundColor=Color.White,EnableHeadersVisualStyles=false,DataSource=data.DefaultView};
         view.ColumnHeadersDefaultCellStyle.BackColor=Navy;view.ColumnHeadersDefaultCellStyle.ForeColor=Color.White;view.DefaultCellStyle.Padding=new Padding(5,4,5,4);
-        void HideInternal(){foreach(var name in new[]{"rid","iid","rev","code","metro","cal","handed","received","condition","damage","notes"})if(view.Columns[name] is DataGridViewColumn c)c.Visible=false;}
+        void HideInternal(){foreach(var name in new[]{"rid","iid","rev","code","metro","review","effective","cal","handed","received","condition","damage","notes"})if(view.Columns[name] is DataGridViewColumn c)c.Visible=false;}
         view.DataBindingComplete+=(s,e)=>HideInternal();
         void Filter()
         {
@@ -63,7 +63,7 @@ internal sealed partial class MainWindow
         view.CellDoubleClick+=async(s,e)=>{if(e.RowIndex<0||busy)return;try{await EditReceiptForm(Pick());}catch(Exception ex){UiLanguage.Message(this,ex.Message,"VCK-METROLOGY CENTER");}};
         view.Disposed+=(s,e)=>data.Dispose();
     }
-    static string MetroText(string s)=>s switch{"valid"=>"Platné","failed"=>"NEVYHOVUJE – NEPOUŽÍVAŤ","restricted"=>"Obmedzené použitie","invalid"=>"Neplatné","in_calibration"=>"V kalibrácii / na kontrole","retired"=>"Vyradené",_=>"Neoverené"};
+    static string MetroText(string s)=>s switch{"approved"=>"Schválené na používanie","prohibited"=>"NEPOUŽÍVAŤ – červená zóna","valid"=>"Platné","failed"=>"NEVYHOVUJE – NEPOUŽÍVAŤ","restricted"=>"Obmedzené použitie","invalid"=>"Neplatné","in_calibration"=>"V kalibrácii / na kontrole","retired"=>"Vyradené",_=>"Neoverené"};
     async Task ReceiptSave(EntryDialog f,Func<Action> capture)
     {
         // Preserve the filled form on validation or transaction failures.
@@ -143,9 +143,9 @@ internal sealed partial class MainWindow
     {
         if(Convert.ToString(r["code"])!="ready")throw new InvalidOperationException("Najprv zmeňte stav na Pripravené na výdaj.");
         using var f=new EntryDialog("Výdaj meradla",uiZoom);
-        f.ReadField("asset","Meradlo",Convert.ToString(r["ID meradla"])??"");f.ReadField("state","Metrologický stav",MetroText(Convert.ToString(r["metro"])??""));
+        f.ReadField("asset","Meradlo",Convert.ToString(r["ID meradla"])??"");f.ReadField("state","Výsledok kalibrácie",MetroText(Convert.ToString(r["metro"])??""));f.ReadField("review","Manuálne posúdenie",MetroText(Convert.ToString(r["review"])??""));
         f.DateField("date","Dátum výdaja *");f.TextField("issued","Vydal *",Environment.UserName);f.TextField("returned","Prevzal späť *");f.TextField("notes","Poznámka / dôvod výdaja");
-        f.Choice("ack","Potvrdenie obmedzenia pri neplatnom alebo nevyhovujúcom meradle",["Nie","Áno – odovzdané s upozornením NEPOUŽÍVAŤ / obmedzenie"]);
+        f.Choice("ack","Potvrdenie obmedzenia pri neschválenom alebo nevyhovujúcom meradle",["Nie","Áno – odovzdané s upozornením NEPOUŽÍVAŤ / obmedzenie"]);
         await ReceiptSave(f,()=>{
             var path=Database;var rid=RId(r);var iid=IId(r);var rev=Rev(r);var date=f.Date("date");var issued=f.Value("issued");var returned=f.Value("returned");var notes=f.Value("notes");var ack=f.Value("ack").StartsWith("Áno");
             return ()=>LocalRecords.ReleaseReceipt(path,rid,iid,rev,date,issued,returned,notes,ack);

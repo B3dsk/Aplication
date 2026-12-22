@@ -189,6 +189,9 @@ internal static partial class LocalRecords
         EnsureReceipts(path);using var db=Open(path);using var tx=db.BeginTransaction();
         var row=Item(db,tx,receipt,instrument);
         CheckRevision(row,revision);
+        var assessment=Convert.ToString(Scalar(db,tx,"SELECT "+CckMc.InstrumentStatus.ReviewSql(db,tx)+" FROM instrument i WHERE i.id=$i",("$i",instrument)));
+        if(assessment!="approved"&&(!acknowledge||string.IsNullOrWhiteSpace(note)))
+            throw new InvalidDataException("Meradlo nemá manuálne schválenie. Potvrďte výdaj s upozornením NEPOUŽÍVAŤ a uveďte dôvod, alebo požiadajte administrátora o posúdenie.");
         var delta=NextDelta(db,tx,receipt,row) with{Release=new(date,issued,returned,note,acknowledge,Str(row,"metrological_state"))};
         ApplyReceipt(db,tx,delta);
         tx.Commit();
@@ -242,6 +245,14 @@ internal static partial class LocalRecords
                 if(Convert.ToString(Scalar(db,tx,"SELECT workflow_state FROM receipt"))!="Čiastočne vydané"||Convert.ToString(Scalar(db,tx,"SELECT metrological_state FROM instrument WHERE asset_id='R-1'"))!="failed")throw new Exception("Partial release or metrology regression.");
                 tx.Commit();
             }
+            long second;using(var db=Open(path))using(var tx=db.BeginTransaction()){second=Convert.ToInt64(Scalar(db,tx,"SELECT id FROM instrument WHERE asset_id='R-2'"));tx.Commit();}
+            TransitionReceipt(path,rid,second,0,"internal","Kontrola",null);
+            AddCalibration(path,new("R-2",today,"Demo","internal","Vyhovuje","CERT-R2"));
+            long secondCal;using(var db=Open(path))using(var tx=db.BeginTransaction()){secondCal=Convert.ToInt64(Scalar(db,tx,"SELECT id FROM calibration WHERE instrument_id=$i",("$i",second)));tx.Commit();}
+            TransitionReceipt(path,rid,second,1,"ready","Kontrola",secondCal);
+            if(!Rejected(()=>ReleaseReceipt(path,rid,second,2,today,"A","B","",false)))throw new Exception("Unreviewed instrument released as approved.");
+            SaveManualReview(path,"R-2",GetFullProfile(path,"R-2"),null,"approved","Kontrola laboratóriom");
+            ReleaseReceipt(path,rid,second,2,today,"A","B","",false);
         }finally{Directory.Delete(dir,true);}
     }
 }

@@ -378,6 +378,7 @@ internal sealed partial class MainWindow
         }
         public void TextField(string key,string label,string initial="")=>AddField(key,label,new TextBox{Text=initial,MaxLength=500,ReadOnly=readOnly,BorderStyle=BorderStyle.FixedSingle});
         public void NoteField(string key,string label,string value,bool locked)=>AddField(key,label,new TextBox{Text=value,Multiline=true,ScrollBars=ScrollBars.Vertical,MaxLength=4000,ReadOnly=locked,Height=120});
+        public void SelectSection(string label){foreach(TabPage tab in sections.TabPages)if(tab.Text==label){sections.SelectedTab=tab;break;}}
         public void ReadField(string key,string label,string value)=>AddField(key,label,new TextBox{Text=value,ReadOnly=true,BorderStyle=BorderStyle.FixedSingle,BackColor=Color.FromArgb(243,247,250)});
         public void CheckedChoices(string key,string label,IEnumerable<string> options)
         {
@@ -612,6 +613,28 @@ internal sealed partial class MainWindow
                 UiLanguage.Message(this,ex.Message,"Upraviť meradlo",MessageBoxButtons.OK,MessageBoxIcon.Warning);
                 form.DialogResult=DialogResult.None;
             }
+        }
+    }
+    async Task EditManualReview(string asset)
+    {
+        RequireWrite();if(!IsAdmin)throw new UnauthorizedAccessException("Metrologické posúdenie môže uložiť iba administrátor.");
+        var path=Database;var before=LocalRecords.GetFullProfile(path,asset);var d=before.Values.Details;var previous=LocalRecords.GetManualReview(path,asset);
+        var choices=new Dictionary<string,string>{{"unreviewed","Neoverené – čaká na posúdenie"},{"approved","Schválené na používanie"},{"restricted","Obmedzené použitie"},{"prohibited","NEPOUŽÍVAŤ – červená zóna"}};
+        using var form=new EntryDialog("Manuálne posúdenie meradla",uiZoom);
+        form.ReadField("asset","Meradlo",asset+" | "+before.Values.Basic.Name);
+        form.ReadField("technical","Výsledok kalibrácie (technický údaj)",MetroText(d.State));
+        form.ReadField("last","Posledná kalibrácia",d.LastCalibration);
+        form.ReadField("cert","Číslo certifikátu",d.Certificate);
+        if(previous!=null)form.ReadField("previous","Posledné posúdenie",previous.Author+" | "+previous.At);
+        string current=previous?.State??"unreviewed";
+        if(current=="approved"&&(previous!.LastCalibration!=d.LastCalibration||previous.Certificate!=d.Certificate||previous.TechnicalState!=d.State||previous.SourceResult!=d.SourceResult))current="unreviewed";
+        form.Choice("review-status","Rozhodnutie zodpovednej osoby *",choices.Values,choices.GetValueOrDefault(current,choices["unreviewed"]));
+        form.NoteField("review-reason","Dôvod / poznámka *",previous?.Reason??"",false);
+        while(form.ShowDialog(this)==DialogResult.OK){
+            try{
+                var state=choices.First(x=>x.Value==form.Value("review-status")).Key;var reason=form.Value("review-reason");
+                await AfterWrite(()=>LocalRecords.SaveManualReview(path,asset,before,previous,state,reason));return;
+            }catch(InvalidDataException ex){UiLanguage.Message(this,ex.Message,"Manuálne posúdenie meradla",MessageBoxButtons.OK,MessageBoxIcon.Warning);form.DialogResult=DialogResult.None;}
         }
     }
     async Task EditFullInstrument(string asset)

@@ -94,7 +94,7 @@ internal static partial class LocalRecords
     }
     internal static InstrumentNote[] GetInstrumentNotes(string path,string asset)
     {
-        using var db=new SqliteConnection(new SqliteConnectionStringBuilder{DataSource=path,Mode=SqliteOpenMode.ReadOnly}.ToString());db.Open();
+        using var db=new SqliteConnection(new SqliteConnectionStringBuilder{DataSource=path,Mode=SqliteOpenMode.ReadOnly,Pooling=false}.ToString());db.Open();
         using var c=Cmd(db,null,"SELECT new_value FROM audit_log WHERE entity_type='instrument' AND entity_key=$a AND action='note'",("$a",asset));
         using var r=c.ExecuteReader();var result=new List<InstrumentNote>();
         while(r.Read()){var note=JsonSerializer.Deserialize<InstrumentNote>(r.GetString(0));if(note!=null)result.Add(note);}

@@ -12,7 +12,7 @@ internal static partial class LocalRecords
     sealed record Edit(ProfileVersion Before,Profile After);
     sealed record Document(string Hash,string Name,string Kind,string Description,string Number,
         string ShortNumber,string Serial,string? CalibrationDate,string? CalibrationNumber,string Performer,string Result);
-    sealed record Change(Identity Target,Edit? Edit=null,CalibrationInput? Calibration=null,Document? Document=null,string? Revoke=null,FullEdit? FullEdit=null,InstrumentNote? Note=null);
+    sealed record Change(Identity Target,Edit? Edit=null,CalibrationInput? Calibration=null,Document? Document=null,string? Revoke=null,FullEdit? FullEdit=null,InstrumentNote? Note=null,ManualReview? Review=null);
 
     static Identity Identify(SqliteConnection db,SqliteTransaction tx,string asset)
     {
@@ -255,7 +255,7 @@ internal static partial class LocalRecords
             try{
                 var payload=Verified(file,hash,131072);
                 var change=JsonSerializer.Deserialize<Change>(payload);
-                if(change?.Target==null||new object?[]{change.Edit,change.Calibration,change.Document,change.Revoke,change.FullEdit,change.Note}.Count(x=>x!=null)!=1)
+                if(change?.Target==null||new object?[]{change.Edit,change.Calibration,change.Document,change.Revoke,change.FullEdit,change.Note,change.Review}.Count(x=>x!=null)!=1)
                     throw new InvalidDataException();
                 if(!publish&&change.Target.Department!=department&&change.FullEdit?.After.Details.Department!=department)continue;
                 var asset=Key(change.Target.Asset);
@@ -287,7 +287,7 @@ internal static partial class LocalRecords
                         if(forks.Contains((asset,revision)))throw new InvalidOperationException("Súbežné úpravy rovnakého meradla.");
                         if(ReadProfile(db,tx,asset).Revision!=revision){deferred.Add((hash,change,payload));continue;}
                     }
-                    if(Identify(db,tx,asset)!=change.Target && !(change.Note!=null&&KnownFormerIdentity(db,tx,change.Target))){
+                    if(Identify(db,tx,asset)!=change.Target && !((change.Note!=null||change.Review!=null)&&KnownFormerIdentity(db,tx,change.Target))){
                         if(pending.Any(e=>e.Hash!=hash&&e.Item.Target.Asset==asset&&e.Item.FullEdit!=null)){deferred.Add((hash,change,payload));continue;}
                         throw new InvalidOperationException("Identita meradla (oddelenie alebo sériové číslo) sa nezhoduje.");
                     }
@@ -297,6 +297,10 @@ internal static partial class LocalRecords
                         if(ReadFullProfile(db,tx,asset)!=full.Before&&pending.Any(e=>e.Hash!=hash&&e.Item.Target.Asset==asset&&e.Item.Calibration!=null)){deferred.Add((hash,change,payload));continue;}
                         ApplyFullEdit(db,tx,asset,full,true);
                     }else if(change.Note is {} note)ApplyNote(db,tx,asset,note);
+                    else if(change.Review is {} review){
+                        if((ReadManualReview(db,tx,asset)?.Id??"")!=review.Previous&&pending.Any(e=>e.Hash!=hash&&e.Item.Target.Asset==asset&&e.Item.Review?.Id==review.Previous)){deferred.Add((hash,change,payload));continue;}
+                        ApplyManualReview(db,tx,asset,review);
+                    }
                     else if(change.Calibration is {} cal){
                         if(cal.Asset!=asset||dates.Contains((change.Target,cal.Date)))throw new InvalidOperationException("Rozdielna identita alebo súbežné kalibrácie.");
                         using var c=Cmd(db,tx,"SELECT COUNT(*) FROM calibration c JOIN instrument i ON i.id=c.instrument_id WHERE i.asset_id=$a AND c.calibration_date=$d",
