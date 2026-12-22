@@ -49,10 +49,18 @@ internal sealed partial class MainWindow
     {
         var grid=MetricGrid();
         var labels=new List<(string Name,Label Title,Label Body)>();
+        Button? manualButton=null;
         foreach(var name in new[]{"Databáza","Synchronizácia","Záloha"}){
             var card=WorkspaceCard();card.Dock=DockStyle.Fill;card.Padding=new Padding(10,8,10,8);
             var title=Heading(name+" • NEOVERENÉ");Put(card,title);
             var body=Note("Čaká na kontrolu.");Put(card,body);
+            if(name=="Synchronizácia"){
+                manualButton=ActionButton("Synchronizovať teraz",RefreshSharedNow,allowWhileBusy:true);
+                manualButton.Name="ManualSyncButton";
+                manualButton.Margin=new Padding(0,0,0,2);
+                Put(card,manualButton);
+                sidebarTips.SetToolTip(manualButton,UiLanguage.T("Spustí kontrolu OneDrive a výmenu údajov. Pri prebiehajúcom cykle počká."));
+            }
             int i=labels.Count;grid.Controls.Add(card,i%2,i/2);
             labels.Add((name,title,body));
         }
@@ -83,13 +91,19 @@ internal sealed partial class MainWindow
                 target.Title.ForeColor=h.Level=="OK"?DesktopThemes.Current.Good:h.Level=="CHYBA"?DesktopThemes.Current.Danger:h.Level=="NEOVERENÉ"?DesktopThemes.Current.Muted:DesktopThemes.Current.Card.GetBrightness()<0.5f?Color.FromArgb(255,201,102):Color.FromArgb(155,87,0);
                 string shortText=h.Name switch{
                     "Databáza"=>h.Level=="OK"?h.Detail.Split('•')[0].Trim():"Otvorte podrobnosti.",
-                    "Synchronizácia"=>h.Level=="OK"?"Zhoda potvrdená iným PC.":h.Level=="PREBIEHA"?"Prebieha kontrola…":"Čaká na potvrdenie / pozri podrobnosti.",
+                    "Synchronizácia"=>manualSync.Pending?"Ručná synchronizácia čaká…":manualSync.Running?"Prebieha ručná synchronizácia…":h.Level=="OK"?"Zhoda potvrdená iným PC.":h.Level=="PREBIEHA"?"Prebieha kontrola…":h.Level=="CHYBA"?"Konflikt / chyba – pozri podrobnosti.":"Čaká na potvrdenie / pozri podrobnosti.",
                     "Záloha"=>h.Detail.Split('•')[0].Trim(),
                     _=>"Otvorte podrobnosti."
                 };
                 target.Body.Text=shortText+(h.Checked==DateTimeOffset.MinValue?"":" · "+h.Checked.ToLocalTime().ToString("HH:mm:ss"));
                 sidebarTips.SetToolTip(target.Title,h.Detail);
                 sidebarTips.SetToolTip(target.Body,h.Detail);
+            }
+            if(manualButton!=null&&!manualButton.IsDisposed){
+                manualButton.Enabled=!manualSync.Active;
+                manualButton.Text=manualSync.Pending?"Čaká na cyklus…":manualSync.Running?"Synchronizuje sa…":"Synchronizovať teraz";
+                sidebarTips.SetToolTip(manualButton,UiLanguage.T("Spustí kontrolu OneDrive a výmenu údajov. Pri prebiehajúcom cykle počká.")+
+                    (lastManualSyncCompleted==DateTimeOffset.MinValue?"":"\n"+UiLanguage.T("Posledná ručná synchronizácia:")+" "+lastManualSyncCompleted.ToLocalTime().ToString("dd.MM.yyyy HH:mm:ss")));
             }
         }
         var timer=new System.Windows.Forms.Timer{Interval=15000};
@@ -102,9 +116,33 @@ internal sealed partial class MainWindow
             finally{active=false;}
         }
         timer.Tick+=Tick;
-        grid.Disposed+=(_,_)=>timer.Dispose();
+        SyncControlChanged+=PaintStatus;
+        grid.Disposed+=(_,_)=>{SyncControlChanged-=PaintStatus;timer.Dispose();};
         PaintStatus();
         if(!testMode){timer.Start();Tick(null,EventArgs.Empty);}
+    }
+    void VerifyManualSyncDashboard()
+    {
+        // With technical details hidden, the synchronization card must still expose the real action.
+        var saved=DashboardLayout;dashboardLayout=saved with{TechnicalDetails=false};
+        try{
+            Navigate("Dashboard");Application.DoEvents();
+            static IEnumerable<Control> Walk(Control parent){
+                foreach(Control child in parent.Controls){yield return child;foreach(var nested in Walk(child))yield return nested;}
+            }
+            var button=Walk(surface).OfType<Button>().SingleOrDefault(x=>x.Name=="ManualSyncButton");
+            if(button==null||!button.Visible||!button.Enabled)throw new InvalidOperationException("Manual synchronization button hidden or disabled.");
+            syncCycleActive=true;
+            NotifySyncControls();
+            if(!button.Enabled)throw new InvalidOperationException("Auto cycle must permit a queued manual request.");
+            if(!manualSync.Queue()||manualSync.Queue())throw new InvalidOperationException("Manual sync queue coalescing failed.");
+            NotifySyncControls();
+            if(button.Enabled||!manualSync.Pending)throw new InvalidOperationException("Manual sync waiting state failed.");
+            syncCycleActive=false;manualSync.Begin();NotifySyncControls();
+            if(button.Enabled||!manualSync.Running)throw new InvalidOperationException("Manual sync running state failed.");
+            manualSync.Complete();NotifySyncControls();
+            if(!button.Enabled||manualSync.Active)throw new InvalidOperationException("Manual sync button not restored.");
+        }finally{syncCycleActive=false;manualSync.Complete();dashboardLayout=saved;NotifySyncControls();}
     }
     static void VerifyOperationalStatus()
     {

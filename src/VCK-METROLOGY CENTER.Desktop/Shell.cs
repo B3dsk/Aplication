@@ -108,11 +108,11 @@ internal sealed partial class MainWindow
     }
     Label Heading(string text)=>new(){Text=text,Tag="heading",AutoSize=true,Font=title.Font,ForeColor=Navy,Margin=new Padding(0,0,0,12)};
     Label Note(string text)=>new(){Text=text,AutoSize=true,ForeColor=Muted,MaximumSize=new Size(Math.Max(200,content.ClientSize.Width-65),0),Margin=new Padding(0,0,0,12)};
-    Button ActionButton(string text,Func<Task> action)
+    Button ActionButton(string text,Func<Task> action,bool allowWhileBusy=false)
     {
         var b=new Button{Text=text,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,Padding=new Padding(14,8,14,8),Margin=new Padding(0,0,8,8)};
         StyleAction(b);
-        b.Click+=async(s,e)=>{if(busy)return;try{await action();}catch(Exception ex){UiLanguage.Message(this,ex.Message,"VCK-METROLOGY CENTER",MessageBoxButtons.OK,MessageBoxIcon.Error);}};
+        b.Click+=async(s,e)=>{if(busy&&!allowWhileBusy)return;try{await action();}catch(Exception ex){UiLanguage.Message(this,ex.Message,"VCK-METROLOGY CENTER",MessageBoxButtons.OK,MessageBoxIcon.Error);}};
         return b;
     }
     DataTable Query(string sql,string? asset=null)
@@ -188,7 +188,7 @@ internal sealed partial class MainWindow
         Put(syncCard,Note("Aktuálne revízie môže publikovať každý oprávnený PC. Historické zálohy sa automaticky nenačítavajú. Súbežné rozdielne revízie sa neprepisujú."));
         Put(syncCard,Note("Prehľad načítaný: "+DateTime.Now.ToString("dd.MM.yyyy HH:mm:ss")));
         var syncActions=new FlowLayoutPanel{AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,WrapContents=true};
-        syncActions.Controls.Add(ActionButton("Obnoviť údaje",RefreshSharedNow));
+        syncActions.Controls.Add(ActionButton("Obnoviť údaje",RefreshSharedNow,allowWhileBusy:true));
         if(!testMode)syncActions.Controls.Add(ActionButton("Stav synchronizácie",ShowSyncDiagnostics));
         if(IsAdmin&&!testMode){syncActions.Controls.Add(ActionButton("Podrobnosti synchronizácie",ShowSyncDiagnostics));syncActions.Controls.Add(ActionButton("Prevziať aktuálnu východiskovú DB",ChooseCurrentBaseline));syncActions.Controls.Add(ActionButton("Porovnať aktuálne PC",CompareLiveWorkstations));syncActions.Controls.Add(ActionButton("Porovnať historickú zálohu",CompareSharedOverview));}
         if(IsAdmin)syncActions.Controls.Add(ActionButton("Správa synchronizácie",()=>{Navigate("Databáza");return Task.CompletedTask;}));

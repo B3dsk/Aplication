@@ -8,6 +8,20 @@ internal sealed partial class MainWindow
     readonly System.Windows.Forms.Timer mirrorTimer=new(){Interval=SyncIntervalMs};
     bool mirrorWorking;
     bool syncCycleActive;
+    // UI-thread request state. A manual request is coalesced, not dropped, while a cycle is running.
+    sealed class ManualSyncRequest
+    {
+        internal bool Pending { get; private set; }
+        internal bool Running { get; private set; }
+        internal bool Active=>Pending||Running;
+        internal bool Queue(){if(Active)return false;Pending=true;return true;}
+        internal void Begin(){if(!Pending||Running)throw new InvalidOperationException("Neplatný stav ručnej synchronizácie.");Pending=false;Running=true;}
+        internal void Complete(){Pending=false;Running=false;}
+    }
+    readonly ManualSyncRequest manualSync=new();
+    DateTimeOffset lastManualSyncCompleted;
+    event Action? SyncControlChanged;
+    void NotifySyncControls()=>SyncControlChanged?.Invoke();
     readonly Label syncIndicator=new(){Dock=DockStyle.Bottom,AutoSize=true,Text="Synchronizácia – čaká na prvú kontrolu.",Padding=new Padding(0,4,0,0)};
     string syncSummary="Čaká na prvú kontrolu.";
     DateTimeOffset lastSyncCompleted;
@@ -25,6 +39,7 @@ internal sealed partial class MainWindow
     {
         syncSummary=text;
         if(!syncIndicator.IsDisposed){syncIndicator.Text="Synchronizácia • "+text;syncIndicator.ForeColor=issue?DesktopThemes.Current.Danger:DesktopThemes.Current.Text;}
+        NotifySyncControls();
     }
 
     string syncDiagnostics="Synchronizačný cyklus zatiaľ neprebehol.";
@@ -34,21 +49,44 @@ internal sealed partial class MainWindow
     {
         // A single awaited cycle prevents Excel work from starving the other jobs.
         mirrorTimer.Tick+=async(s,e)=>{
-            if(testMode||busy||mirrorWorking||mailWorking||IsDisposed||!Enabled||(!File.Exists(Database)&&string.IsNullOrWhiteSpace(syncFolder)))return;
+            if(testMode||manualSync.Active||busy||mirrorWorking||mailWorking||IsDisposed||!Enabled||(!File.Exists(Database)&&string.IsNullOrWhiteSpace(syncFolder)))return;
             mirrorTimer.Stop();
             try{await RunSyncCycle();}
             catch(Exception ex){if(!IsDisposed)state.Text="Synchronizácia: "+ex.Message;}
-            finally{if(!IsDisposed&&!Disposing)mirrorTimer.Start();}
+            finally{if(!IsDisposed&&!Disposing&&!manualSync.Active)mirrorTimer.Start();}
         };
         mirrorTimer.Start();
     }
     async Task RefreshSharedNow()
     {
-        if(testMode||busy||mirrorWorking||mailWorking||(!File.Exists(Database)&&string.IsNullOrWhiteSpace(syncFolder)))return;
-        mirrorTimer.Stop();
-        nextCertificateScanUtc=DateTime.MinValue;
-        try{await RunSyncCycle();if(!IsDisposed){var report=state.Text;Navigate("Dashboard");RefreshSidebarCounts();state.Text=report;}}
-        finally{if(!IsDisposed&&!Disposing)mirrorTimer.Start();}
+        if(testMode||IsDisposed||Disposing)return;
+        if(string.IsNullOrWhiteSpace(syncFolder)){
+            UpdateSyncIndicator("NENASTAVENÉ – chýba spoločné úložisko.",true);
+            UiLanguage.Message(this,"Najprv priraďte spoločný priečinok OneDrive.");return;
+        }
+        if(!manualSync.Queue())return;
+        mirrorTimer.Stop();NotifySyncControls();
+        try{
+            // The automatic cycle and local writes use the same UI-thread gate. Never overlap them.
+            while(!IsDisposed&&!Disposing&&(syncCycleActive||busy||mirrorWorking||mailWorking||!Enabled))
+                await Task.Delay(150);
+            if(IsDisposed||Disposing)return;
+            manualSync.Begin();NotifySyncControls();
+            nextCertificateScanUtc=DateTime.MinValue;
+            certificateScanCache.Clear();
+            lastMergeAttempt=""; // Explicit retry even when the visible branch IDs have not changed.
+            await RunSyncCycle();
+            lastManualSyncCompleted=DateTimeOffset.UtcNow;
+            if(!IsDisposed){
+                var report=state.Text;
+                if(page=="Dashboard")Navigate("Dashboard");
+                RefreshSidebarCounts();
+                state.Text=UiLanguage.T("Ručná synchronizácia dokončená.")+" "+syncSummary+" | "+report;
+            }
+        }finally{
+            manualSync.Complete();
+            if(!IsDisposed&&!Disposing){NotifySyncControls();mirrorTimer.Start();}
+        }
     }
     async Task RunSyncCycle()
     {
@@ -56,8 +94,11 @@ internal sealed partial class MainWindow
         syncCycleActive=true;
         UpdateSyncIndicator("Prebieha kontrola…");
         try{await RunSyncCycleCore();}
-        catch(Exception ex){UpdateSyncIndicator("CHYBA – "+ex.GetType().Name+". Otvorte podrobnosti.",true);throw;}
-        finally{syncCycleActive=false;}
+        catch(Exception ex){
+            syncDiagnostics="Nedokončený cyklus: "+DateTime.Now.ToString("dd.MM.yyyy HH:mm:ss")+"\r\n"+ex.Message+"\r\n\r\n"+syncDiagnostics;
+            UpdateSyncIndicator("CHYBA – "+ex.GetType().Name+". Otvorte podrobnosti.",true);throw;
+        }
+        finally{syncCycleActive=false;if(!IsDisposed&&!Disposing)NotifySyncControls();}
     }
     async Task RunSyncCycleCore()
     {

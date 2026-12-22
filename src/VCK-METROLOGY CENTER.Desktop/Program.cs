@@ -409,6 +409,7 @@ internal sealed partial class MainWindow : Form
         CalibrationInstrumentArt.VerifyPhotoRendering();
         VerifyStandards();
         VerifyOperationalStatus();
+        VerifyManualSyncDashboard();
         SystemAudit.Verify();
 #endif
         Navigate("Meradlá");
