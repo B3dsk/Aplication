@@ -35,9 +35,17 @@ internal sealed partial class MainWindow
         bool changed=stamp!=sharedViewsStamp;sharedViewsStamp=stamp;
         if(changed&&page is "Etalóny" or "Interná kalibrácia DEV")Navigate(page);
     }
+    // The full peer report belongs only in syncDiagnostics / CompareLiveWorkstations.
+    static string SyncDashboardText(string text)
+    {
+        if(text.StartsWith("LOKÁLNA KONTROLA OK",StringComparison.Ordinal))return "LOKÁLNA KONTROLA OK • výmena záznamov dokončená bez chýb.";
+        if(text.StartsWith("ZHODA POTVRDENÁ",StringComparison.Ordinal))return "ZHODA POTVRDENÁ • výmena záznamov dokončená bez chýb.";
+        return text;
+    }
+    static string DashboardCurrentDatabaseText(string text)=>text.Replace(" Cloudové doručenie ďalším PC nie je týmto potvrdené.","",StringComparison.Ordinal);
     void UpdateSyncIndicator(string text,bool issue=false)
     {
-        syncSummary=text;
+        text=SyncDashboardText(text);syncSummary=text;
         if(!syncIndicator.IsDisposed){syncIndicator.Text="Synchronizácia • "+text;syncIndicator.ForeColor=issue?DesktopThemes.Current.Danger:(text.StartsWith("LOKÁLNA KONTROLA OK",StringComparison.Ordinal)||text.StartsWith("ZHODA POTVRDENÁ",StringComparison.Ordinal))?DesktopThemes.Current.Good:DesktopThemes.Current.Text;}
         NotifySyncControls();
     }
@@ -107,7 +115,7 @@ internal sealed partial class MainWindow
         var details=new List<string>();
         void Stage(string name,LocalRecords.ExchangeResult r)=>details.Add($"{name}: prijaté {r.Imported}, konflikty/čakajúce väzby {r.Conflicts}, chyby {r.Errors}.");
         bool extended=false;int problems=0;currentDbReviewCount=0;
-        liveOverviewStatus="Kontrola PC nedokončená.";livePeerLine="";livePeerDetails="";livePeerWarning=false;liveOverviewIssues=[];liveOverviewCopies=[];
+        liveOverviewStatus="Kontrola PC nedokončená.";livePeerDetails="";liveOverviewIssues=[];liveOverviewCopies=[];
         bool Ready()=>!IsDisposed&&!Disposing&&Enabled&&!busy&&!mailWorking&&Database==path;
         if(!string.IsNullOrWhiteSpace(syncFolder)){
             busy=true;
@@ -185,7 +193,7 @@ internal sealed partial class MainWindow
         else if(!extended)UpdateSyncIndicator("VÝMENA VYPNUTÁ – skontrolujte nastavenia správcu.",true);
         else UpdateSyncIndicator(liveOverviewStatus,liveOverviewStatus.StartsWith("CHYBA",StringComparison.Ordinal));
         syncDiagnostics=$"Posledný dokončený cyklus: {DateTime.Now:dd.MM.yyyy HH:mm:ss}\r\nLokálne problémy výmeny / technické chyby: {problems}\r\nNevyriešené súbežné revízie: {currentDbReviewCount}\r\n{currentDbStatus}\r\n{liveOverviewStatus}\r\n"+(string.IsNullOrWhiteSpace(livePeerDetails)?"":"\r\nOdlišné hlásenia PC (max. 12): "+livePeerDetails+"\r\n")+(string.IsNullOrWhiteSpace(currentDbDetails)?"":"\r\n"+currentDbDetails+"\r\n")+(liveOverviewIssues.Length>0?"\r\nHlásenia PC – názov súboru a príčina (súbory zostali zachované):\r\n"+string.Join("\r\n",liveOverviewIssues.Take(20))+"\r\n":"")+(liveOverviewCopies.Length>0?"\r\nZachované kópie hlásení OneDrive (nezapočítané do zhody): "+liveOverviewCopies.Length+"\r\n"+string.Join("\r\n",liveOverviewCopies.Take(20))+"\r\n":"")+"\r\n"+string.Join("\r\n",details.Concat(messages).Distinct());
-        if(!IsDisposed){RefreshSidebarCounts();if(messages.Count>0)state.Text=string.Join("  •  ",messages);else state.Text="Lokálna kontrola "+DateTime.Now.ToString("HH:mm:ss")+" • "+currentDbStatus; }
+        if(!IsDisposed){RefreshSidebarCounts();if(messages.Count>0)state.Text=string.Join("  •  ",messages);else state.Text="Lokálna kontrola "+DateTime.Now.ToString("HH:mm:ss")+" • "+DashboardCurrentDatabaseText(currentDbStatus); }
     }
     Task ShowSyncDiagnostics()
     {
@@ -374,20 +382,37 @@ internal sealed partial class MainWindow
             fields.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
             groups.Add(fields);scroll.Controls.Add(fields);tab.Controls.Add(scroll);sections.TabPages.Add(tab);
         }
-        void AddField(string key,string label,Control input)
+        const string LockedSuffix=" | Len na čítanie";
+        const string PickerSuffix=" | Výber tlačidlom";
+        void AddField(string key,string label,Control input,bool filePicker=false)
         {
             var caption=new Label{Text=label,AutoSize=true,ForeColor=DialogInk};
-            if(input is TextBox box)box.BorderStyle=BorderStyle.FixedSingle;
-            input.Enter+=(_,_)=>caption.ForeColor=DesktopThemes.Current.Heading;
-            input.Leave+=(_,_)=>caption.ForeColor=DesktopThemes.Current.Text;
+            bool Locked()=>input is TextBoxBase text?text.ReadOnly:!input.Enabled;
+            void UpdateFieldStyle(){
+                bool locked=Locked();
+                string display=label+(locked?(filePicker?PickerSuffix:LockedSuffix):"");
+                if(caption.Text!=UiLanguage.T(display))caption.Text=display;
+                caption.ForeColor=locked?DesktopThemes.Current.Muted:DesktopThemes.Current.Text;
+                input.AccessibleName=UiLanguage.T(display);
+                input.AccessibleDescription=locked?UiLanguage.T(filePicker?"Súbor sa vyberá tlačidlom.":"Pole je len na čítanie; hodnotu možno kopírovať."):"";
+                if(input is TextBoxBase field)DesktopThemes.StyleEntryText(field);
+            }
+            if(input is TextBox box){
+                box.BorderStyle=BorderStyle.FixedSingle;box.BackColor=Color.White;box.ForeColor=DialogInk;
+                if(box.ReadOnly&&!filePicker)box.PlaceholderText="Bez údaja";
+                box.ReadOnlyChanged+=(_,_)=>UpdateFieldStyle();
+            }
+            if(input is not TextBoxBase)input.EnabledChanged+=(_,_)=>UpdateFieldStyle();
+            input.Enter+=(_,_)=>{if(!Locked())caption.ForeColor=DesktopThemes.Current.Heading;};
+            input.Leave+=(_,_)=>caption.ForeColor=Locked()?DesktopThemes.Current.Muted:DesktopThemes.Current.Text;
             labels.Add(caption);fieldLabels[key]=caption;Put(fields,caption);
-            input.Tag=label;input.AccessibleName=label;Put(fields,input);values.Add(key,input);
+            input.Tag=label;Put(fields,input);values.Add(key,input);UpdateFieldStyle();
         }
         public void TextField(string key,string label,string initial="")=>AddField(key,label,new TextBox{Text=initial,MaxLength=500,ReadOnly=readOnly,BorderStyle=BorderStyle.FixedSingle});
         public void NoteField(string key,string label,string value,bool locked)=>AddField(key,label,new TextBox{Text=value,Multiline=true,ScrollBars=ScrollBars.Vertical,MaxLength=4000,ReadOnly=locked,Height=120});
         public void SetFieldVisible(string key,bool visible){values[key].Visible=visible;fieldLabels[key].Visible=visible;values[key].Parent?.PerformLayout();}
         public void SelectSection(string label){foreach(TabPage tab in sections.TabPages)if(tab.Text==label){sections.SelectedTab=tab;break;}}
-        public void ReadField(string key,string label,string value)=>AddField(key,label,new TextBox{Text=value,ReadOnly=true,BorderStyle=BorderStyle.FixedSingle,BackColor=Color.FromArgb(243,247,250)});
+        public void ReadField(string key,string label,string value)=>AddField(key,label,new TextBox{Text=value,ReadOnly=true,BorderStyle=BorderStyle.FixedSingle});
         public void CheckedChoices(string key,string label,IEnumerable<string> options)
         {
             var list=new CheckedListBox{CheckOnClick=true,IntegralHeight=false,Height=240,HorizontalScrollbar=true};
@@ -416,7 +441,7 @@ internal sealed partial class MainWindow
         public void DateField(string key,string label)=>AddField(key,label,new DateTimePicker{Format=DateTimePickerFormat.Custom,CustomFormat="dd.MM.yyyy",MaxDate=DateTime.Today,Value=DateTime.Today});
         public void FileField(string key,string label)
         {
-            var t=new TextBox{ReadOnly=true};AddField(key,label,t);
+            var t=new TextBox{ReadOnly=true};AddField(key,label,t,filePicker:true);
             var b=new Button{Text="Vybrať súbor...",AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink};
             b.Click+=(s,e)=>{using var f=new OpenFileDialog{CheckFileExists=true,Filter=UiLanguage.T("Podporované súbory")+"|*.pdf;*.png;*.jpg;*.jpeg;*.txt;*.xlsx;*.docx"};if(f.ShowDialog(this)==DialogResult.OK)t.Text=f.FileName;};
             StyleAction(b);actionButtons.Add(b);Put(fields,b);
@@ -491,6 +516,14 @@ internal sealed partial class MainWindow
             if(!int.TryParse(s,out var n)||n<1||n>1200)throw new InvalidDataException("Interval musí byť 1 až 1200 mesiacov.");
             return n;
         }
+        internal void VerifyFieldPresentation(string key,bool locked,bool filePicker=false)
+        {
+            if(values[key] is not TextBoxBase field)throw new InvalidOperationException("Expected text field "+key);
+            string suffix=filePicker?UiLanguage.T("Výber tlačidlom"):UiLanguage.T("Len na čítanie");
+            bool marked=fieldLabels[key].Text.EndsWith(" | "+suffix,StringComparison.Ordinal);
+            if(field.ReadOnly!=locked||marked!=locked||field.BackColor!=(locked?DesktopThemes.ReadOnlyFieldBack:DesktopThemes.Current.Card))
+                throw new InvalidOperationException("Field editability marker regression: "+key);
+        }
         internal void VerifyMetrics()
         {
             foreach(var dpi in new[]{96,120,144,192})
@@ -540,15 +573,23 @@ internal sealed partial class MainWindow
         using var dialog=new EntryDialog("Karta meradla",scale);
         dialog.TextField("asset","ID meradla / Maximo Asset Number *");
         dialog.TextField("name","Názov meradla *");
+        dialog.ReadField("last","Posledná kalibrácia","");
         dialog.Choice("department","Oddelenie *",["Demo"]);
         dialog.Section("Priradenie a použitie");
         dialog.TextField("range","Merací rozsah *");
+        dialog.NoteField("history","História poznámok","Záznam",true);
         dialog.Choice("usage","Používanie",["Aktívne","Skladované"]);
         dialog.Section("Kalibrácia");
         dialog.DateField("date","Dátum kalibrácie");
         dialog.FileField("file","Súbor * (max. 20 MB)");
-        dialog.Show(this);Application.DoEvents();dialog.VerifyMetrics();dialog.Close();
+        dialog.Show(this);Application.DoEvents();
+        dialog.VerifyFieldPresentation("last",true);dialog.VerifyFieldPresentation("history",true);dialog.VerifyFieldPresentation("name",false);dialog.VerifyFieldPresentation("file",true,true);
+        dialog.VerifyMetrics();dialog.Close();
         }
+        using var card=new EntryDialog("Karta meradla",100,readOnly:true);
+        card.TextField("detail","Posledná kalibrácia","2026-12-01");
+        card.NoteField("newnote","Nová poznámka","",false);
+        UiLanguage.Apply(card);DesktopThemes.Apply(card);card.VerifyFieldPresentation("detail",true);card.VerifyFieldPresentation("newnote",false);
     }
     string[] Assets()
     {

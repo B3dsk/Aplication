@@ -83,6 +83,24 @@ internal static class DesktopThemes
         g.RowHeadersDefaultCellStyle.BackColor=p.Side;g.RowHeadersDefaultCellStyle.ForeColor=p.Text;
         foreach(DataGridViewColumn col in g.Columns){col.DefaultCellStyle.ForeColor=col.Name=="ID"?p.Heading:p.Text;col.DefaultCellStyle.SelectionForeColor=p.Text;}
     }
+    // A restrained neutral fill remains visibly different from editable fields
+    // in both light and dark themes. Text stays high contrast and selectable.
+    internal static Color ReadOnlyFieldBack
+    {
+        get{
+            var p=Current;const double shade=0.17;
+            int Mix(int a,int b)=>(int)Math.Round(a*(1-shade)+b*shade);
+            return Color.FromArgb(Mix(p.Card.R,p.Muted.R),Mix(p.Card.G,p.Muted.G),Mix(p.Card.B,p.Muted.B));
+        }
+    }
+    internal static void StyleEntryText(TextBoxBase box)
+    {
+        // Record the base colors before state styling so switching the theme
+        // or toggling ReadOnly cannot permanently turn an editable box grey.
+        OriginalColors.GetValue(box,k=>new(k.BackColor,k.ForeColor));
+        box.BackColor=box.ReadOnly?ReadOnlyFieldBack:Current.Card;
+        box.ForeColor=Current.Text;
+    }
     internal static void Apply(Control c)
     {
         var raw=OriginalColors.GetValue(c,k=>new(k.BackColor,k.ForeColor));
@@ -98,6 +116,7 @@ internal static class DesktopThemes
             var onAccent=accent||c.Parent!=null&&c.Parent.BackColor==p.Accent;
             c.ForeColor=Fore(raw.Fore,onAccent);
         }
+        if(c is TextBoxBase {ReadOnly:true} locked){locked.BackColor=ReadOnlyFieldBack;locked.ForeColor=p.Text;}
         if(c is Button b&&b.FlatStyle==FlatStyle.Flat){
             if(!IsClassic){b.FlatAppearance.BorderColor=p.Border;b.FlatAppearance.MouseOverBackColor=p.Selection;b.FlatAppearance.MouseDownBackColor=p.Selection;}
             else{b.FlatAppearance.BorderColor=Color.FromArgb(218,228,235);b.FlatAppearance.MouseOverBackColor=Color.FromArgb(234,241,247);}
@@ -119,6 +138,10 @@ internal static class DesktopThemes
         foreach(var p in All){
             Set(p.Id);using var panel=new Panel{BackColor=Color.White};using var label=new Label{ForeColor=Color.FromArgb(166,33,40)};panel.Controls.Add(label);Apply(panel);
             if(!IsClassic&&(panel.BackColor!=p.Card||label.ForeColor!=p.Danger))throw new Exception("Theme mapping regression "+p.Id);
+            using var editable=new TextBox{BackColor=Color.White};using var locked=new TextBox{ReadOnly=true,BackColor=Color.White};
+            panel.Controls.Add(editable);panel.Controls.Add(locked);Apply(panel);
+            if(locked.BackColor!=ReadOnlyFieldBack||locked.BackColor==editable.BackColor||locked.ForeColor!=p.Text||!locked.ReadOnly||editable.ReadOnly)
+                throw new Exception("Read-only text field appearance regression "+p.Id);
         }
         Set("classic");
     }

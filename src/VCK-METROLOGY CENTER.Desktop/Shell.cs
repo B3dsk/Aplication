@@ -186,11 +186,11 @@ internal sealed partial class MainWindow
         Put(syncCard,backupStateLabel);
         var syncStatus=Note(syncSummary);
         Put(syncCard,syncStatus);
-        var cloudLabel=Note(currentDbStatus);Put(syncCard,cloudLabel);
+        var cloudLabel=Note(DashboardCurrentDatabaseText(currentDbStatus));Put(syncCard,cloudLabel);
         var syncTimer=new System.Windows.Forms.Timer{Interval=15000};
         void CheckSnapshot(){
             if(busy||mirrorWorking||mailWorking||testMode)return;
-            syncStatus.Text=syncSummary;cloudLabel.Text=currentDbStatus;
+            syncStatus.Text=syncSummary;cloudLabel.Text=DashboardCurrentDatabaseText(currentDbStatus);
             backupStateLabel.Text=File.Exists(AutoBackupDisabled)?"Automatické zálohovanie tohto PC je vypnuté.":backupStatus;
             try{RefreshBackupLabel();}catch{backupLabel.Text="Stav záloh sa nepodarilo načítať.";}
         }

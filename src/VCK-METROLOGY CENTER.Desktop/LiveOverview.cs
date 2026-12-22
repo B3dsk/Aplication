@@ -6,8 +6,7 @@ internal sealed partial class MainWindow
     string liveOverviewStatus="Aktuálne PC: zatiaľ bez doručených hlásení.";
     string[] liveOverviewIssues=[];
     string[] liveOverviewCopies=[];
-    string livePeerLine="",livePeerDetails="";
-    bool livePeerWarning;
+    string livePeerDetails="";
     sealed record WorkstationReport(string Id,DateTimeOffset At,long Build,int Problems,OverviewData Overview,string? Session=null,string? DisplayVersion=null,string? DisplayBuild=null,string? DataScope=null);
     string WorkstationId()
     {
@@ -74,7 +73,7 @@ internal sealed partial class MainWindow
         liveOverviewIssues=result.Issues;
         liveOverviewCopies=result.Copies;
         var assessment=AssessLiveOverview(local,reports,errors,problems,reviewCount,WorkstationDataScope,now);
-        livePeerLine=assessment.PeerLine;livePeerWarning=assessment.PeerWarning;livePeerDetails=assessment.PeerDetails;
+        livePeerDetails=assessment.PeerDetails;
         return assessment.Summary;
     }
     sealed record LiveOverviewAssessment(string Summary,string PeerLine,bool PeerWarning,string PeerDetails="");
