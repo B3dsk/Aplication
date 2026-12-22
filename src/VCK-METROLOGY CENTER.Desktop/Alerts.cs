@@ -105,8 +105,7 @@ internal sealed partial class MainWindow
         AlertShortcut("Končí do "+alertWeeks+" týž.","Končí kalibrácia",soon);
         Put(stack,shortcuts);
         if(showList){
-            var list=WorkspaceCard();
-            Put(list,Heading("Najbližšie termíny"));
+            var list=DashboardSectionBody();
             foreach(var r in OrderedAlerts(alerts).Where(r=>!r.IsNull("Zostáva dní")).Take(5)){
                 var id=r.Field<string>("ID")!;
                 var due=r.Field<DateTime>("Nasledujúca kalibrácia");
@@ -120,7 +119,8 @@ internal sealed partial class MainWindow
                 button.Dock=DockStyle.Top;
             }
             if(overdue+soon==0)Put(list,Note("Žiadne termínové upozornenia v nastavenom horizonte."));
-            Put(list,ActionButton("Všetky upozornenia",()=>{OpenAlerts("Všetky upozornenia");return Task.CompletedTask;}));Put(stack,list);
+            Put(list,ActionButton("Všetky upozornenia",()=>{OpenAlerts("Všetky upozornenia");return Task.CompletedTask;}));
+            AddDashboardSection(stack,"UpcomingDates","Najbližšie termíny",list,!DashboardLayout.UpcomingCollapsed,open=>SaveDashboardLayout(DashboardLayout with{UpcomingCollapsed=!open}));
         }
     }
     void AlertsPage(TableLayoutPanel stack)

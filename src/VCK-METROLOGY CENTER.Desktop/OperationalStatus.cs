@@ -69,7 +69,7 @@ internal sealed partial class MainWindow
             int i=labels.Count;grid.Controls.Add(card,i%2,i/2);
             labels.Add((name,title,body));
         }
-        Put(stack,grid);
+        var setCompactStatus=AddDashboardSection(stack,"OperationalStatus","Stav systému",grid,!DashboardLayout.StatusCollapsed,open=>SaveDashboardLayout(DashboardLayout with{StatusCollapsed=!open}));
         FitDashboardMetrics(grid,260,threeAcross:true);
         Health BackupHealth(){
             var now=DateTimeOffset.UtcNow;
@@ -104,6 +104,11 @@ internal sealed partial class MainWindow
                 sidebarTips.SetToolTip(target.Title,h.Detail);
                 sidebarTips.SetToolTip(target.Body,h.Detail);
             }
+            var compactColor=rows.Any(h=>h.Level=="CHYBA")?DesktopThemes.Current.Danger:
+                rows.All(h=>h.Level is "OK" or "LOKÁLNE OK")?DesktopThemes.Current.Good:
+                rows.All(h=>h.Level=="NEOVERENÉ")?DesktopThemes.Current.Muted:
+                DesktopThemes.Current.Card.GetBrightness()<0.5f?Color.FromArgb(255,201,102):Color.FromArgb(155,87,0);
+            setCompactStatus(string.Join("   |   ",rows.Select(h=>UiLanguage.T(h.Name)+" • "+UiLanguage.T(h.Level))),compactColor);
             var syncLevel=SyncHealthLevel(syncSummary,lastSyncCompleted,syncCycleActive,now);
             if(diagnosticButton!=null&&!diagnosticButton.IsDisposed)diagnosticButton.Visible=syncLevel!="PREBIEHA"&&syncLevel!="NEOVERENÉ";
             if(resolveButton!=null&&!resolveButton.IsDisposed){resolveButton.Visible=currentDbReviewCount>1;resolveButton.Enabled=!syncCycleActive&&!manualSync.Active&&!busy&&!mirrorWorking&&!mailWorking;}
@@ -131,8 +136,13 @@ internal sealed partial class MainWindow
     }
     void VerifyManualSyncDashboard()
     {
+        var legacy=System.Text.Json.JsonSerializer.Deserialize<DashboardLayoutOptions>("{\"Scale\":90,\"TechnicalDetails\":true}");
+        if(legacy is not {Scale:90,TechnicalDetails:true,StatusCollapsed:false,UpcomingCollapsed:false,DepartmentsCollapsed:false})throw new InvalidOperationException("Dashboard preference migration failed.");
+        var allCollapsed=legacy with{TechnicalDetails=false,StatusCollapsed=true,UpcomingCollapsed=true,DepartmentsCollapsed=true};
+        if(System.Text.Json.JsonSerializer.Deserialize<DashboardLayoutOptions>(System.Text.Json.JsonSerializer.Serialize(allCollapsed))!=allCollapsed)
+            throw new InvalidOperationException("Dashboard preferences did not round-trip.");
         // With technical details hidden, the synchronization card must still expose the real action.
-        var saved=DashboardLayout;var savedReview=currentDbReviewCount;var savedSummary=syncSummary;var savedLast=lastSyncCompleted;dashboardLayout=saved with{TechnicalDetails=false};
+        var saved=DashboardLayout;var savedReview=currentDbReviewCount;var savedSummary=syncSummary;var savedLast=lastSyncCompleted;dashboardLayout=saved with{TechnicalDetails=false,StatusCollapsed=false};
         try{
             Navigate("Dashboard");Application.DoEvents();
             static IEnumerable<Control> Walk(Control parent){
@@ -149,6 +159,34 @@ internal sealed partial class MainWindow
             UpdateSyncIndicator("LOKÁLNA KONTROLA OK • Ostatné PC: 1 odlišné hlásenie.");Application.DoEvents();
             if(syncSummary.Contains("Ostatné PC")||Walk(surface).OfType<Label>().Any(x=>x.Visible&&x.Text.Contains("Ostatné PC"))||healthTitle.ForeColor!=DesktopThemes.Current.Good)
                 throw new InvalidOperationException("Peer discrepancy leaked into the normal dashboard.");
+            var statusToggle=Walk(surface).OfType<Button>().Single(x=>x.Name=="OperationalStatusToggle");
+            var techToggle=Walk(surface).OfType<Button>().Single(x=>x.Name=="SyncTechnicalToggle");
+            var statusBody=Walk(surface).Single(x=>x.Name=="OperationalStatusBody");
+            var techBody=Walk(surface).Single(x=>x.Name=="SyncTechnicalBody");
+            var statusHeader=Walk(surface).OfType<Label>().Single(x=>x.Name=="OperationalStatusHeader");
+            var statusSection=Walk(surface).OfType<TableLayoutPanel>().Single(x=>x.Name=="OperationalStatusSection");
+            var expandedHeight=statusSection.Height;
+            if(!statusBody.Visible||techBody.Visible)throw new InvalidOperationException("Initial dashboard collapse state incorrect.");
+            statusToggle.PerformClick();Application.DoEvents();
+            if(statusBody.Visible||button.Visible||!DashboardLayout.StatusCollapsed||!statusHeader.Text.Contains("LOKÁLNE OK")||
+               statusSection.RowStyles[1].SizeType!=SizeType.Absolute||statusSection.Height>=expandedHeight)
+                throw new InvalidOperationException("Collapsed operational status did not release space or retain status.");
+            UpdateSyncIndicator("CHYBA • test");Application.DoEvents();
+            if(!statusHeader.Text.Contains("CHYBA")||statusHeader.ForeColor!=DesktopThemes.Current.Danger)
+                throw new InvalidOperationException("Collapsed status concealed a real synchronization error.");
+            UpdateSyncIndicator("LOKÁLNA KONTROLA OK");
+            techToggle.PerformClick();Application.DoEvents();
+            if(!techBody.Visible||!DashboardLayout.TechnicalDetails||statusBody.Visible)throw new InvalidOperationException("Technical section not independent.");
+            techToggle.PerformClick();statusToggle.PerformClick();Application.DoEvents();
+            if(techBody.Visible||!statusBody.Visible||!button.Visible||DashboardLayout.StatusCollapsed||DashboardLayout.TechnicalDetails)
+                throw new InvalidOperationException("Dashboard expansion failed to restore content.");
+            statusToggle.PerformClick();techToggle.PerformClick();Application.DoEvents();
+            Navigate("Dashboard");Application.DoEvents();
+            if(Walk(surface).Single(x=>x.Name=="OperationalStatusBody").Visible||!Walk(surface).Single(x=>x.Name=="SyncTechnicalBody").Visible)
+                throw new InvalidOperationException("Collapsed dashboard preferences lost on navigation.");
+            dashboardLayout=DashboardLayout with{TechnicalDetails=false,StatusCollapsed=false};
+            Navigate("Dashboard");Application.DoEvents();
+            button=Walk(surface).OfType<Button>().Single(x=>x.Name=="ManualSyncButton");
             currentDbReviewCount=3;lastSyncCompleted=DateTimeOffset.UtcNow;UpdateSyncIndicator("KONTROLA REVÍZIÍ");Application.DoEvents();
             var resolve=Walk(surface).OfType<Button>().SingleOrDefault(x=>x.Name=="ResolveRevisionsButton");
             if(IsAdmin&&(resolve==null||!resolve.Visible||!resolve.Enabled))throw new InvalidOperationException("Admin revision review button hidden or disabled.");

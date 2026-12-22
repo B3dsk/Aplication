@@ -167,10 +167,9 @@ internal sealed partial class MainWindow
     void Dashboard(TableLayoutPanel stack)
     {
 #if !VCK_DEMO
-        var syncCard=WorkspaceCard();
-        AddDashboardLayoutControls(stack,syncCard);
+        var syncCard=DashboardSectionBody();
+        AddDashboardLayoutControls(stack);
         AddOperationalIndicators(stack);
-        Put(syncCard,Heading("Synchronization Engine – spoločná evidencia"));
         var configured=!string.IsNullOrWhiteSpace(syncFolder);
         var available=configured&&Directory.Exists(syncFolder);
         Put(syncCard,Note(!configured?"● Spoločné úložisko nie je nastavené.":available?"● SharePoint / OneDrive – lokálny priečinok dostupný; doručenie overujú hlásenia PC.":"● Spoločné úložisko nedostupné."));
@@ -205,7 +204,7 @@ internal sealed partial class MainWindow
         if(IsAdmin&&!testMode){syncActions.Controls.Add(ActionButton("Podrobnosti synchronizácie",ShowSyncDiagnostics));syncActions.Controls.Add(ActionButton("Prevziať aktuálnu východiskovú DB",ChooseCurrentBaseline));syncActions.Controls.Add(ActionButton("Porovnať aktuálne PC",CompareLiveWorkstations));syncActions.Controls.Add(ActionButton("Porovnať historickú zálohu",CompareSharedOverview));}
         if(IsAdmin)syncActions.Controls.Add(ActionButton("Správa synchronizácie",()=>{Navigate("Databáza");return Task.CompletedTask;}));
         Put(syncCard,syncActions);
-        Put(stack,syncCard);
+        AddDashboardSection(stack,"SyncTechnical","Synchronization Engine – spoločná evidencia",syncCard,DashboardLayout.TechnicalDetails,open=>SaveDashboardLayout(DashboardLayout with{TechnicalDetails=open}));
         // Dashboard uses the authenticated account and its restricted role profile.
         if(CurrentRole=="quality"){Put(stack,Note("Správa používateľských účtov."));Put(stack,ActionButton("Používatelia",()=>{Navigate("Používatelia");return Task.CompletedTask;}));return;}
 #endif
@@ -271,14 +270,15 @@ internal sealed partial class MainWindow
         }
         if(profile.Departments)
         {
-            Put(stack,Heading("Meradlá podľa oddelenia"));
+            var departmentBody=DashboardSectionBody();
             var groups=data.AsEnumerable().GroupBy(r=>r.Field<string>("Oddelenie")??"Neurčené").OrderBy(g=>g.Key).ToArray();
             int max=Math.Max(1,groups.Select(g=>g.Count()).DefaultIfEmpty(1).Max());
             foreach(var g in groups)
             {
-                Put(stack,new Label{Text=g.Key+"   •   "+g.Count(),AutoSize=true,ForeColor=Ink});
-                Put(stack,new ProgressBar{Minimum=0,Maximum=max,Value=g.Count(),Height=16,Margin=new Padding(0,2,0,10)});
+                Put(departmentBody,new Label{Text=g.Key+"   •   "+g.Count(),AutoSize=true,ForeColor=Ink});
+                Put(departmentBody,new ProgressBar{Minimum=0,Maximum=max,Value=g.Count(),Height=16,Margin=new Padding(0,2,0,10)});
             }
+            AddDashboardSection(stack,"DepartmentOverview","Meradlá podľa oddelenia",departmentBody,!DashboardLayout.DepartmentsCollapsed,open=>SaveDashboardLayout(DashboardLayout with{DepartmentsCollapsed=!open}));
         }
         if(!profile.Alerts&&!profile.Summary&&!profile.Actions&&!profile.Departments)
             Put(stack,Note("Dashboard nemá povolené bloky. Upravte ho v Nastaveniach."));
