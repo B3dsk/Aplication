@@ -28,6 +28,7 @@ internal sealed partial class MainWindow
         if(last==DateTimeOffset.MinValue)return "NEOVERENÉ";
         if(now-last>TimeSpan.FromMinutes(2))return "ZASTARANÉ";
         return summary.StartsWith("ZHODA POTVRDENÁ",StringComparison.Ordinal)?"OK":
+            summary.StartsWith("LOKÁLNA KONTROLA OK",StringComparison.Ordinal)?"LOKÁLNE OK":
             summary.StartsWith("CHYBA",StringComparison.Ordinal)?"CHYBA":
             summary.StartsWith("KONTROLA REVÍZIÍ",StringComparison.Ordinal)?"KONTROLA REVÍZIÍ":"ČAKÁ";
     }
@@ -50,17 +51,19 @@ internal sealed partial class MainWindow
     {
         var grid=MetricGrid();
         var labels=new List<(string Name,Label Title,Label Body)>();
-        Button? manualButton=null;Button? diagnosticButton=null;Button? resolveButton=null;
+        Button? manualButton=null;Button? diagnosticButton=null;Button? resolveButton=null;Label? peerStatus=null;
         foreach(var name in new[]{"Databáza","Synchronizácia","Záloha"}){
             var card=WorkspaceCard();card.Dock=DockStyle.Fill;card.Padding=new Padding(10,8,10,8);
             var title=Heading(name+" • NEOVERENÉ");Put(card,title);
             var body=Note("Čaká na kontrolu.");Put(card,body);
             if(name=="Synchronizácia"){
+                title.Name="SyncHealthTitle";
+                peerStatus=Note("");peerStatus.Name="SyncPeerStatus";peerStatus.Visible=false;Put(card,peerStatus);
                 manualButton=ActionButton("Synchronizovať teraz",RefreshSharedNow,allowWhileBusy:true);
                 manualButton.Name="ManualSyncButton";
                 manualButton.Margin=new Padding(0,0,0,2);
                 Put(card,manualButton);
-                diagnosticButton=ActionButton("Podrobnosti",ShowSyncDiagnostics,allowWhileBusy:true);diagnosticButton.Visible=false;Put(card,diagnosticButton);
+                diagnosticButton=ActionButton("Podrobnosti",ShowSyncDiagnostics,allowWhileBusy:true);diagnosticButton.Name="SyncDiagnosticsButton";diagnosticButton.Visible=false;Put(card,diagnosticButton);
                 if(IsAdmin){resolveButton=ActionButton("Riešiť revízie DB",ReconcileCurrentBranches);resolveButton.Name="ResolveRevisionsButton";resolveButton.Visible=false;Put(card,resolveButton);}
                 sidebarTips.SetToolTip(manualButton,UiLanguage.T("Spustí kontrolu OneDrive a výmenu údajov. Pri prebiehajúcom cykle počká."));
             }
@@ -91,10 +94,10 @@ internal sealed partial class MainWindow
             for(int i=0;i<rows.Length;i++){
                 var h=rows[i];var target=labels[i];
                 target.Title.Text=h.Name+" • "+h.Level;
-                target.Title.ForeColor=h.Level=="OK"?DesktopThemes.Current.Good:h.Level=="CHYBA"?DesktopThemes.Current.Danger:h.Level=="NEOVERENÉ"?DesktopThemes.Current.Muted:DesktopThemes.Current.Card.GetBrightness()<0.5f?Color.FromArgb(255,201,102):Color.FromArgb(155,87,0);
+                target.Title.ForeColor=(h.Level is "OK" or "LOKÁLNE OK")?DesktopThemes.Current.Good:h.Level=="CHYBA"?DesktopThemes.Current.Danger:h.Level=="NEOVERENÉ"?DesktopThemes.Current.Muted:DesktopThemes.Current.Card.GetBrightness()<0.5f?Color.FromArgb(255,201,102):Color.FromArgb(155,87,0);
                 string shortText=h.Name switch{
                     "Databáza"=>h.Level=="OK"?h.Detail.Split('•')[0].Trim():"Otvorte podrobnosti.",
-                    "Synchronizácia"=>manualSync.Pending?"Ručná synchronizácia čaká…":manualSync.Running?"Prebieha ručná synchronizácia…":h.Level=="OK"?"Zhoda potvrdená iným PC.":h.Level=="PREBIEHA"?"Prebieha kontrola…":h.Level=="CHYBA"?"Výmena alebo technická chyba. Otvorte podrobnosti.":h.Level=="KONTROLA REVÍZIÍ"?$"{currentDbReviewCount} rozdielne revízie. Výmena záznamov bez chýb.":"Čaká na potvrdenie / pozri podrobnosti.",
+                    "Synchronizácia"=>manualSync.Pending?"Ručná synchronizácia čaká…":manualSync.Running?"Prebieha ručná synchronizácia…":h.Level=="OK"?"Výmena dokončená; zhoda potvrdená.":h.Level=="LOKÁLNE OK"?"Výmena záznamov dokončená bez chýb.":h.Level=="PREBIEHA"?"Prebieha kontrola…":h.Level=="CHYBA"?"Výmena alebo technická chyba. Otvorte podrobnosti.":h.Level=="KONTROLA REVÍZIÍ"?$"{currentDbReviewCount} rozdielne revízie. Výmena záznamov bez chýb.":"Kontrola nedokončená. Otvorte podrobnosti.",
                     "Záloha"=>h.Detail.Split('•')[0].Trim(),
                     _=>"Otvorte podrobnosti."
                 };
@@ -103,7 +106,13 @@ internal sealed partial class MainWindow
                 sidebarTips.SetToolTip(target.Body,h.Detail);
             }
             var syncLevel=SyncHealthLevel(syncSummary,lastSyncCompleted,syncCycleActive,now);
-            if(diagnosticButton!=null&&!diagnosticButton.IsDisposed)diagnosticButton.Visible=syncLevel is "CHYBA" or "KONTROLA REVÍZIÍ"||currentDbReviewCount>0;
+            if(peerStatus!=null&&!peerStatus.IsDisposed){
+                peerStatus.Visible=(syncLevel is "OK" or "LOKÁLNE OK")&&!string.IsNullOrEmpty(livePeerLine);
+                peerStatus.Text=livePeerLine;
+                peerStatus.ForeColor=livePeerWarning?(DesktopThemes.Current.Card.GetBrightness()<0.5f?Color.FromArgb(255,201,102):Color.FromArgb(155,87,0)):DesktopThemes.Current.Muted;
+                sidebarTips.SetToolTip(peerStatus,syncSummary);
+            }
+            if(diagnosticButton!=null&&!diagnosticButton.IsDisposed)diagnosticButton.Visible=syncLevel!="PREBIEHA"&&syncLevel!="NEOVERENÉ";
             if(resolveButton!=null&&!resolveButton.IsDisposed){resolveButton.Visible=currentDbReviewCount>1;resolveButton.Enabled=!syncCycleActive&&!manualSync.Active&&!busy&&!mirrorWorking&&!mailWorking;}
             if(manualButton!=null&&!manualButton.IsDisposed){
                 manualButton.Enabled=!manualSync.Active;
@@ -130,7 +139,7 @@ internal sealed partial class MainWindow
     void VerifyManualSyncDashboard()
     {
         // With technical details hidden, the synchronization card must still expose the real action.
-        var saved=DashboardLayout;var savedReview=currentDbReviewCount;var savedSummary=syncSummary;var savedLast=lastSyncCompleted;dashboardLayout=saved with{TechnicalDetails=false};
+        var saved=DashboardLayout;var savedReview=currentDbReviewCount;var savedSummary=syncSummary;var savedLast=lastSyncCompleted;var savedPeer=livePeerLine;var savedPeerWarning=livePeerWarning;dashboardLayout=saved with{TechnicalDetails=false};
         try{
             Navigate("Dashboard");Application.DoEvents();
             static IEnumerable<Control> Walk(Control parent){
@@ -138,6 +147,17 @@ internal sealed partial class MainWindow
             }
             var button=Walk(surface).OfType<Button>().SingleOrDefault(x=>x.Name=="ManualSyncButton");
             if(button==null||!button.Visible||!button.Enabled)throw new InvalidOperationException("Manual synchronization button hidden or disabled.");
+            currentDbReviewCount=0;lastSyncCompleted=DateTimeOffset.UtcNow;
+            livePeerLine="Ostatné PC: zatiaľ nepotvrdené automatickým hlásením.";livePeerWarning=false;
+            UpdateSyncIndicator("LOKÁLNA KONTROLA OK");Application.DoEvents();
+            var healthTitle=Walk(surface).OfType<Label>().Single(x=>x.Name=="SyncHealthTitle");
+            var peers=Walk(surface).OfType<Label>().Single(x=>x.Name=="SyncPeerStatus");
+            var diagnostics=Walk(surface).OfType<Button>().Single(x=>x.Name=="SyncDiagnosticsButton");
+            if(!healthTitle.Text.EndsWith("LOKÁLNE OK")||healthTitle.ForeColor!=DesktopThemes.Current.Good||
+               !peers.Visible||!diagnostics.Visible)throw new InvalidOperationException("Local synchronization success or peer details not visible.");
+            livePeerLine="Ostatné PC: 1 odlišné hlásenie.";livePeerWarning=true;NotifySyncControls();
+            if(!peers.Visible||peers.ForeColor==DesktopThemes.Current.Good||healthTitle.ForeColor!=DesktopThemes.Current.Good)
+                throw new InvalidOperationException("Peer discrepancy incorrectly blocks or masks local health.");
             currentDbReviewCount=3;lastSyncCompleted=DateTimeOffset.UtcNow;UpdateSyncIndicator("KONTROLA REVÍZIÍ");Application.DoEvents();
             var resolve=Walk(surface).OfType<Button>().SingleOrDefault(x=>x.Name=="ResolveRevisionsButton");
             if(IsAdmin&&(resolve==null||!resolve.Visible||!resolve.Enabled))throw new InvalidOperationException("Admin revision review button hidden or disabled.");
@@ -152,7 +172,7 @@ internal sealed partial class MainWindow
             if(button.Enabled||!manualSync.Running)throw new InvalidOperationException("Manual sync running state failed.");
             manualSync.Complete();NotifySyncControls();
             if(!button.Enabled||manualSync.Active)throw new InvalidOperationException("Manual sync button not restored.");
-        }finally{syncCycleActive=false;manualSync.Complete();dashboardLayout=saved;currentDbReviewCount=savedReview;lastSyncCompleted=savedLast;UpdateSyncIndicator(savedSummary);NotifySyncControls();}
+        }finally{syncCycleActive=false;manualSync.Complete();dashboardLayout=saved;currentDbReviewCount=savedReview;lastSyncCompleted=savedLast;livePeerLine=savedPeer;livePeerWarning=savedPeerWarning;UpdateSyncIndicator(savedSummary);NotifySyncControls();}
     }
     static void VerifyOperationalStatus()
     {
@@ -167,7 +187,9 @@ internal sealed partial class MainWindow
             if(CheckDatabaseHealth(path).Level!="CHYBA")throw new InvalidOperationException("Corrupt database status failed");
         }finally{if(File.Exists(path))File.Delete(path);}
         if(SyncHealthLevel("ZHODA POTVRDENÁ",now,false,now)!="OK"||
-           SyncHealthLevel("LOKÁLNA KONTROLA OK",now,false,now)=="OK"||
+           SyncHealthLevel("LOKÁLNA KONTROLA OK",now,false,now)!="LOKÁLNE OK"||
+           SyncHealthLevel("LOKÁLNA KONTROLA OK",now.AddMinutes(-3),false,now)!="ZASTARANÉ"||
+           SyncHealthLevel("LOKÁLNA KONTROLA OK",now,true,now)!="PREBIEHA"||
            SyncHealthLevel("ZHODA POTVRDENÁ",now.AddMinutes(-3),false,now)!="ZASTARANÉ"||
            SyncHealthLevel("CHYBA",now,false,now)!="CHYBA"||
            SyncHealthLevel("KONTROLA REVÍZIÍ • 3",now,false,now)!="KONTROLA REVÍZIÍ"||

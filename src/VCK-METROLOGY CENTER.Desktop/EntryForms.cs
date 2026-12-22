@@ -38,7 +38,7 @@ internal sealed partial class MainWindow
     void UpdateSyncIndicator(string text,bool issue=false)
     {
         syncSummary=text;
-        if(!syncIndicator.IsDisposed){syncIndicator.Text="Synchronizácia • "+text;syncIndicator.ForeColor=issue?DesktopThemes.Current.Danger:DesktopThemes.Current.Text;}
+        if(!syncIndicator.IsDisposed){syncIndicator.Text="Synchronizácia • "+text;syncIndicator.ForeColor=issue?DesktopThemes.Current.Danger:(text.StartsWith("LOKÁLNA KONTROLA OK",StringComparison.Ordinal)||text.StartsWith("ZHODA POTVRDENÁ",StringComparison.Ordinal))?DesktopThemes.Current.Good:DesktopThemes.Current.Text;}
         NotifySyncControls();
     }
 
@@ -107,6 +107,7 @@ internal sealed partial class MainWindow
         var details=new List<string>();
         void Stage(string name,LocalRecords.ExchangeResult r)=>details.Add($"{name}: prijaté {r.Imported}, konflikty/čakajúce väzby {r.Conflicts}, chyby {r.Errors}.");
         bool extended=false;int problems=0;currentDbReviewCount=0;
+        liveOverviewStatus="Kontrola PC nedokončená.";livePeerLine="";livePeerDetails="";livePeerWarning=false;liveOverviewIssues=[];liveOverviewCopies=[];
         bool Ready()=>!IsDisposed&&!Disposing&&Enabled&&!busy&&!mailWorking&&Database==path;
         if(!string.IsNullOrWhiteSpace(syncFolder)){
             busy=true;
@@ -183,7 +184,7 @@ internal sealed partial class MainWindow
         else if(problems>0)UpdateSyncIndicator("CHYBA / KONFLIKT – "+problems+" • "+DateTime.Now.ToString("HH:mm:ss"),true);
         else if(!extended)UpdateSyncIndicator("VÝMENA VYPNUTÁ – skontrolujte nastavenia správcu.",true);
         else UpdateSyncIndicator(liveOverviewStatus,liveOverviewStatus.StartsWith("CHYBA",StringComparison.Ordinal));
-        syncDiagnostics=$"Posledný dokončený cyklus: {DateTime.Now:dd.MM.yyyy HH:mm:ss}\r\nLokálne problémy výmeny / technické chyby: {problems}\r\nNevyriešené súbežné revízie: {currentDbReviewCount}\r\n{currentDbStatus}\r\n{liveOverviewStatus}\r\n"+(string.IsNullOrWhiteSpace(currentDbDetails)?"":"\r\n"+currentDbDetails+"\r\n")+(liveOverviewIssues.Length>0?"\r\nHlásenia PC – názov súboru a príčina (súbory zostali zachované):\r\n"+string.Join("\r\n",liveOverviewIssues.Take(20))+"\r\n":"")+(liveOverviewCopies.Length>0?"\r\nZachované kópie hlásení OneDrive (nezapočítané do zhody): "+liveOverviewCopies.Length+"\r\n"+string.Join("\r\n",liveOverviewCopies.Take(20))+"\r\n":"")+"\r\n"+string.Join("\r\n",details.Concat(messages).Distinct());
+        syncDiagnostics=$"Posledný dokončený cyklus: {DateTime.Now:dd.MM.yyyy HH:mm:ss}\r\nLokálne problémy výmeny / technické chyby: {problems}\r\nNevyriešené súbežné revízie: {currentDbReviewCount}\r\n{currentDbStatus}\r\n{liveOverviewStatus}\r\n"+(string.IsNullOrWhiteSpace(livePeerDetails)?"":"\r\nOdlišné hlásenia PC (max. 12): "+livePeerDetails+"\r\n")+(string.IsNullOrWhiteSpace(currentDbDetails)?"":"\r\n"+currentDbDetails+"\r\n")+(liveOverviewIssues.Length>0?"\r\nHlásenia PC – názov súboru a príčina (súbory zostali zachované):\r\n"+string.Join("\r\n",liveOverviewIssues.Take(20))+"\r\n":"")+(liveOverviewCopies.Length>0?"\r\nZachované kópie hlásení OneDrive (nezapočítané do zhody): "+liveOverviewCopies.Length+"\r\n"+string.Join("\r\n",liveOverviewCopies.Take(20))+"\r\n":"")+"\r\n"+string.Join("\r\n",details.Concat(messages).Distinct());
         if(!IsDisposed){RefreshSidebarCounts();if(messages.Count>0)state.Text=string.Join("  •  ",messages);else state.Text="Lokálna kontrola "+DateTime.Now.ToString("HH:mm:ss")+" • "+currentDbStatus; }
     }
     Task ShowSyncDiagnostics()

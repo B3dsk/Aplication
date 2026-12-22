@@ -6,6 +6,8 @@ internal sealed partial class MainWindow
     string liveOverviewStatus="Aktuálne PC: zatiaľ bez doručených hlásení.";
     string[] liveOverviewIssues=[];
     string[] liveOverviewCopies=[];
+    string livePeerLine="",livePeerDetails="";
+    bool livePeerWarning;
     sealed record WorkstationReport(string Id,DateTimeOffset At,long Build,int Problems,OverviewData Overview,string? Session=null,string? DisplayVersion=null,string? DisplayBuild=null,string? DataScope=null);
     string WorkstationId()
     {
@@ -71,16 +73,30 @@ internal sealed partial class MainWindow
         var result=ReadWorkstations(folder,id);var (reports,errors)=result;
         liveOverviewIssues=result.Issues;
         liveOverviewCopies=result.Copies;
+        var assessment=AssessLiveOverview(local,reports,errors,problems,reviewCount,WorkstationDataScope,now);
+        livePeerLine=assessment.PeerLine;livePeerWarning=assessment.PeerWarning;livePeerDetails=assessment.PeerDetails;
+        return assessment.Summary;
+    }
+    sealed record LiveOverviewAssessment(string Summary,string PeerLine,bool PeerWarning,string PeerDetails="");
+    // Peer reports are evidence about other PCs, not an acknowledgement required
+    // for a successful local exchange. Keep that evidence separate from local health.
+    static LiveOverviewAssessment AssessLiveOverview(OverviewData local,WorkstationReport[] reports,int errors,int problems,int reviewCount,string scope,DateTimeOffset now)
+    {
         var fresh=reports.Where(x=>FreshReport(x,now)).ToArray();
-        var comparable=fresh.Where(x=>(x.DataScope??"full")==WorkstationDataScope).ToArray();
-        int mismatches=comparable.Count(x=>!SameFullOverview(local,x.Overview)||x.Problems>0);
-        var stamp=DateTime.Now.ToString("HH:mm:ss");
-        if(errors+problems>0)return $"CHYBA • {stamp} • lokálne {problems}, nečitateľné hlásenia {errors}. Otvorte podrobnosti.";
-        if(reviewCount>0)return $"KONTROLA REVÍZIÍ • {stamp} • {reviewCount} súbežné revízie; vyžaduje sa potvrdenie správcu. Výmena záznamov bez chýb.";
-        if(mismatches>0)return $"ČAKÁ NA ZHODU / KONFLIKT • {stamp} • rozdielne aktívne PC {mismatches}.";
-        if(comparable.Length==0)return $"LOKÁLNA KONTROLA OK • {stamp} • čaká na potvrdenie PC s rovnakým rozsahom dát. Aktívne PC {fresh.Length}, neaktívne {reports.Length-fresh.Length}.";
-        return $"ZHODA POTVRDENÁ • {stamp} • zhodné aktívne PC {comparable.Length}, ostatné rozsahy {fresh.Length-comparable.Length}, neaktívne {reports.Length-fresh.Length}. Podľa doručených hlásení OneDrive.";
-
+        var comparable=fresh.Where(x=>(x.DataScope??"full")==scope).ToArray();
+        var mismatches=comparable.Where(x=>!SameFullOverview(local,x.Overview)||x.Problems>0).ToArray();
+        var stamp=now.ToLocalTime().ToString("HH:mm:ss");
+        if(errors+problems>0)return new($"CHYBA • {stamp} • lokálne {problems}, nečitateľné hlásenia {errors}. Otvorte podrobnosti.","",false);
+        if(reviewCount>0)return new($"KONTROLA REVÍZIÍ • {stamp} • {reviewCount} súbežné revízie; vyžaduje sa potvrdenie správcu. Výmena záznamov bez chýb.","",false);
+        if(mismatches.Length>0){
+            var line=$"Ostatné PC: {mismatches.Length} odlišných alebo chybových hlásení.";
+            var detail=string.Join("; ",mismatches.Take(12).Select(x=>x.Id[..8]+" ("+x.At.ToLocalTime().ToString("HH:mm:ss")+", "+(SameFullOverview(local,x.Overview)?"zhodné údaje":"rozdielne údaje")+", problémy "+x.Problems+")"));
+            return new($"LOKÁLNA KONTROLA OK • {stamp} • výmena ukončená. Celková zhoda PC nepotvrdená. {line}",line,true,detail);
+        }
+        if(comparable.Length==0)return new($"LOKÁLNA KONTROLA OK • {stamp} • výmena ukončená. Ďalšie PC s rovnakým rozsahom zatiaľ neposlali čerstvé hlásenie. Potvrdenie prebieha automaticky; nie je potrebný zásah. Aktívne PC {fresh.Length}, neaktívne {reports.Length-fresh.Length}.",
+            "Ostatné PC: zatiaľ nepotvrdené automatickým hlásením.",false);
+        return new($"ZHODA POTVRDENÁ • {stamp} • zhodné aktívne PC {comparable.Length}, ostatné rozsahy {fresh.Length-comparable.Length}, neaktívne {reports.Length-fresh.Length}. Podľa doručených hlásení OneDrive.",
+            $"Ostatné PC: potvrdená zhoda ({comparable.Length}).",false);
     }
     async Task CompareLiveWorkstations()
     {
@@ -122,6 +138,21 @@ internal sealed partial class MainWindow
         var peer=new WorkstationReport(Guid.NewGuid().ToString("N"),now,171,0,a);
         var copy=JsonSerializer.Deserialize<WorkstationReport>(JsonSerializer.Serialize(peer))!;
         if(!SameOverview(a,copy.Overview)||SameOverview(a,b)||!FreshReport(copy,now)||FreshReport(copy with{At=now.AddMinutes(-4)},now))throw new Exception("Live overview regression");
+        var logical=a with{Fingerprint="hash-a"};
+        var good=peer with{Overview=logical};
+        var different=good with{Overview=b with{Fingerprint="hash-b"}};
+        var absent=AssessLiveOverview(logical,[],0,0,0,"full",now);
+        var stale=AssessLiveOverview(logical,[different with{At=now.AddMinutes(-4)}],0,0,0,"full",now);
+        var waiting=AssessLiveOverview(logical,[different],0,0,0,"full",now);
+        var confirmed=AssessLiveOverview(logical,[good],0,0,0,"full",now);
+        if(!absent.Summary.StartsWith("LOKÁLNA KONTROLA OK")||absent.PeerWarning||
+           !stale.Summary.StartsWith("LOKÁLNA KONTROLA OK")||stale.PeerWarning||
+           !waiting.Summary.StartsWith("LOKÁLNA KONTROLA OK")||!waiting.PeerWarning||!waiting.PeerLine.Contains("1")||
+           !confirmed.Summary.StartsWith("ZHODA POTVRDENÁ")||
+           !AssessLiveOverview(logical,[good],0,1,0,"full",now).Summary.StartsWith("CHYBA")||
+           !AssessLiveOverview(logical,[good],1,0,0,"full",now).Summary.StartsWith("CHYBA")||
+           !AssessLiveOverview(logical,[good],0,0,3,"full",now).Summary.StartsWith("KONTROLA REVÍZIÍ"))
+            throw new Exception("Local sync and peer confirmation classification regression");
         var folder=Path.Combine(Path.GetTempPath(),"vck-reports-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(folder);
         try{
             var file=Path.Combine(folder,peer.Id+".json");File.WriteAllText(file,JsonSerializer.Serialize(peer));
