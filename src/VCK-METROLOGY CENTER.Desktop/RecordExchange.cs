@@ -53,9 +53,15 @@ internal static partial class LocalRecords
         if(ReadProfile(db,tx,asset)!=edit.Before)
             throw new InvalidOperationException("Údaje meradla sa zmenili. Otvorte kartu znova.");
         var x=edit.After;
-        Required(x.Name,"Názov");Required(x.Maker,"Výrobca");
         if(x.Interval is <1 or >1200 || (edit.Before.Values.Interval!=null&&x.Interval==null))
             throw new InvalidDataException("Interval musí byť 1 až 1200 mesiacov.");
+        // Interval-only edits must preserve other columns, including imported NULL values.
+        if(x==(edit.Before.Values with{Interval=x.Interval})){
+            Exec(db,tx,"UPDATE instrument SET interval_months=$months WHERE asset_id=$a",("$months",x.Interval),("$a",asset));
+            Audit(db,tx,"instrument",asset,received?"sync-edit":"edit",edit.Before.Values,x);
+            return;
+        }
+        Required(x.Name,"Názov");Required(x.Maker,"Výrobca");
         if(new[]{x.Model,x.Range,x.Purpose,x.Owner,x.Category,x.Line,x.Station}.Any(v=>v==null||v.Length>500))
             throw new InvalidDataException("Neplatná dĺžka poľa.");
         Exec(db,tx,"""

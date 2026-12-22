@@ -172,6 +172,7 @@ internal sealed partial class MainWindow : Form
         Add("Obnoviť DEMO",ResetDemo);
 #else
         if(CanWrite){Add("+ Nové meradlo",NewInstrument);Add("Vyhodnotiť stav",async()=>{if(grid.CurrentRow?.Cells["ID"].Value is not string asset)throw new InvalidOperationException("Vyberte meradlo.");await EditManualReview(asset);});}
+        if(IsAdmin)Add("Hromadná úprava intervalu",EditBulkInterval);
 #endif
         Add("Obnoviť",()=>{Navigate(page);return Task.CompletedTask;});
         filters.Controls.Add(search);

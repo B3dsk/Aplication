@@ -300,6 +300,7 @@ internal static partial class LocalRecords
             var input=new InstrumentInput("DEMO-1","Test","Maker","","","Demo","0–10","Test","Demo","Test","active","internal","","",12,null,null);
             VerifyExchange(dir,input);
             VerifyRecordExchange(dir,input);
+            VerifyBulkInterval(dir,input);
             VerifyFullEditing(dir,input);
             VerifyManualReview(dir,input);
             VerifyTotalDelete(dir,input);
