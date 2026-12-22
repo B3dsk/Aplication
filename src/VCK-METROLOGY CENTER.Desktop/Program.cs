@@ -305,6 +305,7 @@ internal sealed partial class MainWindow : Form
         grid.Visible=false;empty.Text=message;empty.Visible=true;empty.BringToFront();
     }
 
+    string? lastRegisterQuery;
     void LoadRows()
     {
 #if !VCK_DEMO
@@ -314,13 +315,17 @@ internal sealed partial class MainWindow : Form
         }
 #endif
         try{
+            var query=search.Text.Trim();
+            var viewport=CaptureRegisterViewport(grid);
+            if(viewport!=null&&!string.Equals(lastRegisterQuery,query,StringComparison.Ordinal))
+                viewport=viewport with{SelectedAsset=null,FirstAsset=null,SelectedIndex=0,FirstIndex=0,VisibleOffset=null,HorizontalOffset=0};
 #if VCK_DEMO
-            var table=DemoRows(search.Text.Trim());
+            var table=DemoRows(query);
 #else
             using var db=new SqliteConnection(new SqliteConnectionStringBuilder{DataSource=Database,Mode=SqliteOpenMode.ReadOnly}.ToString());
             db.Open();using var cmd=db.CreateCommand();
             cmd.CommandText="SELECT i.asset_id AS 'ID',i.name AS 'Meradlo',i.manufacturer AS 'Výrobca',i.serial AS 'Sériové číslo',d.name AS 'Oddelenie',i.last_calibration AS 'Posledná kalibrácia',i.interval_months AS 'Interval (mesiace)',"+CckMc.InstrumentStatus.EffectiveSql(db)+" AS 'Metrologický stav',i.metrological_state AS '__raw_state',i.needs_review AS 'Kontrola' FROM instrument i JOIN department d ON d.id=i.department_id WHERE (instr(lower(i.asset_id||' '||i.name||' '||coalesce(i.serial,'')),lower($q))>0 OR $q='') AND "+Scope+" ORDER BY i.asset_id";
-            cmd.Parameters.AddWithValue("$q",search.Text.Trim());BindScope(cmd);
+            cmd.Parameters.AddWithValue("$q",query);BindScope(cmd);
             using var reader=cmd.ExecuteReader();var table=new DataTable();table.Load(reader);
 #endif
             AddNextCalibration(table);
@@ -334,7 +339,8 @@ internal sealed partial class MainWindow : Form
             var next=grid.Columns["Nasledujúca kalibrácia"];
             if(next!=null){next.DefaultCellStyle.Format="dd.MM.yyyy";next.DefaultCellStyle.NullValue="Neurčená";next.SortMode=DataGridViewColumnSortMode.Automatic;}
             if(table.Rows.Count==0)ShowEmpty("Žiadne meradlá nezodpovedajú aktuálnemu vyhľadávaniu.");
-            else{empty.Visible=false;grid.Visible=true;grid.BringToFront();}
+            else{empty.Visible=false;grid.Visible=true;grid.BringToFront();RestoreRegisterViewport(grid,viewport);}
+            lastRegisterQuery=query;
             state.Text=$"Zobrazených meradiel: {table.Rows.Count} | iba testovacie údaje";
         }catch(Exception ex){ShowEmpty("Chyba pri načítaní databázy.");state.Text="Chyba databázy: "+ex.Message;}
     }
@@ -400,6 +406,7 @@ internal sealed partial class MainWindow : Form
         VerifySidebarSizing();
         VerifyWorkspaceDesign();
         VerifyRegisterDesign();
+        VerifyRegisterViewport();
         DesktopThemes.Verify();
         AccountStore.Verify();
         VerifyFolderAccounts();
