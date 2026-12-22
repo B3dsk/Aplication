@@ -10,10 +10,10 @@ internal static partial class LocalRecords
 
     // Case, spaces and punctuation in manufacturer names do not affect matching.
     static string ManufacturerKey(string value)=>new string(value.Where(char.IsLetterOrDigit).Select(char.ToUpperInvariant).ToArray());
-    internal static bool MatchesManufacturer(string manufacturer,string filter)
+    internal static bool MatchesManufacturer(string manufacturer,string filter,bool exact=false)
     {
         var key=ManufacturerKey(filter);
-        return key.Length>0&&ManufacturerKey(manufacturer).Contains(key,StringComparison.Ordinal);
+        return key.Length>0&&(exact?string.Equals(manufacturer.Trim(),filter.Trim(),StringComparison.OrdinalIgnoreCase):ManufacturerKey(manufacturer).Contains(key,StringComparison.Ordinal));
     }
 
     internal static BulkIntervalTarget[] BulkIntervalCandidates(string path)
@@ -29,7 +29,7 @@ internal static partial class LocalRecords
         return rows.Select(i=>new BulkIntervalTarget(i.Asset,i.Maker,i.Name,i.Serial,i.Department,i.Retired,ReadProfile(db,tx,i.Asset))).ToArray();
     }
 
-    internal static int SaveBulkInterval(string path,string manufacturer,int months,BulkIntervalTarget[] selected)
+    internal static int SaveBulkInterval(string path,string manufacturer,int months,BulkIntervalTarget[] selected,bool exact=false)
     {
         if(months is <1 or >1200)throw new InvalidDataException("Interval musí byť 1 až 1200 mesiacov.");
         if(ManufacturerKey(manufacturer).Length==0||selected.Length==0)throw new InvalidDataException("Vyberte výrobcu a meradlá.");
@@ -42,7 +42,7 @@ internal static partial class LocalRecords
             var before=ReadProfile(db,tx,item.Asset);
             var retired=Convert.ToString(Scalar(db,tx,"SELECT metrological_state FROM instrument WHERE asset_id=$a",("$a",item.Asset)))=="retired";
             if(identity.Serial!=item.Serial||identity.Department!=item.Department||before!=item.Before||retired!=item.Retired||
-                !MatchesManufacturer(before.Values.Maker,manufacturer))
+                !MatchesManufacturer(before.Values.Maker,manufacturer,exact))
                 throw new InvalidOperationException("Meradlo "+item.Asset+" sa zmenilo. Hromadná úprava nebola uložená; načítajte nový výber.");
             if(before.Values.Interval==months)continue;
             var edit=new Edit(before,before.Values with{Interval=months});
@@ -77,6 +77,10 @@ internal static partial class LocalRecords
         var selected=Pick();
         if(selected.Length!=4||!MatchesManufacturer("AtlasCopco","Atlas Copco")||MatchesManufacturer("Other company","Atlas Copco")||MatchesManufacturer("Atlas Copco",""))
             throw new Exception("Bulk manufacturer selection failed.");
+        if(!MatchesManufacturer(" atlas copco ","Atlas Copco",true)||MatchesManufacturer("ATLAS-COPCO BLM","Atlas Copco",true))
+            throw new Exception("Exact manufacturer selection failed.");
+        bool wrongMaker=false;try{SaveBulkInterval(a,"Atlas Copco",12,selected,true);}catch(InvalidOperationException){wrongMaker=true;}
+        if(!wrongMaker||GetProfile(a,"ATLAS-1").Values.Interval!=6)throw new Exception("Exact manufacturer selection did not roll back.");
         // A stale row later in a batch must roll back earlier edits too.
         var old=GetProfile(a,"ATLAS-2");SaveProfile(a,"ATLAS-2",old,old.Values with{Owner="Nový pracovník"});
         bool stale=false;try{SaveBulkInterval(a,"Atlas Copco",12,selected);}catch(InvalidOperationException){stale=true;}
@@ -102,6 +106,7 @@ internal static partial class LocalRecords
 
 internal sealed partial class MainWindow
 {
+    sealed record BulkMaker(string Label,string Filter,bool Exact){public override string ToString()=>Label;}
     async Task EditBulkInterval()
     {
         RequireAdmin();CheckDataIdle();
@@ -114,9 +119,16 @@ internal sealed partial class MainWindow
         for(int i=0;i<5;i++)layout.RowStyles.Add(i==2?new RowStyle(SizeType.Percent,100):new RowStyle(SizeType.AutoSize));
         form.Controls.Add(layout);
         var filters=new FlowLayoutPanel{AutoSize=true,Dock=DockStyle.Fill,WrapContents=true};
-        var manufacturer=new TextBox{Text="Atlas Copco",Width=250,AccessibleName="Výrobca"};
+        var manufacturer=new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList,Width=280,AccessibleName="Výrobca"};
+        manufacturer.Items.Add(new BulkMaker("— Vyberte výrobcu —","",true));
+        if(candidates.Any(x=>LocalRecords.MatchesManufacturer(x.Manufacturer,"Atlas Copco")))
+            manufacturer.Items.Add(new BulkMaker("Atlas Copco (všetky varianty)","Atlas Copco",false));
+        foreach(var maker in candidates.Select(x=>x.Manufacturer.Trim()).Where(x=>x.Length>0).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(x=>x,StringComparer.CurrentCultureIgnoreCase))
+            manufacturer.Items.Add(new BulkMaker(maker,maker,true));
+        manufacturer.SelectedIndex=0;
+        BulkMaker Chosen()=>(BulkMaker)manufacturer.SelectedItem!;
         var interval=new NumericUpDown{Minimum=1,Maximum=1200,Value=12,Width=90,AccessibleName="Interval v mesiacoch"};
-        filters.Controls.AddRange([new Label{Text="Výrobca (obsahuje):",AutoSize=true,Margin=new Padding(0,7,5,0)},manufacturer,new Label{Text="Nový interval (mesiace):",AutoSize=true,Margin=new Padding(10,7,5,0)},interval]);
+        filters.Controls.AddRange([new Label{Text="Výrobca:",AutoSize=true,Margin=new Padding(0,7,5,0)},manufacturer,new Label{Text="Nový interval (mesiace):",AutoSize=true,Margin=new Padding(10,7,5,0)},interval]);
         layout.Controls.Add(filters);
         var caption=new Label{AutoSize=true,Dock=DockStyle.Fill};
         layout.Controls.Add(caption);
@@ -138,23 +150,23 @@ internal sealed partial class MainWindow
         }
         void Rebuild(){
             rebuilding=true;
-            var matches=candidates.Where(x=>LocalRecords.MatchesManufacturer(x.Manufacturer,manufacturer.Text)).ToArray();
+            var maker=Chosen();var matches=candidates.Where(x=>LocalRecords.MatchesManufacturer(x.Manufacturer,maker.Filter,maker.Exact)).ToArray();
             matched=matches.Length;same=matches.Count(x=>x.Before.Values.Interval==(int)interval.Value);
             var changed=matches.Where(x=>x.Before.Values.Interval!=(int)interval.Value).ToArray();
             retired=changed.Count(x=>x.Retired);
             list.BeginUpdate();list.Items.Clear();
-            foreach(var item in changed)list.Items.Add(item,!item.Retired);
+            foreach(var item in changed)list.Items.Add(item,false);
             list.EndUpdate();rebuilding=false;Status(list.CheckedItems.Count);
         }
         list.ItemCheck+=(_,e)=>{if(!rebuilding)Status(list.CheckedItems.Count+(e.NewValue==CheckState.Checked?1:0)-(e.CurrentValue==CheckState.Checked?1:0));};
-        manufacturer.TextChanged+=(_,_)=>Rebuild();interval.ValueChanged+=(_,_)=>Rebuild();
+        manufacturer.SelectedIndexChanged+=(_,_)=>Rebuild();interval.ValueChanged+=(_,_)=>Rebuild();
         selectAll.Click+=(_,_)=>{for(int i=0;i<list.Items.Count;i++)list.SetItemChecked(i,!((LocalRecords.BulkIntervalTarget)list.Items[i]).Retired);};
         clear.Click+=(_,_)=>{for(int i=0;i<list.Items.Count;i++)list.SetItemChecked(i,false);};
-        LocalRecords.BulkIntervalTarget[] selected=[];string filter="";int months=12;
+        LocalRecords.BulkIntervalTarget[] selected=[];string filter="";bool exact=true;int months=12;
         save.Click+=(_,_)=>{
-            selected=list.CheckedItems.Cast<LocalRecords.BulkIntervalTarget>().ToArray();filter=manufacturer.Text.Trim();months=(int)interval.Value;
+            selected=list.CheckedItems.Cast<LocalRecords.BulkIntervalTarget>().ToArray();var maker=Chosen();filter=maker.Filter;exact=maker.Exact;months=(int)interval.Value;
             if(selected.Length==0)return;
-            if(UiLanguage.Message(form,$"Nastaviť interval {months} mesiacov pre {selected.Length} vybraných meradiel výrobcu „{filter}“? Dátum poslednej kalibrácie, vyhodnotenie a certifikáty zostanú nezmenené.","Hromadná úprava",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)==DialogResult.Yes)
+            if(UiLanguage.Message(form,$"Nastaviť interval {months} mesiacov pre {selected.Length} vybraných meradiel výrobcu „{maker.Label}“? Dátum poslednej kalibrácie, vyhodnotenie a certifikáty zostanú nezmenené.","Hromadná úprava",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)==DialogResult.Yes)
                 form.DialogResult=DialogResult.OK;
         };
         Rebuild();UiLanguage.Apply(form);
@@ -162,7 +174,7 @@ internal sealed partial class MainWindow
         RequireAdmin();CheckDataIdle();
         if(Database!=path)throw new InvalidOperationException("Databáza sa zmenila; vytvorte nový výber.");
         int updated=0;
-        await AfterWrite(()=>updated=LocalRecords.SaveBulkInterval(path,filter,months,selected));
+        await AfterWrite(()=>updated=LocalRecords.SaveBulkInterval(path,filter,months,selected,exact));
         UiLanguage.Message(this,$"Interval nastavený na {months} mesiacov pre {updated} meradiel. Stav prenosu na ďalšie PC skontrolujte v synchronizácii.","Hromadná úprava");
     }
 }

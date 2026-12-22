@@ -110,6 +110,8 @@ internal sealed partial class MainWindow
     {
         RequireAdmin();
         Put(stack,TotalDeleteAction());
+        Put(stack,ActionButton("Hromadné úpravy meradiel – interval podľa výrobcu",EditBulkInterval));
+        Put(stack,ActionButton("Riešiť súbežné revízie DB (správca)",ReconcileCurrentBranches));
         Put(stack,ActionButton("Späť do nastavení",()=>{Navigate("Nastavenia");return Task.CompletedTask;}));
         Put(stack,Note("Meradlá sa ukladajú lokálne. Spoločné účty v Central_Accounts sa načítavajú pri štarte VCK."));
         Put(stack,Heading("Spoločné úložisko OneDrive / SharePoint"));

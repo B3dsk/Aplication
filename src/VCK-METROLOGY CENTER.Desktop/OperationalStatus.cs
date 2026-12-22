@@ -49,7 +49,7 @@ internal sealed partial class MainWindow
     {
         var grid=MetricGrid();
         var labels=new List<(string Name,Label Title,Label Body)>();
-        Button? manualButton=null;
+        Button? manualButton=null;Button? diagnosticButton=null;
         foreach(var name in new[]{"Databáza","Synchronizácia","Záloha"}){
             var card=WorkspaceCard();card.Dock=DockStyle.Fill;card.Padding=new Padding(10,8,10,8);
             var title=Heading(name+" • NEOVERENÉ");Put(card,title);
@@ -59,6 +59,7 @@ internal sealed partial class MainWindow
                 manualButton.Name="ManualSyncButton";
                 manualButton.Margin=new Padding(0,0,0,2);
                 Put(card,manualButton);
+                diagnosticButton=ActionButton("Podrobnosti chyby",ShowSyncDiagnostics,allowWhileBusy:true);diagnosticButton.Visible=false;Put(card,diagnosticButton);
                 sidebarTips.SetToolTip(manualButton,UiLanguage.T("Spustí kontrolu OneDrive a výmenu údajov. Pri prebiehajúcom cykle počká."));
             }
             int i=labels.Count;grid.Controls.Add(card,i%2,i/2);
@@ -91,7 +92,7 @@ internal sealed partial class MainWindow
                 target.Title.ForeColor=h.Level=="OK"?DesktopThemes.Current.Good:h.Level=="CHYBA"?DesktopThemes.Current.Danger:h.Level=="NEOVERENÉ"?DesktopThemes.Current.Muted:DesktopThemes.Current.Card.GetBrightness()<0.5f?Color.FromArgb(255,201,102):Color.FromArgb(155,87,0);
                 string shortText=h.Name switch{
                     "Databáza"=>h.Level=="OK"?h.Detail.Split('•')[0].Trim():"Otvorte podrobnosti.",
-                    "Synchronizácia"=>manualSync.Pending?"Ručná synchronizácia čaká…":manualSync.Running?"Prebieha ručná synchronizácia…":h.Level=="OK"?"Zhoda potvrdená iným PC.":h.Level=="PREBIEHA"?"Prebieha kontrola…":h.Level=="CHYBA"?"Konflikt / chyba – pozri podrobnosti.":"Čaká na potvrdenie / pozri podrobnosti.",
+                    "Synchronizácia"=>manualSync.Pending?"Ručná synchronizácia čaká…":manualSync.Running?"Prebieha ručná synchronizácia…":h.Level=="OK"?"Zhoda potvrdená iným PC.":h.Level=="PREBIEHA"?"Prebieha kontrola…":h.Level=="CHYBA"?(currentDbStatus.Contains("súbežných revízií")?currentDbStatus:h.Detail.Split('•')[0].Trim()):"Čaká na potvrdenie / pozri podrobnosti.",
                     "Záloha"=>h.Detail.Split('•')[0].Trim(),
                     _=>"Otvorte podrobnosti."
                 };
@@ -99,6 +100,7 @@ internal sealed partial class MainWindow
                 sidebarTips.SetToolTip(target.Title,h.Detail);
                 sidebarTips.SetToolTip(target.Body,h.Detail);
             }
+            if(diagnosticButton!=null&&!diagnosticButton.IsDisposed)diagnosticButton.Visible=SyncHealthLevel(syncSummary,lastSyncCompleted,syncCycleActive,now)=="CHYBA";
             if(manualButton!=null&&!manualButton.IsDisposed){
                 manualButton.Enabled=!manualSync.Active;
                 manualButton.Text=manualSync.Pending?"Čaká na cyklus…":manualSync.Running?"Synchronizuje sa…":"Synchronizovať teraz";
