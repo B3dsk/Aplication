@@ -43,7 +43,7 @@ internal sealed partial class MainWindow
             using var review=new Form{Text=UiLanguage.T("Hromadné priradenie certifikátov"),StartPosition=FormStartPosition.CenterParent,Width=1200,Height=740,MinimumSize=new Size(760,450),Font=BodyFont};
             var layout=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=3,Padding=new Padding(12)};
             layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));layout.RowStyles.Add(new RowStyle(SizeType.Percent,100));layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            var note=new Label{AutoSize=true,MaximumSize=new Size(1050,0),Text=UiLanguage.T("Skontrolujte návrhy. Zaškrtnuté sú iba jednoznačné zhody. Ostatné priraďte ručne alebo preskočte.")};
+            var note=new Label{AutoSize=true,MaximumSize=new Size(1050,0),Text=UiLanguage.T("Skontrolujte návrhy a dátumy. Označte Zapísať dátum iba po overení PDF. Neurčený výsledok vyžaduje kontrolu; interval zostáva nezmenený.")};
             var view=new DataGridView{Dock=DockStyle.Fill,AllowUserToAddRows=false,AllowUserToDeleteRows=false,RowHeadersVisible=false,AutoSizeRowsMode=DataGridViewAutoSizeRowsMode.AllCells,SelectionMode=DataGridViewSelectionMode.FullRowSelect,MultiSelect=false,EditMode=DataGridViewEditMode.EditOnEnter};
             StyleGrid(view,BodyFont);
             view.Columns.Add(new DataGridViewCheckBoxColumn{Name="use",HeaderText=UiLanguage.T("Uložiť"),Width=65,SortMode=DataGridViewColumnSortMode.NotSortable});
@@ -51,9 +51,11 @@ internal sealed partial class MainWindow
             Col("file","Súbor",180);Col("serial","Sériové číslo",150);Col("certificate","Číslo certifikátu",200);
             var choices=assets.Where(a=>a.State!="retired").Select(a=>a.Id).OrderBy(a=>a).Prepend("").ToArray();
             var assetCol=new DataGridViewComboBoxColumn{Name="asset",HeaderText=UiLanguage.T("ID meradla"),Width=150,FlatStyle=FlatStyle.Flat,SortMode=DataGridViewColumnSortMode.NotSortable};assetCol.Items.AddRange(choices.Cast<object>().ToArray());view.Columns.Add(assetCol);
-            Col("status","Stav",150);Col("detail","Detail",260);
+            AddCertificateDateColumns(view);Col("status","Stav",150);Col("detail","Detail",260);
             foreach(var item in candidates){
-                var index=view.Rows.Add(item.Automatic,Path.GetFileName(item.Path),item.Serial,item.CertificateNumber,item.Asset??"",UiLanguage.T(item.Status),UiLanguage.T(item.Detail));
+                var cells=new object[]{item.Automatic,Path.GetFileName(item.Path),item.Serial,item.CertificateNumber,item.Asset??""}
+                    .Concat(CertificateDateCells(item,item.Automatic&&item.Dates?.Date!=null&&string.IsNullOrEmpty(item.Dates.Detail)&&Path.GetExtension(item.Path).Equals(".pdf",StringComparison.OrdinalIgnoreCase))).Concat(new object[]{UiLanguage.T(item.Status),UiLanguage.T(item.Detail)+" | "+item.Dates?.Detail}).ToArray();
+                var index=view.Rows.Add(cells);
                 if(item.Status is "Duplicita" or "Chyba čítania"){view.Rows[index].ReadOnly=true;view.Rows[index].DefaultCellStyle.ForeColor=Muted;}
             }
             view.DataError+=(s,e)=>{e.ThrowException=false;e.Cancel=true;};
@@ -67,16 +69,22 @@ internal sealed partial class MainWindow
             };
             var save=new Button{Text=UiLanguage.T("Uložiť vybrané dokumenty"),AutoSize=true};
             var exit=new Button{Text=UiLanguage.T("Zrušiť"),AutoSize=true,DialogResult=DialogResult.Cancel};
-            var selected=new List<(BatchCandidate Item,string Asset)>();
+            var selected=new List<(BatchCandidate Item,string Asset,CalibrationInput? Input)>();
             save.Click+=(s,e)=>{
                 view.EndEdit();selected.Clear();
                 foreach(DataGridViewRow row in view.Rows){
                     if(row.Cells["use"].Value is not true)continue;
                     var item=candidates[row.Index];var asset=Convert.ToString(row.Cells["asset"].Value)??"";
                     if(item.Status is "Duplicita" or "Chyba čítania"||string.IsNullOrEmpty(asset)){UiLanguage.Message(review,"Vyberte platné meradlo pre každý označený dokument.","VCK-METROLOGY CENTER",MessageBoxButtons.OK,MessageBoxIcon.Warning);return;}
-                    selected.Add((item,asset));
+                    try{
+                        if(row.Cells["applyDate"].Value is true&&item.Asset!=null&&item.Asset!=asset)
+                            throw new InvalidDataException("PDF označuje iné meradlo. Dátum nepriraďujte k nesúhlasiacemu ID.");
+                        selected.Add((item,asset,GridCertificateInput(db,asset,item,row)));
+                    }
+                    catch(Exception ex){MessageBox.Show(review,ex.Message,"VCK-MC",MessageBoxButtons.OK,MessageBoxIcon.Warning);return;}
                 }
                 if(selected.Count==0){UiLanguage.Message(review,"Nie sú vybrané dokumenty.","VCK-METROLOGY CENTER",MessageBoxButtons.OK,MessageBoxIcon.Warning);return;}
+                if(selected.Any(x=>x.Input!=null)&&!ConfirmCertificateReview(review))return;
                 review.DialogResult=DialogResult.OK;
             };
             buttons.Controls.Add(preview);buttons.Controls.Add(save);buttons.Controls.Add(exit);
@@ -86,12 +94,12 @@ internal sealed partial class MainWindow
             RequireWrite();
             var report=await Task.Run(()=>{
                 var rows=new List<string>();int stored=0;
-                foreach(var (item,asset) in selected){
+                foreach(var (item,asset,input) in selected){
                     try{
                         var bytes=CertificateMatcher.ReadBytes(item.Path);
                         if(CertificateMatcher.Hash(bytes)!=item.Hash)throw new InvalidDataException("Súbor sa zmenil.");
                         bool auto=item.Automatic&&item.Asset==asset;
-                        LocalRecords.AttachBatch(db,asset,item,bytes,auto);stored++;
+                        LocalRecords.AttachBatch(db,asset,item,bytes,auto,input);stored++;
                         try{if(shared!=null)ArchiveSharedCertificate(shared,db,asset,item,bytes);else LocalCertificateFiles.SaveBytes(directory,asset,Path.GetFileName(item.Path),bytes);}
                         catch(Exception ex){rows.Add(Path.GetFileName(item.Path)+" – "+UiLanguage.T("Uložené v DB; kópia v priečinku zlyhala.")+" "+ex.Message);continue;}
                         rows.Add(Path.GetFileName(item.Path)+" → "+asset);
@@ -106,6 +114,7 @@ internal sealed partial class MainWindow
             var summary=new TextBox{Dock=DockStyle.Fill,Multiline=true,ReadOnly=true,ScrollBars=ScrollBars.Both,WordWrap=false,Text=report.stored+" / "+selected.Count+" "+UiLanguage.T("uložených dokumentov")+"\r\n\r\n"+string.Join("\r\n",report.rows)};
             result.Controls.Add(summary);result.ShowDialog(this);
         }finally{busy=false;surface.Enabled=true;tools.Enabled=true;Navigate("Certifikáty");}
+        if(!string.IsNullOrWhiteSpace(syncFolder))await RunSyncCycle();
     }
     static void ArchiveSharedCertificate(string rootFolder,string dbPath,string asset,BatchCandidate item,byte[] bytes)
     {
@@ -134,3 +143,4 @@ internal sealed partial class MainWindow
         finally{if(File.Exists(temp))File.Delete(temp);}
     }
 }
+

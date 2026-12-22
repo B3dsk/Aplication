@@ -8,7 +8,7 @@ using UglyToad.PdfPig;
 using UglyToad.PdfPig.DocumentLayoutAnalysis.TextExtractor;
 namespace CckMc.Desktop;
 internal sealed record BatchAsset(string Id,string Serial,string State,string Manufacturer="",string Model="",string Name="");
-internal sealed record BatchCandidate(string Path,string Hash,string Serial,string? Asset,string Status,string Detail,bool Automatic,string CertificateNumber="",string CertificateShort="");
+internal sealed record BatchCandidate(string Path,string Hash,string Serial,string? Asset,string Status,string Detail,bool Automatic,string CertificateNumber="",string CertificateShort="",CertificateDates? Dates=null);
 internal static class CertificateMatcher
 {
     internal const int MaximumFiles=100;
@@ -26,7 +26,7 @@ internal static class CertificateMatcher
     static readonly Regex CertificateLabel=new(@"(?:k\s*a\s*l\s*i\s*b\s*r\s*a\s*č\s*n\s*[ýí]\s+c\s*e\s*r\s*t\s*i\s*f\s*i\s*k\s*á\s*t|calibration\s+certificate)\s*(?:č\.?|no\.?|number|#)\s*[:.]?\s*([0-9][A-Z0-9/.-]{1,99})",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant,TimeSpan.FromSeconds(2));
     internal static BatchCandidate Match(string path,string hash,string text,BatchAsset[] assets)
     {
-        var result=MatchSerial(path,hash,text,assets);
+        var result=MatchSerial(path,hash,text,assets) with {Dates=CertificateDateReader.Read(text)};
         {
             var subject=Regex.Split(text,ReferenceSection.ToString(),RegexOptions.IgnoreCase)[0];
             var heading=Regex.Match(subject,@"\bequipment\s+calibrated\b",RegexOptions.IgnoreCase);
@@ -171,28 +171,35 @@ internal static class CertificateMatcher
         try{
             cancel.ThrowIfCancellationRequested();var bytes=ReadBytes(path);hash=Hash(bytes);
             if(!hashes.Add(hash))return new(path,hash,"",null,"Duplicita","Rovnaký obsah už existuje alebo je vo výbere.",false);
-            if(Path.GetExtension(path).Equals(".xlsx",StringComparison.OrdinalIgnoreCase))return new(path,hash,"",null,"Ručná kontrola","Excel vyžaduje ručné potvrdenie.",false);
-            bool pdf=Path.GetExtension(path).Equals(".pdf",StringComparison.OrdinalIgnoreCase);
-            BatchCandidate original;
-            try{original=Match(path,hash,Extract(path,bytes,cancel),assets);}
-            catch(Exception ex) when(pdf&&ex is not OperationCanceledException){
-                original=new(path,hash,"",null,"Ručná kontrola","Text PDF: "+ex.Message,false);
-            }
-            if(!pdf||original.Automatic)return original;
-            try{
-                var recognized=Task.Run(()=>ExtractScannedPdf(bytes,cancel),cancel).GetAwaiter().GetResult();
-                var candidate=Match(path,hash,recognized,assets);
-                if(original.Asset!=null&&candidate.Asset!=null&&original.Asset!=candidate.Asset)
-                    return original with {Asset=null,Automatic=false,Status="OCR – konflikt",Detail="Text PDF a OCR označili rozdielne meradlá. Vyberte ručne."};
-                var best=candidate.Asset!=null?candidate:original;
-                return best with {Automatic=false,Status="OCR – ručná kontrola",Detail="Lokálne Tesseract OCR: "+candidate.Detail+" | Text PDF: "+original.Detail};
-            }catch(OperationCanceledException){throw;}
-            catch(Exception ex){return original with {Automatic=false,Detail=original.Detail+" | OCR nedostupné: "+ex.Message};}
+            return InspectBytes(path,bytes,assets,cancel);
         }catch(OperationCanceledException){throw;}
         catch(Exception ex){return new(path,hash,"",null,"Chyba čítania",ex.Message,false);}
     }
+    internal static BatchCandidate InspectBytes(string path,byte[] bytes,BatchAsset[] assets,CancellationToken cancel)
+    {
+        var hash=Hash(bytes);
+        if(Path.GetExtension(path).Equals(".xlsx",StringComparison.OrdinalIgnoreCase))return new(path,hash,"",null,"Ručná kontrola","Excel vyžaduje ručné potvrdenie.",false);
+        bool pdf=Path.GetExtension(path).Equals(".pdf",StringComparison.OrdinalIgnoreCase);
+        BatchCandidate original;
+        try{original=Match(path,hash,Extract(path,bytes,cancel),assets);}
+        catch(Exception ex) when(pdf&&ex is not OperationCanceledException){
+            original=new(path,hash,"",null,"Ručná kontrola","Text PDF: "+ex.Message,false);
+        }
+        if(!pdf||(original.Automatic&&original.Dates?.Date!=null))return original;
+        try{
+            var recognized=Task.Run(()=>ExtractScannedPdf(bytes,cancel),cancel).GetAwaiter().GetResult();
+            var candidate=Match(path,hash,recognized,assets);
+            var merged=CertificateDateReader.Merge(original.Dates??new(),candidate.Dates??new());
+            if(original.Asset!=null&&candidate.Asset!=null&&original.Asset!=candidate.Asset)
+                return original with {Asset=null,Automatic=false,Status="OCR – konflikt",Detail="Text PDF a OCR označili rozdielne meradlá. Vyberte ručne.",Dates=merged with {Date=null}};
+            var best=original.Automatic?original:candidate.Asset!=null?candidate:original;
+            return best with {Automatic=original.Automatic,Status=original.Automatic?original.Status:"OCR – ručná kontrola",Dates=merged,Detail=best.Detail+" | OCR: "+merged.Detail};
+        }catch(OperationCanceledException){throw;}
+        catch(Exception ex){return original with {Detail=original.Detail+" | OCR nedostupné: "+ex.Message};}
+    }
     internal static void Verify()
     {
+        CertificateDateReader.Verify();
         var assets=new[]{new BatchAsset("A-1","SN-123","valid"),new BatchAsset("A-2","SN-1234","valid"),new BatchAsset("A-3","456","retired")};
         BatchCandidate M(string text)=>Match("demo.pdf","HASH",text,assets);
         if(!M("Serial number: SN-123\nAsset ID: A-1").Automatic||M("Serial number: SN-1234").Asset!="A-2")throw new Exception("Exact serial match failed");
@@ -238,6 +245,9 @@ internal static class CertificateMatcher
         var page=builder.AddPage(UglyToad.PdfPig.Content.PageSize.A4);
         var font=builder.AddStandard14Font(UglyToad.PdfPig.Fonts.Standard14Fonts.Standard14Font.Helvetica);
         page.AddText("Serial number: SN-123",12,new UglyToad.PdfPig.Core.PdfPoint(50,700),font);
-        if(!M(Extract("test.pdf",builder.Build(),CancellationToken.None)).Automatic)throw new Exception("PDF extraction/matching failed");
+        page.AddText("Calibration date: 2020-06-09",12,new UglyToad.PdfPig.Core.PdfPoint(50,675),font);
+        var extracted=M(Extract("test.pdf",builder.Build(),CancellationToken.None));
+        if(!extracted.Automatic||extracted.Dates?.Date!=new DateOnly(2020,6,9))throw new Exception("PDF extraction/matching failed");
     }
 }
+

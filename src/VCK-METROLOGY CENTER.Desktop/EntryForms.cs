@@ -603,6 +603,37 @@ internal sealed partial class MainWindow
         if(f.ShowDialog(this)!=DialogResult.OK)return;
         var a=f.Value("asset");long? c=ids.TryGetValue(f.Value("cal"),out var id)?id:null;
         var kind=f.Value("kind")=="Kalibračný certifikát (PDF)"?"certificate":"attachment";var desc=f.Value("description");var path=f.Value("file");
+        if(kind=="certificate"&&c==null){
+            var db=Database;var bytes=CertificateMatcher.ReadBytes(path);
+            BatchCandidate item;
+            busy=true;
+            try{item=await Task.Run(()=>CertificateMatcher.InspectBytes(path,bytes,LocalRecords.BatchAssets(db),CancellationToken.None));}
+            finally{busy=false;}
+            if(Database!=db)throw new InvalidOperationException("Databáza sa zmenila, zopakujte import.");
+            var dates=item.Dates??new();
+            using var review=new EntryDialog("Overiť údaje z PDF – "+a,uiZoom);
+            review.Choice("apply","Zápis dátumu",["Zapísať potvrdený dátum","Len uložiť PDF"],dates.Date!=null&&(item.Asset==null||item.Asset==a)?"Zapísať potvrdený dátum":"Len uložiť PDF");
+            review.TextField("date","Dátum kalibrácie (DD.MM.RRRR)",CertificateDateReader.Display(dates.Date));
+            review.TextField("due","Nasledujúci termín v PDF (interval sa nemení)",CertificateDateReader.Display(dates.Due));
+            review.TextField("performer","Vykonal / dodávateľ",dates.Performer);
+            review.Choice("result","Výsledok",CertificateResults,dates.Result==""?"Neurčený":dates.Result);
+            review.TextField("review","Rozpoznané údaje – skontrolujte PDF",item.Serial+" | "+dates.Detail+(item.Asset!=null&&item.Asset!=a?" | POZOR: PDF označuje "+item.Asset:""));
+            if(review.ShowDialog(this)!=DialogResult.OK)return;
+            CalibrationInput? confirmed=null;
+            if(review.Value("apply")=="Zapísať potvrdený dátum"){
+                if(item.Asset!=null&&item.Asset!=a)throw new InvalidDataException("PDF označuje iné meradlo – dátum nemožno potvrdiť.");
+                confirmed=ConfirmedCertificateInput(db,a,item,review.Value("date"),review.Value("performer"),review.Value("result"));
+                if(!ConfirmCertificateReview(this))return;
+            }
+            var shared=string.IsNullOrWhiteSpace(syncFolder)?null:RequireSyncFolder();
+            var directory=DataDirectory;
+            await AfterWrite(()=>{
+                LocalRecords.AttachBatch(db,a,item,bytes,false,confirmed,desc,true);
+                if(shared==null)LocalCertificateFiles.SaveBytes(directory,a,Path.GetFileName(path),bytes);
+                else ArchiveSharedCertificate(shared,db,a,item,bytes);
+            });
+            return;
+        }
         await AfterWrite(()=>{
             LocalRecords.Attach(Database,a,c,kind,desc,path);
             LocalCertificateFiles.Save(DataDirectory,a,path);
@@ -667,7 +698,7 @@ internal sealed partial class MainWindow
                 if(!manual&&certificateScanCache.TryGetValue(file,out var previous)&&previous==key)continue;
                 var candidate=CertificateMatcher.Inspect(file,assetArray,hashes,CancellationToken.None);
                 if(candidate.Automatic&&candidate.Asset!=null){
-                    LocalRecords.Attach(database,candidate.Asset,null,"certificate","Shared folder import",file);
+                    LocalRecords.AttachBatch(database,candidate.Asset,candidate,CertificateMatcher.ReadBytes(file),true,description:"Shared folder import");
                     changed=true;
                 }
                 if(candidate.Status!="Chyba čítania")certificateScanCache[file]=key;
@@ -694,13 +725,14 @@ internal sealed partial class MainWindow
             actions.Controls.Add(ActionButton("+ Nahrať certifikát / prílohu",()=>UploadAttachment()));
             actions.Controls.Add(ActionButton("Automatické hromadné priradenie",BatchCertificates));
             actions.Controls.Add(ActionButton("Načítať certifikáty zo spoločného priečinka",ImportSharedCertificates));
+            actions.Controls.Add(ActionButton("Spätne doplniť dátumy z PDF",()=>BackfillCertificateDates(asset)));
             Put(stack,actions);
         }
         Put(stack,Note("TEST: dokumenty sú v lokálnej databáze aj v priečinku Dokumenty/Meradla podľa ID meradla. SharePoint nie je pripojený."));
         if(testMode||!File.Exists(Database))return;
         if(CanWrite)LocalRecords.Ensure(Database);
         if(!AttachmentTableExists()){Put(stack,Note("Zatiaľ nie sú nahraté prílohy."));return;}
-        var data=Query("SELECT a.id AS 'Interné ID',i.asset_id AS 'ID meradla',i.name AS 'Meradlo',a.filename AS 'Súbor',a.kind AS 'Typ',c.certificate_number AS 'Číslo certifikátu',a.description AS 'Popis',a.uploaded_at AS 'Nahrané UTC',a.actor AS 'Používateľ' FROM local_attachment a JOIN instrument i ON i.id=a.instrument_id LEFT JOIN calibration c ON c.id=a.calibration_id WHERE "+Scope+(asset==null?"":" AND i.asset_id=$asset")+" ORDER BY a.id DESC",asset);
+        var data=Query("SELECT a.id AS 'Interné ID',i.asset_id AS 'ID meradla',i.name AS 'Meradlo',a.filename AS 'Súbor',a.kind AS 'Typ',coalesce(c.certificate_number,a.certificate_number) AS 'Číslo certifikátu',c.calibration_date AS 'Dátum kalibrácie',a.description AS 'Popis',a.uploaded_at AS 'Nahrané UTC',a.actor AS 'Používateľ' FROM local_attachment a JOIN instrument i ON i.id=a.instrument_id LEFT JOIN calibration c ON c.id=a.calibration_id WHERE "+Scope+(asset==null?"":" AND i.asset_id=$asset")+" ORDER BY a.id DESC",asset);
         var list=new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList};var choices=new Dictionary<string,long>();
         foreach(DataRow r in data.Rows){var k=$"{r["ID meradla"]} | {r["Súbor"]} | #{r[0]}";choices[k]=Convert.ToInt64(r[0]);list.Items.Add(k);}
         if(list.Items.Count>0)list.SelectedIndex=0;
@@ -736,3 +768,4 @@ internal sealed partial class MainWindow
         AddReadGrid(stack,Query("SELECT i.asset_id AS 'ID',c.calibration_date AS 'Dátum',c.certificate_number AS 'Číslo certifikátu' FROM calibration c JOIN instrument i ON i.id=c.instrument_id WHERE coalesce(c.certificate_number,'')<>'' AND "+Scope+(asset==null?"":" AND i.asset_id=$asset")+" ORDER BY c.calibration_date DESC",asset));
     }
 }
+

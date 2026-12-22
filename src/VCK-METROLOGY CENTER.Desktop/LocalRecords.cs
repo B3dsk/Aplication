@@ -5,7 +5,7 @@ using Microsoft.Data.Sqlite;
 namespace CckMc.Desktop;
 
 internal sealed record InstrumentInput(string Asset,string Name,string Maker,string Serial,string Model,string Department,string Range,string Purpose,string Owner,string Category,string Usage,string Mode,string Line,string Station,int? Interval,int? Operational,int? Intermediate);
-internal sealed record CalibrationInput(string Asset,DateOnly Date,string Performer,string Mode,string Result,string Certificate);
+internal sealed record CalibrationInput(string Asset,DateOnly Date,string Performer,string Mode,string Result,string Certificate,bool FromCertificate=false,DateOnly? CertificateDue=null);
 internal static partial class LocalRecords
 {
     internal static string SessionActor=Environment.UserName;
@@ -179,7 +179,7 @@ internal static partial class LocalRecords
         var performer=Required(x.Performer,"Vykonal");var cert=Required(x.Certificate,"Číslo certifikátu");
         if(x.Date>DateOnly.FromDateTime(DateTime.Today)||x.Date.Year<1900)throw new InvalidDataException("Dátum kalibrácie nie je platný.");
         if(x.Mode is not ("internal" or "external"))throw new InvalidDataException("Vyberte typ kalibrácie.");
-        string state=x.Result switch{"Vyhovuje"=>"valid","Vyhovuje s obmedzením"=>"restricted","Nevyhovuje"=>"failed",_=>throw new InvalidDataException("Neplatný výsledok.")};
+        string state=x.Result switch{"Vyhovuje"=>"valid","Vyhovuje s obmedzením"=>"restricted","Nevyhovuje"=>"failed","Neurčený" when x.FromCertificate=>"unreviewed",_=>throw new InvalidDataException("Neplatný výsledok.")};
         long id;string? last;string oldState;string? oldMode;string? oldResult;string? oldCertificate;
         using(var c=Cmd(db,tx,"SELECT id,last_calibration,metrological_state,calibration_mode,source_result,certificate_number FROM instrument WHERE asset_id=$asset",("$asset",x.Asset)))
         using(var r=c.ExecuteReader()){
@@ -191,10 +191,11 @@ internal static partial class LocalRecords
         using(var c=Cmd(db,tx,"SELECT COUNT(*) FROM calibration WHERE instrument_id=$id AND calibration_date=$date AND certificate_number=$cert",("$id",id),("$date",date),("$cert",cert)))
             if((long)c.ExecuteScalar()!>0)throw new InvalidDataException("Takýto kalibračný záznam už existuje.");
         // Historical entries never roll back the current state or date.
-        bool current=last==null||string.CompareOrdinal(date,last)>=0;
-        Exec(db,tx,"INSERT INTO calibration(instrument_id,calibration_date,performer,result,certificate_number,source) VALUES($id,$date,$performer,$result,$cert,$source)",("$id",id),("$date",date),("$performer",performer),("$result",x.Result),("$cert",cert),("$source","manual-"+x.Mode));
+        bool current=last==null||string.CompareOrdinal(date,last)>0||(!x.FromCertificate&&date==last);
+        Exec(db,tx,"INSERT INTO calibration(instrument_id,calibration_date,performer,result,certificate_number,source) VALUES($id,$date,$performer,$result,$cert,$source)",("$id",id),("$date",date),("$performer",performer),("$result",x.Result),("$cert",cert),("$source",(x.FromCertificate?"certificate-":"manual-")+x.Mode));
         if(current)Exec(db,tx,"UPDATE instrument SET last_calibration=$date,metrological_state=$state,calibration_mode=$mode,source_result=$result,certificate_number=$cert WHERE id=$id",("$date",date),("$state",state),("$mode",x.Mode),("$result",x.Result),("$cert",cert),("$id",id));
         Audit(db,tx,"calibration",x.Asset,received?"sync-record":"record",null,x);
+        if(current&&x.Result=="Neurčený")Exec(db,tx,"UPDATE instrument SET needs_review=1 WHERE id=$id",("$id",id));
         if(current)Audit(db,tx,"instrument",x.Asset,"calibration_update",new{last,oldState,oldMode,oldResult,oldCertificate},new{last=date,state,mode=x.Mode,result=x.Result,certificate=cert});
         if(!received)Track(db,tx,new Change(Identify(db,tx,x.Asset),Calibration:x),false);
     }
@@ -296,6 +297,7 @@ internal static partial class LocalRecords
             VerifyExchange(dir,input);
             VerifyRecordExchange(dir,input);
             VerifyTotalDelete(dir,input);
+            VerifyCertificateDates(dir,input);
             AddInstrument(db,input);
             bool duplicate=false;try{AddInstrument(db,input);}catch(SqliteException ex) when(ex.SqliteErrorCode==19){duplicate=true;}
             if(!duplicate)throw new Exception("Duplicate instrument accepted");
@@ -316,3 +318,4 @@ internal static partial class LocalRecords
         }finally{Directory.Delete(dir,true);}
     }
 }
+

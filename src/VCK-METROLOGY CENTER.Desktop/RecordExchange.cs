@@ -172,12 +172,19 @@ internal static partial class LocalRecords
             link=r.GetInt64(0);
             if(r.Read())throw new InvalidOperationException("Nejednoznačná kalibrácia.");
         }
+        long? prior=null;bool exists=false;
         using(var check=Cmd(db,tx,"SELECT a.calibration_id,a.kind FROM local_attachment a JOIN instrument i ON i.id=a.instrument_id WHERE i.asset_id=$a AND a.sha256=$h",("$a",asset),("$h",file.Hash)))
         using(var r=check.ExecuteReader()){
-            if(r.Read()){
-                if((r.IsDBNull(0)?(long?)null:r.GetInt64(0))!=link||r.GetString(1)!=file.Kind)throw new InvalidOperationException();
-                return;
-            }
+            if(r.Read()){exists=true;prior=r.IsDBNull(0)?null:r.GetInt64(0);if(r.GetString(1)!=file.Kind)throw new InvalidOperationException("Typ prílohy sa nezhoduje.");}
+        }
+        if(exists){
+            // A confirmed PDF can upgrade an existing unlinked document; old messages never remove its link.
+            if(link==null||prior==link)return;
+            if(prior!=null)throw new InvalidOperationException("Certifikát už patrí inej kalibrácii.");
+            Exec(db,tx,"UPDATE local_attachment SET calibration_id=$cal,certificate_number=$n,certificate_short=$s,detected_serial=$d WHERE sha256=$h AND instrument_id=(SELECT id FROM instrument WHERE asset_id=$a)",
+                ("$cal",link),("$a",asset),("$h",file.Hash),("$n",file.Number),("$s",file.ShortNumber),("$d",file.Serial));
+            Audit(db,tx,"attachment",asset,"sync-certificate-link",null,new{file.Hash,file.CalibrationDate});
+            return;
         }
         StoreAttachment(db,tx,asset,link,file.Kind,file.Description,file.Name,data,true);
         Exec(db,tx,"UPDATE local_attachment SET certificate_number=$n,certificate_short=$s,detected_serial=$d WHERE sha256=$h AND instrument_id=(SELECT id FROM instrument WHERE asset_id=$a)",
@@ -303,3 +310,4 @@ internal static partial class LocalRecords
         return new(imported,conflicts,errors);
     }
 }
+
