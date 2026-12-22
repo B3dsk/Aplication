@@ -139,6 +139,7 @@ internal sealed partial class MainWindow
             switch(name){
                 case "confirm": L(4,12,10,18);L(10,18,21,6);break;
                 case "dismiss": L(5,5,19,19);L(5,19,19,5);break;
+                case "trash": L(3,5,21,5);L(9,2,15,2);L(9,2,9,5);L(15,2,15,5);L(6,5,7,21);L(18,5,17,21);L(7,21,17,21);L(10,9,10,17);L(14,9,14,17);break;
                 case "Dashboard": R(3,3,7,7);R(14,3,7,7);R(3,14,7,7);R(14,14,7,7);break;
                 case "Upozornenia": g.DrawArc(p,6,3,12,16,180,180);L(6,11,4,18);L(18,11,20,18);L(4,18,20,18);L(10,21,14,21);break;
                 case "Meradlá": R(2,7,20,10);for(int i=5;i<22;i+=4)L(i,7,i,i%8==5?13:10);break;
@@ -324,6 +325,9 @@ internal sealed partial class MainWindow
         RequireAdmin();Put(stack,Note("Správa aplikácie • Lokálne účty DEV. Centrálne serverové oprávnenia zatiaľ nie sú zavedené."));
         Put(stack,SettingsTile("Používatelia","Účty, roly, oddelenia a heslá.",("Správa používateľov","Používatelia")));
 #if !VCK_DEMO
+        Put(stack,TotalDeleteAction());
+#endif
+#if !VCK_DEMO
         Put(stack,SettingsTile("Bezpečnosť a diagnostika","Lokálny audit iba na čítanie, kontrola integrity a export reportu.",("Security & System Audit Center","Security Audit")));
         if(CanReviewCalibration())Put(stack,SettingsTile("Interná kalibrácia (DEV)","Odborný náhľad – posuvné meradlá a mikrometre.",("Calibration Engine","Interná kalibrácia DEV")));
         Put(stack,SettingsTile("Archív na 10 rokov","Databázové kópie vrátane meradiel, histórie a príloh.",("Otvoriť archív", "Archív")));
@@ -384,6 +388,10 @@ internal sealed partial class MainWindow
         SaveMenuProfile("admin",new([],false));
         Application.DoEvents();
         if(!navButtons["Dashboard"].Visible||!navButtons["Admin zóna"].Visible||navButtons["Meradlá"].Visible||navButtons["Nastavenia"].Visible||quickPanel.Visible)throw new InvalidOperationException("Admin menu visibility regression.");
+#if !VCK_DEMO
+        Navigate("Admin zóna");Application.DoEvents();
+        if(surface.Controls.Find("TotalDeleteButton",true).Length!=1)throw new InvalidOperationException("Total Delete must remain accessible with optional menu hidden.");
+#endif
         workGroup.Checked=false;
         quickTitle.Checked=false;
         workGroup.Checked=true;

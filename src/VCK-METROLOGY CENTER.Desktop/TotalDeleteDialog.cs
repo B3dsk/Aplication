@@ -1,8 +1,18 @@
 namespace CckMc.Desktop;
 internal sealed partial class MainWindow
 {
+    Button TotalDeleteAction()
+    {
+        RequireAdmin();
+        var button=ActionButton("Total Delete – vybrať meradlá",ChooseTotalDelete);
+        button.Name="TotalDeleteButton";button.ForeColor=Color.DarkRed;
+        button.Padding=new Padding(Math.Max(34,button.Font.Height+20),8,14,8);
+        button.Paint+=(_,e)=>DrawNavigationIcon(e.Graphics,button,"trash");
+        return button;
+    }
     async Task ChooseTotalDelete()
     {
+        RequireAdmin();
         CheckDataIdle();
         var path=Database;
         if(!File.Exists(path))throw new InvalidOperationException("Najprv otvorte evidenciu.");
@@ -25,7 +35,7 @@ internal sealed partial class MainWindow
         layout.Controls.Add(password);layout.Controls.Add(bar);
         var selected=new HashSet<LocalRecords.DeleteTarget>();
         void CountSelected(){
-            next.Text=$"Skontrolovať výber ({selected.Count})";
+            next.Text=$"DELETE – skontrolovať výber ({selected.Count})";
             next.Enabled=selected.Count>0&&password.TextLength>0;
         }
         void Filter(){
@@ -49,7 +59,7 @@ internal sealed partial class MainWindow
             var summary=new ListBox{Dock=DockStyle.Fill,HorizontalScrollbar=true};
             summary.Items.AddRange(selected.OrderBy(i=>i.Asset).Cast<object>().ToArray());
             var stop=new Button{Dock=DockStyle.Bottom,Height=40,Text="Zrušiť",DialogResult=DialogResult.Cancel};
-            var remove=new Button{Dock=DockStyle.Bottom,Height=40,ForeColor=Color.DarkRed,Text="Trvalo vymazať uvedené meradlá",DialogResult=DialogResult.Yes};
+            var remove=new Button{Dock=DockStyle.Bottom,Height=40,ForeColor=Color.DarkRed,Text="DELETE – trvalo vymazať uvedené meradlá",DialogResult=DialogResult.Yes};
             confirm.Controls.AddRange([summary,remove,stop]);
             confirm.CancelButton=stop;confirm.AcceptButton=stop;
             if(confirm.ShowDialog(form)==DialogResult.Yes)form.DialogResult=DialogResult.OK;

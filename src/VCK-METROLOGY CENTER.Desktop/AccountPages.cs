@@ -122,6 +122,7 @@ internal sealed partial class MainWindow
     void UsersPage(TableLayoutPanel stack)
     {
         RequireManager();
+        if(IsAdmin)Put(stack,TotalDeleteAction());
         if(testMode)return;
         var link=central==null&&sharedUsers==null?Pairing():null;
         if(sharedUsers!=null){
